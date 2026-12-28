@@ -38,6 +38,9 @@ describe("POST /v1/api-keys trial (ADR-005 §10 item 1)", () => {
   it("an agent key may be a trial key", () => {
     expect(req({ kind: "agent", agent_name: "install", trial: true })).toBe(true);
   });
+  it("a sandbox key may also be a trial key (ADR-014: the two are independent)", () => {
+    expect(req({ kind: "agent", agent_name: "install", trial: true, sandbox: true })).toBe(true);
+  });
   it("trial false is an ordinary key", () => {
     expect(req({ kind: "agent", agent_name: "install", trial: false })).toBe(true);
   });
@@ -46,7 +49,6 @@ describe("POST /v1/api-keys trial (ADR-005 §10 item 1)", () => {
     ["a human key with false", { kind: "human", trial: false }],
     ["a string", { kind: "agent", agent_name: "install", trial: "true" }],
     ["null", { kind: "agent", agent_name: "install", trial: null }],
-    ["a sandbox key", { kind: "agent", agent_name: "install", trial: true, sandbox: true }],
   ])("refuses trial on %s", (_why, b) => {
     expect(req(b)).toBe(false);
   });
@@ -63,8 +65,8 @@ describe("expires_at on a key (ADR-005 §10 items 2 and 6)", () => {
   it("a human key never expires", () => {
     expect(listed(human({ expires_at: T24 }))).toBe(false);
   });
-  it("a sandbox key never expires", () => {
-    expect(listed(agent({ sandbox: true, expires_at: T24 }))).toBe(false);
+  it("a sandbox trial key lists its expiry", () => {
+    expect(listed(agent({ sandbox: true, expires_at: T24 }))).toBe(true);
   });
   it("an expiry comes after the key was made", () => {
     expect(listed(agent({ expires_at: T0 }))).toBe(false);
