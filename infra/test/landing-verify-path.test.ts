@@ -27,6 +27,9 @@ describe("the verify path comes first", () => {
     expect(html).toContain("<code>verify</code>");
     expect(html).toContain("<code>NOT_FOUND</code>");
     expect(html).not.toMatch(/content="[^"]*set a policy\."/);
+    // C9 8136637369: no list of verifications yet, so the page names how to reach the record
+    expect(html).toContain("<code>/v/</code>");
+    expect(html).toContain('<li id="verify">');
   });
 
   it("the API page shows POST /v1/verifications before it proposes, with the five types only", () => {
