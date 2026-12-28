@@ -104,6 +104,7 @@ describe("app shell: the session comes from the API (ADR-005 §2.3)", () => {
   it("the callback page, with no live session, signs in and opens the dashboard", async () => {
     window.history.replaceState(null, "", "/auth/callback#token=tok-1");
     const { client, auth } = server({
+      "GET /v1/session": [unauthorized],
       "POST /v1/auth/magic-link/verify": [() => json(200, { ...SESSION_A, csrf_token: "c" })],
     });
     render(<App client={client} humanCheck={noHumanCheck} />);
@@ -226,6 +227,7 @@ describe("app shell: the session can change outside this tab (ADR-002, independe
     window.history.pushState(null, "", "/auth/callback#token=tok-1");
     const entries = window.history.length;
     const { client } = server({
+      "GET /v1/session": [unauthorized],
       "POST /v1/auth/magic-link/verify": [() => json(200, SESSION_A)],
     });
     render(<App client={client} humanCheck={noHumanCheck} />);
