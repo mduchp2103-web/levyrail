@@ -209,7 +209,15 @@ export function useRead<T>(
   const [, bump] = useReducer((n: number) => n + 1, 0);
   const readNow = useRef(read);
   readNow.current = read;
-  useEffect(() => cache.subscribe(key, bump), [cache, key]);
+  // The entry this render drew. An answer can land after the render and before this effect
+  // subscribes (a slow phone, two reads in one render: L3-F1); `emit` then finds no listener, so
+  // the effect looks once more and redraws if the entry is no longer the one drawn.
+  const drawn = useRef<Entry | undefined>(undefined);
+  useEffect(() => {
+    const off = cache.subscribe(key, bump);
+    if (cache.peek(key) !== drawn.current) bump();
+    return off;
+  }, [cache, key]);
   // With maxAge 0 the refresh is asked once per mount, not on every render.
   const asked = useRef<string | null>(null);
   // The answers counted before this mount (and key): one with a larger n came after it.
@@ -227,6 +235,7 @@ export function useRead<T>(
     void cache.load(key, () => readNow.current(), false, maxAge);
     entry = cache.peek(key);
   }
+  drawn.current = entry;
   if (entry?.kind === "pending") {
     // Only inside the app's page change (a provider above, with its Suspense): a part rendered
     // on its own draws its placeholder at once.
