@@ -194,7 +194,7 @@ describe("publicPageVerdict: not found", () => {
     ["この建物の新しい価格は今日から三|百円"],
     ["ราคาของห้องสมุดลดลงแล้วก|ี่บาท"],
     ["三|百円の切符は今日の夜まで図書館で買えます"],
-    ["cafe|\u0332 and then all of us went back home"],
+    ["ก|ี่บาทลดลงแล้ววันนี้ในห้องสมุด"],
     ["Tonight ≤|5 degrees in the whole of Warsaw"],
     ["All of our prices are lower by 10|% today"],
     ["All of our prices are lower by 10| % today"],
@@ -216,7 +216,7 @@ describe("publicPageVerdict: not found", () => {
     [`The library is open until late today|${"!".repeat(30)}${"!)".repeat(20)}`],
   ])("a word or number that goes on is not VERIFIED: %s", (shown) => {
     const [a = "", b = ""] = shown.split("|");
-    const expected = (/^[\p{L}\p{N}\u0332]/u.test(b) && b.length > a.length ? b : a).trim();
+    const expected = (/^[\p{L}\p{N}\u0e35]/u.test(b) && b.length > a.length ? b : a).trim();
     expect(says(page(`<p>${shown.replace("|", "")}</p>`), expected)).toBe("UNVERIFIABLE differs_in_form"); // prettier-ignore
   });
 
