@@ -1,9 +1,8 @@
 // REAL POSTGRES: a kill switch setter waits for its locks longer than any other request may wait
 // (docs/lev-012/spec.md §5.1), and nothing moves on its connection meanwhile. The API's limit for a silent
 // connection must leave it that time. Two tenants: A's switch is A's only.
-import { setKillSwitch } from "@levyrail/db";
+import { readKillSwitchStatus, setKillSwitch, withOrg } from "@levyrail/db";
 import * as schema from "@levyrail/db";
-import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type pg from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -11,12 +10,7 @@ import {
   type DelegatedTenant,
   delegatedTenant,
 } from "../../../packages/db/test/delegated-fixtures.js";
-import {
-  type FreshPostgres,
-  describePg,
-  freshPostgres,
-  queryRows,
-} from "../../../packages/db/test/pg.js";
+import { type FreshPostgres, describePg, freshPostgres } from "../../../packages/db/test/pg.js";
 import { createPool, loadApiConfig } from "../src/main.js";
 
 describePg("a kill switch setter that waits for its locks (real Postgres)", () => {
@@ -58,10 +52,11 @@ describePg("a kill switch setter that waits for its locks (real Postgres)", () =
     const [done] = await Promise.allSettled([switched, freed]);
     holder.release();
     expect(done).toMatchObject({ status: "fulfilled", value: { scope: "org", state: "on" } });
-    const rows = await queryRows<{ org_id: string }>(
-      db.admin,
-      sql`select org_id from kill_switches`,
+    const states = await Promise.all(
+      [a.org, b.org].map((org) =>
+        withOrg(db.app, org, async (tx) => (await readKillSwitchStatus(tx, org)).org.state),
+      ),
     );
-    expect(rows.map((r) => r.org_id)).toEqual([a.org]);
+    expect(states).toEqual(["on", "off"]);
   }, 20_000);
 });
