@@ -21,6 +21,7 @@
 import { pathToFileURL } from "node:url";
 import { baseTransactionHash, isBaseAnchorTransaction } from "@levyrail/connectors-verified/chain";
 import pg from "pg";
+import { baseRecordData } from "./anchor-base.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ADDRESS = /^0x[0-9a-f]{40}$/;
@@ -109,17 +110,31 @@ export const runManualStep = async (db: Owner, step: ManualStep): Promise<string
   }
   let txId: string | null = null;
   if (step.action === "replace") {
-    const r = await db.query<{ from_address: string }>(
-      "select from_address from receipt_anchor_attempts where id = $1 and batch_id = $2 and chain = $3",
+    const r = await db.query<{ from_address: string; nonce: string | null; period: string; tree_size: number; root: Buffer }>(
+      `select a.from_address, a.nonce::text as nonce, b.period::text as period, b.tree_size, b.root
+         from receipt_anchor_attempts a join receipt_anchor_batches b on b.id = a.batch_id
+        where a.id = $1 and a.batch_id = $2 and a.chain = $3`,
       [step.attempt, step.batch, step.chain],
-    );
-    const from = r.rows[0]?.from_address;
-    if (from === undefined)
-      throw new ManualRefused("the attempt is not one of the batch and chain");
-    if (step.raw === null || !isBaseAnchorTransaction(step.raw, step.chain, from))
+    ); // prettier-ignore
+    const row = r.rows[0];
+    if (row === undefined) throw new ManualRefused("the attempt is not one of the batch and chain");
+    if (step.raw === null || !isBaseAnchorTransaction(step.raw, step.chain, row.from_address))
       throw new ManualRefused(
         "RAW_TX is not a signed anchor record of this chain from the attempt's address to itself",
       );
+    // The batch's own record, as the worker sends it: another batch's record would be sent twice
+    // and never anchor this one (the check reads the record, anchor-base.ts).
+    const record = baseRecordData({
+      period: row.period,
+      treeSize: row.tree_size,
+      root: Uint8Array.from(row.root),
+    });
+    if (!step.raw.includes(record.slice(2)))
+      throw new ManualRefused("RAW_TX does not carry this batch's record");
+    // The attempt's own nonce: a replacement on another one could land besides the original, or
+    // use the nonce of the worker's next attempt (ADR-023 §6.1, the runbook's §5.1).
+    if (row.nonce === null || anchorNonceOf(step.raw) !== BigInt(row.nonce))
+      throw new ManualRefused("RAW_TX is not on the attempt's nonce");
     txId = baseTransactionHash(step.raw);
   }
   const r = await db.query<{ id: string | null }>(
@@ -139,6 +154,32 @@ export const runManualStep = async (db: Owner, step: ManualStep): Promise<string
   return txId === null ? `recorded ${step.action} (${String(id)})` : `recorded replace (${String(id)}), tx ${txId}: send these exact bytes, then run replacement-sent`; // prettier-ignore
 };
 
+/**
+ * The nonce of a signed EIP-1559 transaction `raw` that `isBaseAnchorTransaction` accepted (so in
+ * canonical form): `0x02 ‖ rlp([chainId, nonce, ...])`, the second item of the list; or `null`.
+ */
+export const anchorNonceOf = (raw: string): bigint | null => {
+  const b = Buffer.from(raw.slice(2), "hex");
+  if (b[0] !== 2 || b[1] === undefined || b[1] < 0xc0) return null;
+  // The list's header: short (0xc0-0xf7) or long (0xf8-0xff, then the length's own bytes).
+  let at = b[1] <= 0xf7 ? 2 : 2 + (b[1] - 0xf7);
+  const item = (): Buffer | null => {
+    const h = b[at];
+    if (h === undefined || h >= 0xc0) return null;
+    if (h < 0x80) {
+      at += 1;
+      return b.subarray(at - 1, at);
+    }
+    if (h > 0xb7) return null; // a quantity is at most 32 bytes: always a short string
+    const out = b.subarray(at + 1, at + 1 + (h - 0x80));
+    at += 1 + (h - 0x80);
+    return out;
+  };
+  if (item() === null) return null; // the chain id
+  const n = item();
+  return n === null ? null : n.length === 0 ? 0n : BigInt(`0x${n.toString("hex")}`);
+};
+
 /** A step refused on this machine, before anything is written. */
 export class ManualRefused extends Error {
   override readonly name = "ManualRefused";
@@ -156,8 +197,8 @@ const main = async (): Promise<number> => {
     return 2;
   }
   const client = new pg.Client({ connectionString: url });
-  await client.connect();
   try {
+    await client.connect();
     process.stdout.write(`${await runManualStep(client, step)}\n`);
     return 0;
   } catch (e) {
