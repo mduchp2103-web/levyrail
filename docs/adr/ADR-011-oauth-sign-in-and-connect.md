@@ -87,7 +87,10 @@ magic link, as C2 asked.
 
 The callback:
 
-1. checks the binding cookie, then consumes the flow (purpose `login`, this provider);
+1. checks the binding cookie, then reads, without consuming, whether the flow is live (purpose `login`,
+   this provider; F14-4) and stops at once when it is not, so a dead flow costs no call to the provider.
+   The flow is consumed in the one database step at the end (point 4), and only that step
+   decides: a flow that ends between the read and the consume is refused there;
 2. exchanges the code (PKCE verifier from §2.1) and reads the **subject** and the **e-mail**:
    - Google: the ID token; `sub`; `email` only when `email_verified` is `true`;
    - GitHub (no ID token): `GET /user` for the numeric `id`, `GET /user/emails` for the address that
