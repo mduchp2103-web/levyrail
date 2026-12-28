@@ -179,7 +179,7 @@ function bearer(req: Request): string | null {
   return m?.[1] ?? null;
 }
 
-/** Why a body was not read. The connection is closed on it: the rest of the body is not wanted. */
+/** Why a body was not read. A connection whose body is still arriving is closed. */
 const UNREAD = {
   body_too_large: { status: 413, headers: {} },
   body_timeout: { status: 408, headers: { connection: "close" } },

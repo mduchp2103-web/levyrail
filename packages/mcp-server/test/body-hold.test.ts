@@ -12,6 +12,7 @@ import {
   MAX_ADDRESS_BODY_BYTES,
   MAX_BODY_BYTES,
   MAX_HELD_BODY_BYTES,
+  SMALL_BODY_BYTES,
   createHttpHandler,
 } from "../src/index.js";
 
@@ -46,17 +47,24 @@ const request = (key: string, body: BodyInit) =>
     body,
     duplex: "half",
   } as RequestInit);
-/** A body that sends `bytes` and then stays open until `end` (or fails with `fail`). */
+/** A body that sends `bytes` and then stays open until `end` (or fails with `fail`). `read`: taken in. */
 function stalled(bytes: number) {
   let c!: ReadableStreamDefaultController<Uint8Array>;
+  let taken!: () => void;
+  const read = new Promise<void>((resolve) => (taken = resolve));
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       c = controller;
       if (bytes > 0) controller.enqueue(new Uint8Array(bytes).fill(0x20));
     },
+    // asked for more only once the first bytes were read
+    pull: () => {
+      taken();
+    },
   });
   return {
     stream,
+    read,
     end: () => {
       c.close();
     },
@@ -65,7 +73,7 @@ function stalled(bytes: number) {
     },
   };
 }
-const settle = () => new Promise((r) => setTimeout(r, 50));
+const SMALL = SMALL_BODY_BYTES;
 
 describe("a body that does not end", () => {
   it("is refused after the time a body may take, for both tenants, with nothing forwarded", async () => {
@@ -100,63 +108,89 @@ describe("a body that does not end", () => {
 });
 
 describe("the bodies held at once", () => {
-  it("one address holds its share and no more; another address and its own later calls are served", async () => {
+  const large = () => " ".repeat(MAX_BODY_BYTES);
+  type Handle = ReturnType<typeof handler>;
+  /** `n` stalled bodies of `bytes`, each from `addressOf(i)`, all read. */
+  async function flood(handle: Handle, n: number, bytes: number, addressOf: (i: number) => string) {
+    const open = Array.from({ length: n }, () => stalled(bytes));
+    const held = open.map((b, i) =>
+      handle(request(junk(i), b.stream), { remoteAddress: addressOf(i) }),
+    );
+    await Promise.all(open.map((b) => b.read));
+    return { open, held };
+  }
+
+  it("one address holds its share; its small calls and another address are served; all is given back", async () => {
     const handle = handler();
     const at = { remoteAddress: "203.0.113.1" };
-    const share = MAX_ADDRESS_BODY_BYTES / MIB;
-    const open = Array.from({ length: share }, () => stalled(MIB));
-    const held = open.map((b, i) => handle(request(junk(i), b.stream), at));
-    await settle();
-
-    const over = await handle(request(KEY_A, PING), at);
+    const { open, held } = await flood(
+      handle,
+      MAX_ADDRESS_BODY_BYTES / MIB,
+      MIB,
+      () => "203.0.113.1",
+    );
+    const over = await handle(request(KEY_A, large()), at);
     expect(over.status).toBe(503);
     expect(over.headers.get("retry-after")).toBe("1");
+    expect(over.headers.get("connection")).toBe("close");
     expect(await over.json()).toEqual({ error: "too_many_bodies" });
+    expect((await handle(request(KEY_A, PING), at)).status).toBe(200);
     // tenant B, from its own address, does not notice
-    expect((await handle(request(KEY_B, PING), { remoteAddress: "203.0.113.2" })).status).toBe(200);
+    const b = await handle(request(KEY_B, large()), { remoteAddress: "203.0.113.2" });
+    expect(b.status).toBe(400); // read whole; it is no JSON
 
     // what ended, whichever way, is given back
-    for (const [i, b] of open.entries())
-      if (i % 2 === 0) b.end();
-      else b.fail();
+    for (const [i, one] of open.entries()) {
+      if (i % 2 === 0) one.end();
+      else one.fail();
+    }
     await Promise.allSettled(held);
-    expect((await handle(request(KEY_A, PING), at)).status).toBe(200);
+    expect((await handle(request(KEY_A, large()), at)).status).toBe(400);
   });
 
-  it("an IPv6 client has one share for its /64", async () => {
+  it("small bodies of one client end too, an IPv6 one counted by its /64", async () => {
     const handle = handler();
-    const open = Array.from({ length: MAX_ADDRESS_BODY_BYTES / MIB }, () => stalled(MIB));
-    const held = open.map((b, i) =>
-      handle(request(junk(i), b.stream), { remoteAddress: `2001:db8:1:2::${String(i + 1)}` }),
+    const n = (MAX_ADDRESS_BODY_BYTES * 1.5) / SMALL;
+    const { open, held } = await flood(
+      handle,
+      n,
+      SMALL,
+      (i) => `2001:db8:1:2::${(i + 1).toString(16)}`,
     );
-    await settle();
     const over = await handle(request(KEY_A, PING), { remoteAddress: "2001:db8:1:2::ffff" });
     expect(over.status).toBe(503);
+    expect((await handle(request(KEY_B, PING), { remoteAddress: "2001:db8:1:3::1" })).status).toBe(
+      200,
+    );
     for (const b of open) b.end();
     await Promise.all(held);
   });
 
-  it("many addresses together hold the total and no more, and an ordinary call still gets in", async () => {
-    const handle = handler();
-    const n = MAX_HELD_BODY_BYTES / MIB;
-    const perAddress = MAX_ADDRESS_BODY_BYTES / MIB;
-    const open = Array.from({ length: n }, () => stalled(MIB));
-    const held = open.map((b, i) =>
-      handle(request(junk(i), b.stream), {
-        remoteAddress: `198.51.100.${String(Math.floor(i / perAddress))}`,
-      }),
-    );
-    await settle();
-    const fresh = { remoteAddress: "203.0.113.7" };
-    const large = await handle(request(KEY_A, " ".repeat(MAX_BODY_BYTES)), fresh);
-    expect(large.status).toBe(503);
-    expect((await handle(request(KEY_A, PING), fresh)).status).toBe(200);
-    expect((await handle(request(KEY_B, PING), fresh)).status).toBe(200);
-    for (const b of open) b.end();
-    await Promise.all(held);
-    // all of it is free again: the same large body is read (and is no JSON)
-    expect((await handle(request(KEY_A, " ".repeat(MAX_BODY_BYTES)), fresh)).status).toBe(400);
-  });
+  it.each([
+    ["large", MIB, 1],
+    ["small", SMALL, 1.5],
+  ] as const)(
+    "%s bodies from many addresses hold the total and no more",
+    async (_name, bytes, room) => {
+      const handle = handler();
+      const perAddress = MAX_ADDRESS_BODY_BYTES / bytes;
+      const { open, held } = await flood(
+        handle,
+        (MAX_HELD_BODY_BYTES * room) / bytes,
+        bytes,
+        (i) => `198.51.100.${String(Math.floor(i / perAddress))}`,
+      );
+      const fresh = { remoteAddress: "203.0.113.7" };
+      expect((await handle(request(KEY_A, large()), fresh)).status).toBe(503);
+      // after large bodies an ordinary call still gets in; small ones filled that room too
+      const ping = room === 1 ? 200 : 503;
+      expect((await handle(request(KEY_A, PING), fresh)).status).toBe(ping);
+      expect((await handle(request(KEY_B, PING), fresh)).status).toBe(ping);
+      for (const b of open) b.end();
+      await Promise.all(held);
+      expect((await handle(request(KEY_A, large()), fresh)).status).toBe(400);
+    },
+  );
 });
 
 describe("the real process", () => {
