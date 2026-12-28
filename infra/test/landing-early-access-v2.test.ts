@@ -77,7 +77,7 @@ describe("/early-access, the home page's look", () => {
     const lines = [...side.matchAll(/<li>([^<]+)<\/li>/g)].map((m) => m[1] ?? "");
     expect(lines).toEqual([
       "Approve what matters before it runs.",
-      "Verify the result at the source.",
+      "Levyrail checks the result at the source where it can.",
       "Show your client a signed receipt.",
     ]);
     const home = text(read("index.html"));

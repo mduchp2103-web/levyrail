@@ -18,7 +18,7 @@ describe("home page hero copy", () => {
       "Prove your AI agents did the work.",
     );
     expect(text(/<p class="sub">[\s\S]*?<\/p>/.exec(hero)?.[0] ?? "")).toBe(
-      "Verify the result at the source. Show your client a signed receipt. Approve what matters before it runs.",
+      "Levyrail checks the result at the source where it can. Show your client a signed receipt. Approve what matters before it runs.",
     );
   });
 

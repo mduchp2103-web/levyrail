@@ -549,7 +549,7 @@ describe("landing pages: what the page may and may not say", () => {
     const answers: [string, string][] = [
       [
         "What is Levyrail?",
-        "Levyrail is a control layer for AI agents. Before an agent takes a real action (publishing a post, issuing a refund, paying for an API), Levyrail checks it against your rules and, when needed, asks a person to approve. After the action, Levyrail checks the result itself where it can read it back, and issues a receipt that says whether the work was verified or only reported by the agent.",
+        "Levyrail is a control layer for AI agents. Before an agent takes a real action (publishing a post, issuing a refund, paying for an API), Levyrail checks it against your rules and, when needed, asks a person to approve. After the action, Levyrail reads the result at the source where it can and gives a verdict in a receipt: verified, or only reported by the agent.",
       ],
       [
         "Who is it for?",
@@ -557,7 +557,7 @@ describe("landing pages: what the page may and may not say", () => {
       ],
       [
         "How is it different from other agent approval tools?",
-        "Most tools stop at “approve before”. Levyrail also verifies after: where it can read the outcome back, it does so itself, and each receipt says whether the result was verified or only reported by the agent.",
+        "Most tools stop at “approve before”. Levyrail also checks after: it reads the result at the source where it can and gives a verdict in each receipt, verified or only reported by the agent.",
       ],
       [
         "How does it work?",

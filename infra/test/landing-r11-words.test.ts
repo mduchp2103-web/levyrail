@@ -45,9 +45,7 @@ describe("the public words claim no more than the product does", () => {
 
   it("F8-11: no line says every action gets an independent check, without 'where it can'", () => {
     expect(raw("index.html")).toContain("checks the result at the source where it can,");
-    expect(raw("llms.txt")).toContain(
-      "Levyrail checks the result itself where it can read it back.",
-    );
+    expect(raw("llms.txt")).toContain("Levyrail checks the result at the source where it can.");
     const faq = raw("faq.html");
     expect(
       text("faq.html").match(/then verified where Levyrail can read the result back\./g),
