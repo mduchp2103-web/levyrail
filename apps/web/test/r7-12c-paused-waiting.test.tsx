@@ -18,7 +18,7 @@ const ORGS = [
   [ORG_B, ACTION_B1, 1],
 ] as const;
 
-const PAUSED = "Approved. All agents are paused, so it runs only after they are resumed.";
+const PAUSED = "Approved. All agents are paused, so it can run only after they are resumed.";
 const WAITING = "Approved. Waiting for the agent to run it.";
 
 const switchOf = (org: "on" | "off", global: "on" | "off" = "off"): KillSwitchStatus => ({

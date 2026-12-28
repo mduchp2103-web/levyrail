@@ -482,7 +482,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
     : expired
       ? "The time to run this action has passed."
       : paused
-        ? `${approval !== null ? "Approved" : "Allowed by the policy"}. All agents are paused, so it runs only after they are resumed.`
+        ? `${approval !== null ? "Approved" : "Allowed by the policy"}. All agents are paused, so it can run only after they are resumed.`
         : approval !== null
           ? "Approved. Waiting for the agent to run it."
           : "Allowed by the policy. Waiting for the agent to run it.";
