@@ -61,6 +61,7 @@ export function Callback({
   onStay?: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
+  // The signed-in address, or "" when a session may be live but the check could not say whose.
   const [asking, setAsking] = useState<string | null>(null);
   const started = useRef(false);
   const token = useRef<string | null>(null);
@@ -123,14 +124,15 @@ export function Callback({
       verify();
       return;
     }
-    // Any answer but a live session (401, an error, no network) leaves nothing to replace.
+    // Only a 401 says there is no session to replace. Any other answer or failure, with the cookie
+    // there, asks too, without an address (C14 on F13-28).
     api.request<unknown>("GET", "/v1/session").then(
       (s) => {
-        if (isSignedIn(s)) setAsking(s.user.email);
-        else verify();
+        setAsking(isSignedIn(s) ? s.user.email : "");
       },
-      () => {
-        verify();
+      (err: unknown) => {
+        if (err instanceof ApiProblem && err.problem.status === 401) verify();
+        else setAsking("");
       },
     );
   }, [api, verify, sessionMayBeLive]);
@@ -139,8 +141,15 @@ export function Callback({
     return (
       <div role="alertdialog" aria-labelledby="callback-ask" className="callback-ask">
         <p id="callback-ask">
-          You are signed in as <strong>{asking}</strong>. This link signs this browser into the
-          account it was sent to instead. Only go on if you asked for this link yourself.
+          {asking === "" ? (
+            <>You may already be signed in on this browser.</>
+          ) : (
+            <>
+              You are signed in as <strong>{asking}</strong>.
+            </>
+          )}{" "}
+          This link signs this browser into the account it was sent to instead. Only go on if you
+          asked for this link yourself.
         </p>
         <p>
           <Button
@@ -151,7 +160,7 @@ export function Callback({
               onStay();
             }}
           >
-            Stay signed in as {asking}
+            Stay signed in
           </Button>{" "}
           <Button onClick={verify}>Sign in with the link</Button>
         </p>
