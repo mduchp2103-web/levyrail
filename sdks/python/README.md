@@ -9,7 +9,42 @@ Apache License 2.0 (see `LICENSE` and `NOTICE`). Published to PyPI as `levyrail`
 (`.github/workflows/publish.yml`); until then install it from this repository: `pip install ./sdks/python` (add the `[verify]` extra,
 `pip install "./sdks/python[verify]"`, to check receipts).
 
-## Quickstart (against the local mock)
+## First check (no policy, no approval)
+
+The first thing to try is a check of a write your agent already made with its own tools: Levyrail
+reads the source and answers `VERIFIED` only if the write is there as claimed. It needs an agent key
+and a connected account of the source; it has no policy, approval, execution or cost hold (ADR-032 §3.1). It works for the action types the registry lists as verifiable (for example
+`notion.create_page`; `docs/api-spec-v1.md` §4.20 has the list and the body).
+
+```python
+import os
+from datetime import datetime, timezone
+
+from levyrail import Client
+
+client = Client(api_key=os.environ["LEVYRAIL_API_KEY"], base_url=os.environ["LEVYRAIL_BASE_URL"])
+started = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")  # before your write
+# ... your agent writes the Notion page with its own tools ...
+v = client.verify(
+    {
+        "type": "notion.create_page",
+        "expected": {"parent": {"page_id": "<uuid>"}, "title": "Launch page"},
+        "since": started,  # when the write began, an RFC 3339 time
+        "tier": "lite",
+        "wait": "sync",
+        "object": {"id": "<the page id the tool returned>"},  # optional: reads that one object
+    }
+)
+print(v["state"], v["verdict"], v["code"])  # only VERIFIED means it happened as claimed
+```
+
+`state` is `reading` while Levyrail still reads (ask again with `client.get_verification(v["verification_id"])`);
+any `verdict` other than `VERIFIED` is not "done": do not repeat the write because of it. A
+`MISMATCH` names the field that differs in `failed`. The signed receipt of a verification is checked
+off-line with `verify_verification_receipt` (below). To check every write tool of an agent, see
+[`levyrail.verify_after`](VERIFY_AFTER.md).
+
+## Quickstart: propose, approve, execute (against the local mock)
 
 ```sh
 pnpm install
