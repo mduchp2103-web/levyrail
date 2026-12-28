@@ -207,7 +207,7 @@ function build(ctx: IExecuteFunctions, client: LevyrailClient, i: number): Call 
       const filters = object(p("filters"), "filters");
       const query = Object.fromEntries(
         Object.entries(filters).flatMap(([k, v]) =>
-          LIST_FILTERS[k] === undefined || v === "" ? [] : [[LIST_FILTERS[k], v]],
+          Object.hasOwn(LIST_FILTERS, k) && v !== "" ? [[LIST_FILTERS[k], v]] : [],
         ),
       ) as ListActionsQuery;
       return read(() => client.actions.list(query));

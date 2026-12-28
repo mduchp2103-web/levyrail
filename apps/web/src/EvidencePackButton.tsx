@@ -46,6 +46,13 @@ export function EvidencePackButton({
       <Button loading={busy} onClick={press} icon={<Icon name="download" />}>
         Download evidence pack
       </Button>
+      {/* A private pack leaves the workspace with more than a public link shows (R10-F12). */}
+      {target.kind !== "public" && (
+        <p className="evidence-pack-private">
+          The pack holds this receipt&apos;s private details, not only what a public link shows.
+          Send it only to someone who may see them.
+        </p>
+      )}
       {/* A failure in the danger colour, so it does not read like a hint (C12 nit). */}
       <p role="status" className="evidence-pack-status" data-failed={line.failed || undefined}>
         {line.text}
