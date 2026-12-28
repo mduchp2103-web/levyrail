@@ -1,13 +1,13 @@
 WEBVTT
 
-NOTE Film 2, a real run (about 72 s). Script: ops #5, words read. Captions at most two lines; scenes 3 and 7 at the top.
+NOTE Film 2, a real run (about 72 s). Script: ops #5, words read. Captions at most two lines; scenes 2, 3, 6 and 7 at the top.
 
 1
 00:00:00.000 --> 00:00:05.000
 Your agent is about to change a client's page.
 
 2
-00:00:05.000 --> 00:00:13.000
+00:00:05.000 --> 00:00:13.000 line:8% position:50% align:center
 It asks first.
 Nothing is written yet.
 
@@ -24,11 +24,11 @@ A changed value would need a new approval.
 The agent writes with its own access.
 
 6a
-00:00:38.000 --> 00:00:41.000
+00:00:38.000 --> 00:00:41.000 line:8% position:50% align:center
 "Done" from the agent is not proof.
 
 6b
-00:00:41.000 --> 00:00:44.000
+00:00:41.000 --> 00:00:44.000 line:8% position:50% align:center
 Levyrail reads the page back in Notion.
 
 7

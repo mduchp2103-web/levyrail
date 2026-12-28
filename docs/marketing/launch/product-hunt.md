@@ -14,8 +14,7 @@ First choice:
 
 Alternatives:
 
-- Prove your AI agents did the work.
-- Trust your AI agents. Verify their work.
+- Check what your AI agents did.
 
 ## Description (260 characters at most)
 

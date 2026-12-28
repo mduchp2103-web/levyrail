@@ -15,19 +15,20 @@ and can be shown to anyone.
 
 ## Scenes, cuts and captions
 
-| #   | Time    | Screen (16:9 master, 1920×1080)                                                         | 9:16 crop (1080×1920)                         | Caption (position)                                                                     |
-| --- | ------- | --------------------------------------------------------------------------------------- | --------------------------------------------- | -------------------------------------------------------------------------------------- |
-| 1   | 0–5 s   | Notion, "Launch notes", Status `Draft`.                                                 | The page title and the Status property.       | Your agent is about to change a client's page. (bottom)                                |
-| 2   | 5–13 s  | Terminal: the command, then its three waiting lines.                                    | The terminal, its last three lines.           | It asks first. / Nothing is written yet. (bottom)                                      |
-| 3   | 13–25 s | Dashboard action: type, page, property, new value `Published`; the approve line; click. | The value and the approve line only.          | A person approves this exact version. (top)                                            |
-| 4   | 25–30 s | Same page: "Approved. Waiting for the agent to run it."                                 | That line.                                    | A changed value would need a new approval. (bottom)                                    |
-| 5   | 30–38 s | Notion: Status `Draft` → `Published` (reloaded by hand).                                | The Status property.                          | The agent writes with its own access. (bottom)                                         |
-| 6   | 38–44 s | Terminal: `Verification VERIFIED · …`                                                   | The terminal's last line.                     | "Done" from the agent is not proof. → Levyrail reads the page back in Notion. (bottom) |
-| 7   | 44–58 s | Dashboard receipt, one slow pan top to bottom at 1440.                                  | The verdict, then the check and what it read. | Checked at the source. / Kept as evidence. (top)                                       |
-| 8   | 58–67 s | "Make public", then `/r/pub_…` at 390×844, cold load, no sign-in.                       | Full frame (already a phone).                 | One link your client can open. (bottom)                                                |
-| 9   | 67–72 s | End card over the public receipt.                                                       | Same.                                         | Check what your AI agents did. / levyrail.com/early-access                             |
+| #   | Time    | Screen (16:9 master, 1920×1080)                                                         | 9:16 crop (1080×1920)                         | Caption (position)                                                                  |
+| --- | ------- | --------------------------------------------------------------------------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------- |
+| 1   | 0–5 s   | Notion, "Launch notes", Status `Draft`.                                                 | The page title and the Status property.       | Your agent is about to change a client's page. (bottom)                             |
+| 2   | 5–13 s  | Terminal: the command, then its three waiting lines.                                    | The terminal, its last three lines.           | It asks first. / Nothing is written yet. (top)                                      |
+| 3   | 13–25 s | Dashboard action: type, page, property, new value `Published`; the approve line; click. | The value and the approve line only.          | A person approves this exact version. (top)                                         |
+| 4   | 25–30 s | Same page: "Approved. Waiting for the agent to run it."                                 | That line.                                    | A changed value would need a new approval. (bottom)                                 |
+| 5   | 30–38 s | Notion: Status `Draft` → `Published` (reloaded by hand).                                | The Status property.                          | The agent writes with its own access. (bottom)                                      |
+| 6   | 38–44 s | Terminal: `Verification VERIFIED · …`                                                   | The terminal's last line.                     | "Done" from the agent is not proof. → Levyrail reads the page back in Notion. (top) |
+| 7   | 44–58 s | Dashboard receipt, one slow pan top to bottom at 1440.                                  | The verdict, then the check and what it read. | Checked at the source. / Kept as evidence. (top)                                    |
+| 8   | 58–67 s | "Make public", then `/r/pub_…` at 390×844, cold load, no sign-in.                       | Full frame (already a phone).                 | One link your client can open. (bottom)                                             |
+| 9   | 67–72 s | End card over the public receipt.                                                       | Same.                                         | Check what your AI agents did. / levyrail.com/early-access                          |
 
-**Captions:** at most two lines, never over the value or the verdict on screen.
+**Captions:** at most two lines, never over the value, the verdict or the terminal line a scene is
+about. A terminal writes from the bottom up, so scenes 2 and 6 put them at the top, as 3 and 7 do.
 
 ## End card
 
