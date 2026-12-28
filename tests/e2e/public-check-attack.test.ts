@@ -38,18 +38,20 @@ interface Asked {
 }
 
 const ask = (body: unknown, extra: { raw?: string; type?: string } = {}) =>
-  stack().request(ASK, extra.raw === undefined ? { body } : { body: undefined }).then(async (r) => {
-    if (extra.raw === undefined) return r;
-    // A body the client helper would not send as written: the raw text, under the type asked for.
-    const res = await fetch(new URL(ASK, stack().baseUrl), {
-      method: "POST",
-      redirect: "manual",
-      headers: { "Content-Type": extra.type ?? "application/json" },
-      body: extra.raw,
-      signal: AbortSignal.timeout(15_000),
+  stack()
+    .request(ASK, extra.raw === undefined ? { body } : { body: undefined })
+    .then(async (r) => {
+      if (extra.raw === undefined) return r;
+      // A body the client helper would not send as written: the raw text, under the type asked for.
+      const res = await fetch(new URL(ASK, stack().baseUrl), {
+        method: "POST",
+        redirect: "manual",
+        headers: { "Content-Type": extra.type ?? "application/json" },
+        body: extra.raw,
+        signal: AbortSignal.timeout(15_000),
+      });
+      return { status: res.status, headers: res.headers, text: await res.text() };
     });
-    return { status: res.status, headers: res.headers, text: await res.text() };
-  });
 const valid = (over: Record<string, unknown> = {}) => ({
   url: PAGE,
   contains: TEXT,
@@ -128,7 +130,9 @@ describeCheck("the check of a public page without an account, two tenants", () =
     expect(wrongType.status).toBe(400);
     const notJson = await ask(undefined, { raw: "{ not json" });
     expect(notJson.status).toBe(400);
-    const tooBig = await ask(undefined, { raw: JSON.stringify(valid({ contains: "x".repeat(5000) })) });
+    const tooBig = await ask(undefined, {
+      raw: JSON.stringify(valid({ contains: "x".repeat(5000) })),
+    });
     expect(tooBig.status).toBe(400);
   }, 60_000);
 
@@ -202,7 +206,8 @@ describeCheck("the check of a public page without an account, two tenants", () =
       expect(r.text).not.toContain(second.check_secret);
     }
     const shape = refusal(wrong);
-    for (const r of [swapped, unknown, malformed, shortSecret, noBody]) expect(refusal(r)).toEqual(shape);
+    for (const r of [swapped, unknown, malformed, shortSecret, noBody])
+      expect(refusal(r)).toEqual(shape);
     // The same for the withdrawal: a wrong secret withdraws nothing and says no more than for no check.
     const wrongWithdraw = await withdraw(first.public_id, second.check_secret);
     const unknownWithdraw = await withdraw(UNKNOWN_ID, first.check_secret);
