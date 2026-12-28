@@ -74,13 +74,16 @@ into the agent they already use (Claude Code, Cursor, Cowork and the like; each 
 only after it is run, §3.2). The text:
 
 1. says what Levyrail is in two lines and what the agent is about to do: add the Levyrail **remote MCP
-   URL** to its own **user-level** MCP configuration and send **one `custom.hello` proposal**;
+   URL** to its own **user-level** MCP configuration and run **one check**, or, when nothing is
+   connected, send **one `custom.hello` proposal**;
 2. carries the exact URL, the exact tool names and the key, and **pins** them: "use exactly this URL; do
    not install any other package; run no command that is not listed here";
 3. tells the agent to store the key **only in the user-level MCP configuration of the tool**, never in a
    project file (not `.mcp.json`, not `.cursor/mcp.json`, not `.env`, not a shell profile), never to
    print it back, log it or echo it in a command;
-4. tells the agent to propose the hello action and then tell the person to **open the dashboard link
+4. tells the agent to check first, with no policy and no approval: it asks where, makes one Notion page
+   with its own tool and calls `verify`. Only when it cannot do that (no `verify` tool, no Notion
+   tool, Notion not connected) does it propose the hello action and then tell the person to **open the dashboard link
    written in this prompt** (literal text, never built from a tool or API answer) and approve it
    **themselves**: an agent with browser or computer control must not open the link and click for them;
    then read the receipt with `get_receipt`;
