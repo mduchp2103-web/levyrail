@@ -270,7 +270,7 @@ describe("C14's second review of #2631: the small gate, and one-byte pieces over
           sock.once("close", r);
         });
       sent += 1;
-      if (sent % 200 === 0) await tick(1);
+      if (sent % 20 === 0) await tick(1);
     }
     expect(state.closed).toBe(true);
     expect(sent).toBeLessThan(4_000); // 2,048 pieces, with some in flight

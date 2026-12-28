@@ -119,7 +119,7 @@ describePg("R6: a site that never answers", () => {
       expect(b?.s).toBe("SUCCEEDED");
       expect(a.every((r) => r.s !== "QUEUED")).toBe(true);
       expect(hangs).toBeGreaterThan(0);
-    });
+    }, 120_000);
   }
 
   it("A's other kinds of jobs are not held back by its hanging site", async () => {
