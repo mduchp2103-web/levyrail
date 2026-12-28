@@ -3503,8 +3503,12 @@ another tenant's: the **same generic `404`**. The body `PublicVerificationV1` is
 | `object_sha256`                                        | Plain sha256 of `<provider>:<id>`: it binds the object and does not hide a short id                                          |
 | `signature`                                            | `{ "kid", "jws" }`: the newest stored signature whose `kid` is not revoked, checked offline with `verifyVerificationReceipt` |
 | `published_at`                                         | The `occurred_at` of the publishing row that stands (never `since`)                                                          |
+| `host`                                                 | Only for `web.page_contains`, and **not signed** (below)                                                                     |
 
-Never: `external`, `expected`, the object's id or URL, the account, or any tenant, client, user,
+`host` (ADR-038 §2.5): the host of the checked address, lower case, an IDN in its `xn--` form,
+absent once the address is cleared. The signature covers a hash of the full address, not the host.
+
+Never: `external`, `expected`, the object's id or URL (a page check's `host` is the one exception), the account, or any tenant, client, user,
 agent, key or site id. Not in this version: `anchors` (none while anchoring is off, until January
 2027), `confirmations` and a public evidence pack. The JWS shows its whole signed payload
 (ADR-032 §3.6a lists what that adds), and the publish dialog says so before the person confirms.

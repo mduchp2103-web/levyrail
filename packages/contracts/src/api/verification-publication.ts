@@ -30,6 +30,17 @@ export type VerificationPublicationResponse = z.infer<typeof VerificationPublica
 
 const Sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
 
+/**
+ * A host name as the page check shows it (ADR-038 §2.5): lower case, an IDN in its `xn--` form, at
+ * least two labels, a top-level label with a letter (never an IP literal), at most 253 characters.
+ */
+const PublicHost = z
+  .string()
+  .max(253)
+  .regex(
+    /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?=[a-z0-9-]*[a-z])[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/,
+  );
+
 /** One read, exactly as signed (ADR-032 §3.6): `check`, `result` and `checked_at`. */
 const PublicVerificationCheck = z
   .object({
@@ -65,6 +76,15 @@ export const PublicVerificationV1 = z
       })
       .strict(),
     published_at: OutRfc3339,
+    /**
+     * ADR-038 §2.5: only for `web.page_contains`, the host of the checked address; not signed: the
+     * signature covers a hash of the full address. Absent once the address is cleared.
+     */
+    host: PublicHost.optional(),
   })
-  .strict();
+  .strict()
+  .refine((p) => p.host === undefined || p.type === "web.page_contains", {
+    message: "only a page check shows a host",
+    path: ["host"],
+  });
 export type PublicVerificationV1 = z.infer<typeof PublicVerificationV1>;
