@@ -19,6 +19,8 @@
 - Amended 25/12/2026 (§9 point 5 decided "publishing as for an action, in a later PR"; C8's
   proposal, levyrail-ops #5 8062812671 and 8063255151): §3.6a, publishing a verification, its
   public read and its data. It also amends ADR-017 §2.2 (the route's minimum role, `admin`).
+- Amended 28/12/2026 (accepted, levyrail-ops #5, 8150709470): §3.7, a refund made twice is not
+  verified as one, in a verification and in an action's own check.
 - Owner of what follows:
   - **C3:** the spec, the contract, the OpenAPI, the verdict table, and the SDK, MCP and n8n
     methods;
@@ -643,6 +645,16 @@ route is gated by C14.
 | 10. Seconds, or async                    | §3.2                                                                                                                                                                                                                                                                             | C3                                                                                                            |
 | `PENDING` re-reads                       | §3.3. Each read is recorded before it is made, and no read is ever a write                                                                                                                                                                                                       | C1                                                                                                            |
 | A per-field diff                         | Needs judges and ports to return each compared field's keyed hash: a change to every adapter, in its own ADR                                                                                                                                                                     | C3                                                                                                            |
+
+**A refund made twice (amended 28/12/2026).** The read shows two refunds of the same payment or
+order, with the same amount and currency, gone through or pending (in WooCommerce also one recorded
+by hand), and neither provably made before the time the check counts from (the token's, or `since`).
+Then the answer is `unknown` /
+`ambiguous`, which a verification shows as `UNVERIFIABLE`: "more than one object matches". It is so
+also when the agent names one of the two: the source shows the money going back twice, and one of
+them may be a mistake, so a person looks. Two equal refunds that were both intended get the same
+answer. A refund of another amount or currency, one that failed, and one made before that time do not
+count as the second. A stored verdict is not changed by a refund made later; a new check is.
 
 ### 3.8 The counter and the quota
 

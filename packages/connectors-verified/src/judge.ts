@@ -119,9 +119,12 @@ export function judgeRefunds(want: Expected, read: ConnectorRead<Candidate>): Co
       : verdict;
   }
   // Nothing was reported: only a single refund made after the token that matches can be this one.
-  const passing = read.objects.map((o) => check(o, "search")).filter((r) => r.result === "pass");
-  if (passing.length === 1) return passing[0] as ConnectorCheckRead;
-  if (passing.length > 1) return unknown("ambiguous");
+  const [found] = read.objects.filter((o) => check(o, "search").result === "pass");
+  if (found !== undefined) {
+    // Two like it, or one beside it that is on its way or of a doubtful time: it could be either.
+    const only = !read.objects.some((x) => x.id !== found.id && alike(x));
+    return only ? check(found, "search") : unknown("ambiguous");
+  }
   // None passes: say so when the only thing in the way is a refund of the token's own second.
   const sameSecond = read.objects.some(
     (o) =>
