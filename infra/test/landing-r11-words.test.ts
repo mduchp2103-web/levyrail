@@ -20,7 +20,7 @@ describe("the public words claim no more than the product does", () => {
     expect(t).toContain("a sandbox action, or a payment on a test network.");
     expect(t).toContain("A payment on a test network is never signed either.");
     expect(t).toContain(
-      "On a public receipt, a signature is not shown when it names a private address.",
+      "On a public receipt, no signature is shown when the receipt names a private address.",
     );
   });
 
