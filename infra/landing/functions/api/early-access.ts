@@ -55,16 +55,20 @@ export function source(request: Request): string {
   // Without a utm_source only the page is named, never its query or fragment: a query string can
   // carry a token or another person's address (R8-7). A Referer that is not a URL is shown as it came.
   const value = utm !== null && utm.trim() !== "" ? `utm_source=${utm}` : pageOf(referer);
-  return value.replace(/[\r\n]+/g, " ").slice(0, 200);
+  return value.replace(/[\p{Cc}\u2028\u2029]+/gu, " ").slice(0, 200);
 }
 
-/** The address of a page without its query or fragment; text that is not a URL is returned as it is. */
+/**
+ * The address of a page without its query or fragment (R8-7). A scheme other than http(s) is named
+ * by its scheme only. Text that is not a URL is cut at its first "?" or "#".
+ */
 function pageOf(referer: string): string {
   try {
     const u = new URL(referer);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return u.protocol;
     return `${u.origin}${u.pathname}`;
   } catch {
-    return referer;
+    return referer.replace(/[?#].*$/s, "");
   }
 }
 

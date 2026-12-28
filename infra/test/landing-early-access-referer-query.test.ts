@@ -18,7 +18,12 @@ describe("the source of an early-access mail (R8-7)", () => {
       "utm_source=linkedin",
     );
   });
-  it("a Referer that is not a URL is shown as it came, on one line", () => {
+  it("a Referer that is not a URL is shown as it came, cut at a query or fragment", () => {
     expect(from("not a url")).toBe("not a url");
+    expect(from("/early-access?token=secret#f")).toBe("/early-access");
+  });
+  it("another scheme is named by the scheme only; line separators become a space", () => {
+    expect(from("data:text/html,secret")).toBe("data:");
+    expect(from("https://levyrail.com/a?utm_source=x%E2%80%A8y")).toBe("utm_source=x y");
   });
 });
