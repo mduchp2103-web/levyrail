@@ -48,6 +48,12 @@ export const PROBLEMS = {
   // ADR-017 §2.2, spec §6.3b: the caller's role is below the route's minimum; the problem has
   // `required_role`. A 403 of the same kind as `forbidden_scope`. Not retryable: the role must change.
   insufficient_role: { status: 403, title: "Your role does not allow this", retryable: false },
+  // ADR-017 §2.5, spec §6.3b: an owner who does not hold the account adds a client; nothing is written.
+  not_account_holder: {
+    status: 403,
+    title: "Only the account's holder can do this",
+    retryable: false,
+  },
   rate_limited: { status: 429, title: "Too many requests", retryable: true },
   // ADR-005 §2.10, ADR-032 §3.8: the org's daily quota of actions, or of verifications, is used;
   // `Retry-After` says when it resets.

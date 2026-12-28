@@ -13824,7 +13824,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked (the account is locked; nothing is written)",
+            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked (the account is locked; nothing is written), insufficient_role (below owner; required_role names it) or not_account_holder (an owner who does not hold the account; nothing was written)",
             "content": {
               "application/problem+json": {
                 "schema": {
