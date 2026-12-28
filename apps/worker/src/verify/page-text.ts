@@ -26,10 +26,21 @@ function refuseMarkRuns(text: string): string {
  * only say where a word may break, each run of white space one space. Nothing else is changed. What
  * is left out goes first: it may stand between two runs of marks.
  */
-export const pageText = (text: string) =>
+export const pageText = (text: string) => withEdges(text).replaceAll(EDGE, " ");
+
+/** Between two blocks: a space to every comparison, but not one between two parts of a number. */
+const EDGE = "\u2029";
+/**
+ * Stands where a browser shows something this reader has no text for: a picture, a field, a list to
+ * choose from. No match goes over it, so "we do [list] offer" is not "we do offer".
+ */
+export const UNREAD = "\ufffc";
+
+/** `pageText`, of the same length, with the spaces between two blocks as `EDGE`. */
+export const withEdges = (text: string) =>
   refuseMarkRuns(text.replace(/[\u00ad\u200b\u2060\ufeff]/g, ""))
     .normalize("NFC")
-    .replace(/\s+/g, " ")
+    .replace(/\s+/g, (space) => (space.includes(EDGE) ? EDGE : " "))
     .trim();
 
 /**
@@ -38,7 +49,7 @@ export const pageText = (text: string) =>
  * texts are the same; it only shows where that may be. Throws past `MAX_LOOSE`.
  */
 export function looseText(text: string): string {
-  const seen = text.replace(/[\p{Default_Ignorable_Code_Point}\0\u0640]/gu, ""); // U+0640 stretches a word
+  const seen = text.replace(/[\p{Default_Ignorable_Code_Point}\0\u0640\ufffc]/gu, ""); // U+0640 stretches a word
   const plain = foldTitle(refuseMarkRuns(seen)).normalize("NFKD");
   if (plain.length > MAX_LOOSE) throw new Error("the text grows too large");
   // Upper case, as a style sheet writes it: `ß` is `SS` there, and both forms of a sigma are one.
@@ -46,20 +57,21 @@ export function looseText(text: string): string {
 }
 
 const words = (list: string) => new Set(list.split(" "));
-/** Elements whose content is not text of the page, or is the reading beside a sign (`rt`). */
-const NOT_SHOWN = words(
-  "script style noscript iframe noembed noframes object canvas video audio datalist select progress meter applet rp rt",
-);
+/** Elements whose content no browser shows, or that is the reading beside a sign (`rt`). */
+const NOT_SHOWN = words("script style noscript noembed noframes datalist rp rt");
 /** The same, for elements of a drawing or a formula: an HTML `title` is shown, as the tab's name. */
-const NOT_SHOWN_FOREIGN = words(
-  "script style desc title metadata annotation annotation-xml defs symbol clipPath mask pattern marker mphantom",
+const NOT_SHOWN_FOREIGN = words("script style desc title metadata annotation annotation-xml");
+/** Something else is shown in the place of their content, or their content somewhere or by some browsers. */
+const IN_ITS_PLACE = words("iframe object canvas video audio select progress meter applet");
+const IN_ITS_PLACE_FOREIGN = words("defs symbol clipPath mask pattern marker mphantom use image");
+/** Words crossed out: the page no longer says them. */
+const CROSSED_OUT = words("s strike del");
+/** Elements that begin a line or a box of their own. Every other one breaks no word, as in a browser. */
+const BLOCK = words(
+  "address article aside blockquote body br button caption center col colgroup dd details dialog dir div dl dt fieldset figcaption figure footer form frameset h1 h2 h3 h4 h5 h6 head header hgroup hr html legend li listing main menu nav ol optgroup option p plaintext pre search section summary table tbody td textarea tfoot th thead title tr ul xmp",
 );
-/** Elements that do not break a line: words around their tags stay one word. */
-const INLINE = words(
-  "a abbr acronym b bdi bdo big cite code data del dfn em font i ins kbd label mark nobr q ruby s samp small span strike strong sub sup time tt u var wbr rp rt",
-);
+const BLOCK_FOREIGN = words("svg g text title desc foreignObject");
 const HTML = "http://www.w3.org/1999/xhtml";
-const HIDDEN_BY_STYLE = /display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)/i;
 /** A style as a browser reads it: without comments, and with its escapes read (`displa\\79 `). */
 const plainStyle = (style: string) =>
   style
@@ -74,34 +86,66 @@ type Node = DefaultTreeAdapterTypes.ChildNode;
 type Element = DefaultTreeAdapterTypes.Element;
 const isElement = (n: Node): n is Element => "tagName" in n;
 
-const has = (e: Element, name: string) => e.attrs.some((a) => a.name === name);
+const attribute = (e: Element, name: string) => e.attrs.find((a) => a.name === name)?.value;
+const has = (e: Element, name: string) => attribute(e, name) !== undefined;
+
+/** The values that count in a style: the last of each property, or the last that is `!important`. */
+function styleOf(e: Element): ReadonlyMap<string, string> {
+  const values = new Map<string, string>();
+  const forced = new Set<string>();
+  for (const part of plainStyle(attribute(e, "style") ?? "").split(";")) {
+    const colon = part.indexOf(":");
+    const name = part.slice(0, Math.max(colon, 0)).trim().toLowerCase();
+    const value = part.slice(colon + 1).toLowerCase();
+    const force = /!\s*important\s*$/.test(value);
+    if (forced.has(name) && !force) continue;
+    if (force) forced.add(name);
+    values.set(name, value.replace(/!\s*important\s*$/, "").trim());
+  }
+  return values;
+}
 
 /**
- * What the page's own markup hides. A style sheet is not read, so what it hides counts as shown. So
- * does a closed `details`: a reader opens it, and many sites keep their answers there.
+ * What the page's own markup does with the content of an element. `hidden`: nobody sees it.
+ * `replaced`: something may be seen in its place, or a part of it. A style sheet is not read, so what
+ * it hides counts as shown. So does a closed `details`: a reader opens it, and many sites keep their
+ * answers there.
  */
-const isHidden = (e: Element): boolean => {
+function fate(e: Element): "shown" | "hidden" | "replaced" {
   const html = (e.namespaceURI as string) === HTML;
-  return (
+  const style = styleOf(e);
+  // A drawing has these as attributes too.
+  const value = (name: string) =>
+    style.get(name) ?? (html ? "" : (attribute(e, name) ?? "").trim().toLowerCase());
+  if (
     (html ? NOT_SHOWN : NOT_SHOWN_FOREIGN).has(e.tagName) ||
     has(e, "hidden") ||
-    has(e, "popover") ||
     (e.tagName === "dialog" && !has(e, "open")) ||
-    e.attrs.some(
-      (a) =>
-        (a.name === "style" && HIDDEN_BY_STYLE.test(plainStyle(a.value))) ||
-        // A drawing has these as attributes too.
-        (!html && HIDDEN_BY_STYLE.test(`${a.name}:${a.value}`)),
-    )
-  );
-};
+    value("display") === "none" ||
+    value("content-visibility") === "hidden"
+  )
+    return "hidden";
+  if (
+    (html ? IN_ITS_PLACE : IN_ITS_PLACE_FOREIGN).has(e.tagName) ||
+    (html && CROSSED_OUT.has(e.tagName)) ||
+    has(e, "popover") ||
+    // What is inside it may be made visible again.
+    /^(?:hidden|collapse)$/.test(value("visibility")) ||
+    `${value("text-decoration")} ${value("text-decoration-line")}`.includes("line-through") ||
+    (html && e.tagName === "img" && attribute(e, "alt") !== "") ||
+    (html && e.tagName === "input" && attribute(e, "type")?.toLowerCase() !== "hidden") ||
+    (html && e.tagName === "embed")
+  )
+    return "replaced";
+  return "shown";
+}
 
 export interface PageText {
   /** The text of the page as sent, in document order. */
   readonly shown: string;
   /** All else that was sent and holds words: hidden elements, scripts, attributes, comments. */
   readonly rest: string;
-  /** `shown` with the readings beside its signs, as some browsers copy it; "" when it has none. */
+  /** `shown` with what may be seen as well, in its place: the readings beside signs, the content of a list or a crossed-out word. "" when it has none. */
   readonly withReadings: string;
 }
 
@@ -131,11 +175,14 @@ export function textOfPage(html: string): PageText {
     if (typeof node === "string") write(node, kind);
     else if (isElement(node)) {
       for (const a of node.attrs) besides.push(" ", a.value, " ");
-      const reading = node.tagName === "rt";
-      readings ||= reading;
-      const inside = kind === "hidden" || !isHidden(node) ? kind : reading ? "reading" : "hidden";
-      const edge = INLINE.has(node.tagName) ? "" : " ";
+      const how = fate(node);
+      const beside = how === "replaced" || node.tagName === "rt";
+      readings ||= beside;
+      const inside = kind === "hidden" || how === "shown" ? kind : beside ? "reading" : "hidden";
+      const block = (node.namespaceURI as string) === HTML ? BLOCK : BLOCK_FOREIGN;
+      const edge = block.has(node.tagName) ? EDGE : "";
       write(edge, kind);
+      if (how === "replaced" && kind !== "hidden") write(UNREAD, kind);
       stack.push({ node: edge, kind });
       push(node.childNodes, inside);
       if ("content" in node) push(node.content.childNodes, "hidden");

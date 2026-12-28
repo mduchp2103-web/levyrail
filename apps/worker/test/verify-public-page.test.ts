@@ -178,6 +178,23 @@ describe("publicPageVerdict: not found", () => {
     ["Tonight (±|5 degrees in the whole of Warsaw)"],
     ["Only $|5 for each visitor in the whole of Warsaw"],
     ["図書館は金曜日の夜まで開いていますか|\u309a"],
+    ["The ticket price is 100| € per person"],
+    ["It costs € |100 per person and day in the summer"],
+    ["Now − |5 degrees in the whole of Warsaw"],
+    ["Now .|5 percent growth in the whole country"],
+    ["We won 1 − |2 goals in the match of this week"],
+    ["The whole trip through the city costs 100| + 5"],
+    ["The garden behind the museum is 100| × 200"],
+    ["This cake for the whole family needs 1| / 2"],
+    ["The match of our town's team ended 3| : 2"],
+    ["The door of the old library is 5|′ 10″"],
+    ["The new hall of the library cost 100|…000"],
+    ["The new hall of the library cost 100|[0000] euros"],
+    ["この建物の新しい価格は今日から100|万円"],
+    ["この建物の新しい価格は今日から三|百円"],
+    ["ราคาของห้องสมุดลดลงแล้วก|ี่บาท"],
+    ["三|百円の切符は今日の夜まで図書館で買えます"],
+    ["cafe|\u0332 and then all of us went back home"],
     ["Tonight ≤|5 degrees in the whole of Warsaw"],
     ["All of our prices are lower by 10|% today"],
     ["All of our prices are lower by 10| % today"],
@@ -199,7 +216,7 @@ describe("publicPageVerdict: not found", () => {
     [`The library is open until late today|${"!".repeat(30)}${"!)".repeat(20)}`],
   ])("a word or number that goes on is not VERIFIED: %s", (shown) => {
     const [a = "", b = ""] = shown.split("|");
-    const expected = (/^[\p{L}\p{N}]/u.test(b) && b.length > a.length ? b : a).trim();
+    const expected = (/^[\p{L}\p{N}\u0332]/u.test(b) && b.length > a.length ? b : a).trim();
     expect(says(page(`<p>${shown.replace("|", "")}</p>`), expected)).toBe("UNVERIFIABLE differs_in_form"); // prettier-ignore
   });
 
@@ -244,6 +261,76 @@ describe("publicPageVerdict: not found", () => {
     expect(says(page(`<p visibility="hidden">${TEXT}</p>`))).toBe("VERIFIED");
   });
 
+  const OFFER = "We do offer refunds for any order";
+  it.each([
+    ["a list to choose from", "<select><option>not</option></select>"],
+    ["an element browsers no longer know", "<applet>not</applet>"],
+    ["a drawing's part used again", "<svg><defs><text id=t>not</text></defs><use href=#t /></svg>"],
+    ["a picture", "<img src=not.png>"],
+    ["a field", "<input value=not>"],
+    ["a frame", "<iframe srcdoc=not></iframe>"],
+    ["what a closed box holds", "<span popover>not</span>"],
+    [
+      "a shown part of an unseen one",
+      "<span style='visibility:hidden'><b style='visibility:visible'>not</b></span>",
+    ],
+    ["crossed-out words", "<s>not</s>"],
+  ])("words around %s are not one text", (_n, html) => {
+    expect(says(page(`<p>We do ${html} offer refunds for any order</p>`), OFFER)).toBe("UNVERIFIABLE differs_in_form"); // prettier-ignore
+  });
+
+  it("and what stands beside them, or a picture for show, changes nothing", () => {
+    expect(says(page(`<p><img src=a.png>${OFFER}<select><option>a</select></p>`), OFFER)).toBe("VERIFIED"); // prettier-ignore
+    expect(says(page(`<p>We do <img alt="" src=a.png>offer refunds for any order</p>`), OFFER)).toBe("VERIFIED"); // prettier-ignore
+    // nobody asks for the sign that stands for them
+    expect(says(page("<p>We do <img src=a.png> offer refunds</p>"), "We do \ufffc offer refunds")).toBe("UNVERIFIABLE differs_in_form"); // prettier-ignore
+    expect(says(page("", { text: "<p>word</p><img>".repeat(30) }))).toBe("UNVERIFIABLE page_needs_script"); // prettier-ignore
+  });
+
+  it("crossed-out words are not what the page says", () => {
+    const price = "The price of a ticket is now $100";
+    expect(says(page("<p>The price of a ticket is now <s>$100</s> $80</p>"), price)).toMatch(/^UNVERIFIABLE/); // prettier-ignore
+    expect(says(page(`<p><del>${price}</del></p>`), price)).toBe("UNVERIFIABLE not_in_page_text");
+    expect(says(page(`<p style="text-decoration: line-through">${price}</p>`), price)).toBe("UNVERIFIABLE not_in_page_text"); // prettier-ignore
+  });
+
+  it("a style hides by its own properties only, and the last one counts", () => {
+    for (const style of [
+      "backface-visibility:hidden",
+      "--x:display:none",
+      "display:none;display:inline",
+      "content-visibility:auto",
+    ])
+      expect(says(page(`<p style="${style}">${TEXT}</p>`)), style).toBe("VERIFIED");
+    for (const style of ["DISPLAY : None !important", "color:red;display:none", "display:none!important;display:block", "content-visibility:hidden"])
+      expect(says(page(`<p style="${style}">${TEXT}</p>`)), style).toBe("UNVERIFIABLE not_in_page_text"); // prettier-ignore
+  });
+
+  it("an element no standard names breaks no word, as in a browser", () => {
+    for (const [html, asked] of [
+      ["The ticket price is 100<price-cents>.50</price-cents> euros", "The ticket price is 100"],
+      ["The ticket price is 100<output>.50</output> euros", "The ticket price is 100"],
+      ["Our library shop is open<x-more>ing soon</x-more>", "Our library shop is open"],
+    ] as const)
+      expect(says(page(`<p>${html}</p>`), asked), html).toBe("UNVERIFIABLE differs_in_form");
+  });
+
+  it("numbers in two blocks are two numbers", () => {
+    for (const [html, asked] of [
+      ["<h2>Published on 28 December 2026</h2><p>5 min read</p>", "Published on 28 December 2026"],
+      ["<ul><li>Adults pay only 12</li><li>8 for all children</li></ul>", "Adults pay only 12"],
+      ["<ul><li>Adults pay only 12</li><li>8 for all children</li></ul>", "8 for all children"],
+      [
+        "<p>This house was built in the year 1999<br>24 hours open</p>",
+        "This house was built in the year 1999",
+      ],
+      ["<table><tr><td>Tickets for adults 12<td>80</table>", "Tickets for adults 12"],
+    ] as const)
+      expect(says(page(html), asked), html).toBe("VERIFIED");
+    // over the edge of a block the text itself still matches
+    expect(says(page("<div>Adults pay only 12</div><div>8 for children</div>"), "Adults pay only 12 8 for children")).toBe("VERIFIED"); // prettier-ignore
+  });
+
   it("what a reader opens with a click counts as shown", () => {
     expect(says(page(`<details><summary>Hours</summary><p>${TEXT}</p></details>`))).toBe(
       "VERIFIED",
@@ -277,7 +364,7 @@ describe("publicPageVerdict: not found", () => {
   });
 
   it("a word is one word through every tag that breaks no line, and two through the others", () => {
-    const tags = "a abbr b bdi bdo big cite code data del dfn em font i ins kbd label mark q s samp small span strike strong sub sup time tt u var"; // prettier-ignore
+    const tags = "a abbr b bdi bdo big cite code data dfn em font i ins kbd label mark q samp small span strong sub sup time tt u var"; // prettier-ignore
     for (const tag of tags.split(" "))
       expect(says(page(`<p>The lib<${tag}>rary</${tag}> is open until 20:00 on Friday</p>`)), tag).toBe("VERIFIED"); // prettier-ignore
     expect(says(page("<p>The lib<wbr>rary is open until 20:00 on Friday</p>"))).toBe("VERIFIED");
