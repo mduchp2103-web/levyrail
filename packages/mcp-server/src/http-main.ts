@@ -71,6 +71,12 @@ const server = createServer(TIMES, (incoming, outgoing) => {
     }
   })();
 });
+// Not started: end with one line. Later (an accept that fails for want of a file descriptor): say it and
+// go on; with no listener it would end the process for every caller.
+server.on("error", (e: NodeJS.ErrnoException) => {
+  process.stderr.write(`levyrail-mcp-http: server error (${e.code ?? "unknown"})\n`);
+  if (!server.listening) process.exit(1);
+});
 server.listen(config.port, () => {
   process.stderr.write(`levyrail-mcp-http: listening on ${String(config.port)}\n`);
 });
