@@ -94,7 +94,7 @@ An object that the agent names is `VERIFIED` only if **all** of these hold; othe
 The evidence also says how the object was found (`matched_by`: `reported`, the id the agent gave, or
 `search`, the single matching refund after the token when none was reported: a person may have made
 it by hand). Beside a refund that passes, a second one like it (same payment or order, amount and
-currency, gone through or pending, not provably older than the token) makes the answer `unknown` /
+currency, not failed or canceled, not provably older than the token) makes the answer `unknown` /
 `ambiguous`, also when the agent names one of the two: the read shows the money going back twice
 (ADR-032 §3.7).
 A reported id that is a refund of **another** payment or order is a `mismatch`

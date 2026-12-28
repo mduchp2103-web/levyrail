@@ -36,10 +36,20 @@ describe.each([
   });
 
   it.each([
-    ["made a moment later", { created_at: LATER }, "ambiguous"],
-    ["on its way", { created_at: LATER, status: "pending" }, "pending"],
-    ["made in the very second of the token", { created_at: TOKEN }, "same_second_as_token"],
-    ["with a time that cannot be read", { created_at: "yesterday" }, "malformed"],
+    ["made a moment later", { created_at: LATER }, { error: "ambiguous" }],
+    ["on its way", { created_at: LATER, status: "pending" }, { error: "pending" }],
+    [
+      "waiting for the customer",
+      { created_at: LATER, status: "requires_action" },
+      { failed: "status" },
+    ],
+    ["of a status we do not know", { created_at: LATER, status: "on_hold" }, { failed: "status" }],
+    [
+      "made in the very second of the token",
+      { created_at: TOKEN },
+      { error: "same_second_as_token" },
+    ],
+    ["with a time that cannot be read", { created_at: "yesterday" }, { error: "malformed" }],
   ])("a second one %s: ambiguous, whichever is named", (_, change, own) => {
     const two = { ...one, id: "r-2", ...change };
     for (const objects of [
@@ -58,8 +68,8 @@ describe.each([
       });
     // The other one is named: `ambiguous` if it passes by itself, else what is wrong with it.
     expect(judge([one, two], "r-2")).toMatchObject({
-      result: "unknown",
-      evidence: { error: own, object_id: "r-2" },
+      result: "failed" in own ? "fail" : "unknown",
+      evidence: { ...own, object_id: "r-2" },
     });
     // Nothing was reported: the one that passes could still be either.
     for (const objects of [
@@ -77,6 +87,9 @@ describe.each([
     ["of another amount", { amount_minor: "4999" }],
     ["in another currency", { currency: "EUR" }],
     ["that failed", { status: "failed" }],
+    ["that was canceled", { status: "canceled" }],
+    ["that ended in a failure", { status: "failure" }],
+    ["that ended in an error", { status: "error" }],
     ["of another payment or order", { parent: other }],
   ])("one %s is no second refund: it passes", (_, change) => {
     const objects = [{ ...one, id: "r-2", created_at: LATER, ...change }, one];

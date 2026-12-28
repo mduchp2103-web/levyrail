@@ -647,16 +647,16 @@ route is gated by C14.
 | A per-field diff                         | Needs judges and ports to return each compared field's keyed hash: a change to every adapter, in its own ADR                                                                                                                                                                     | C3                                                                                                            |
 
 **A refund made twice (amended 28/12/2026).** A refund passes every check, and the read shows a
-second one of the same payment or order, with the same amount and currency, gone through or pending,
+second one of the same payment or order, with the same amount and currency, not failed or canceled,
 and not provably made before the time the check counts from (the token's, or `since`). Then the
 answer is `unknown` / `ambiguous`, which a verification shows as `UNVERIFIABLE`: "more than one
 object matches". It is so also when the agent names one of the two: the source shows the money going
 back twice, and one of them may be a mistake, so a person looks. Two equal refunds that were both
-intended get the same answer. A refund of another amount or currency, one that failed, and one made
-before that time do not count as the second. A verdict already stored is not changed by a refund
-made later; a new check sees it. In WooCommerce, where one recorded by hand counts too, a reported
-refund is still read alone: there the rule holds only when no id was reported, until its port reads
-the order's list as well.
+intended get the same answer. A refund of another amount or currency, one that failed or was
+canceled, and one made before that time do not count as the second. A verdict already stored is not
+changed by a refund made later; a new check sees it. In WooCommerce, where one recorded by hand
+counts too, a reported refund is still read alone: there the rule holds only when no id was
+reported, until its port reads the order's list as well.
 
 ### 3.8 The counter and the quota
 

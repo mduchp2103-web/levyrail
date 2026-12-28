@@ -51,6 +51,14 @@ export const invalidPlan = (provider: string): ConnectorCheckRead => ({
 
 const second = (v: unknown): number => Math.floor(parseTime(v) / 1000);
 
+/** The statuses of a refund that failed or was called off (Stripe's two, Shopify's two). */
+const ENDED_WITHOUT_MONEY: ReadonlySet<string> = new Set([
+  "failed",
+  "canceled",
+  "failure",
+  "error",
+]);
+
 /**
  * What a read of the parent's refunds proves about THIS action (spec §4a, hard rule 6): the object
  * belongs to the payment or order (the one the agent reported may be of ANOTHER payment: a
@@ -98,10 +106,13 @@ export function judgeRefunds(want: Expected, read: ConnectorRead<Candidate>): Co
     return { result: "pass", evidence: evidence(provider, "pass", o, { matched_by }) };
   };
 
-  /** A refund like the wanted one, gone through or on its way, and not provably older than the token. */
+  /**
+   * A refund like the wanted one that has not ended without money and is not provably older than the
+   * token. A status that is not known counts: its money may still go back.
+   */
   const alike = (o: Candidate): boolean =>
     o.parent === want.parent &&
-    (o.status === want.success || o.status === "pending") &&
+    !ENDED_WITHOUT_MONEY.has(o.status) &&
     o.currency === want.currency &&
     o.amount_minor === want.amount_minor &&
     !(second(o.created_at) < issued);
@@ -121,7 +132,7 @@ export function judgeRefunds(want: Expected, read: ConnectorRead<Candidate>): Co
   // Nothing was reported: only a single refund made after the token that matches can be this one.
   const [found] = read.objects.filter((o) => check(o, "search").result === "pass");
   if (found !== undefined) {
-    // Two like it, or one beside it that is on its way or of a doubtful time: it could be either.
+    // Two like it, or one beside it that may still go through or is of a doubtful time: it could be either.
     const only = !read.objects.some((x) => x.id !== found.id && alike(x));
     return only ? check(found, "search") : unknown("ambiguous");
   }
