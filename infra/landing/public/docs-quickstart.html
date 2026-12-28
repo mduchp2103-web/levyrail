@@ -120,7 +120,7 @@
               <code>Authorization: Bearer YOUR_AGENT_KEY</code>. Details on the
               <a href="/docs-mcp">MCP page</a>.
             </li>
-            <li>
+            <li id="verify">
               <strong>Check its work.</strong> Ask the agent: &ldquo;Make a Notion page titled Hello
               from my agent under the page I shared, then verify it.&rdquo; The agent writes with
               its own Notion access, then calls <code>verify</code>. Levyrail reads the page and
@@ -129,8 +129,10 @@
               or the answer is <code>NOT_FOUND</code>.
             </li>
             <li>
-              <strong>Read the result.</strong> Each verification has its own page in the dashboard:
-              the verdict, the check, and the signature once it is signed.
+              <strong>Read the result.</strong> The answer carries the verification&#x27;s ID. Open
+              your dashboard&#x27;s address followed by <code>/v/</code> and that ID: the page shows
+              the verdict, the check, and the signature once it is signed. From there you can make a
+              public link or download the evidence pack.
             </li>
           </ol>
           <h2 id="before-it-acts">Ask before it acts</h2>
