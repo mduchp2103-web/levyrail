@@ -156,7 +156,8 @@ row, which **amends `record_anomaly` of the agreed feature-4 spec: C1 agrees**).
   database.
 - **Record the attempt before the call.** Success → `sent`. An answer that proves nothing was
   sent (a refusal before processing, a connection refused) → `retry` with back-off, 5 times at
-  most and never past the prompt's `expires_at`. A **timeout or a cut answer is `unknown` and is
+  most and never past the prompt's `expires_at`. A worker that is told to stop hands back the
+  deliveries it has claimed and not tried the same way (one of the 5 is then spent). A **timeout or a cut answer is `unknown` and is
   not resent** (rule 5); the dashboard shows "delivery unknown" and the person can still decide
   there. Editing a message (§3) is not a send: it is idempotent and retried.
 - Alerts have no offer to expire: they are retried 5 times within an hour, then `failed`.

@@ -1,7 +1,7 @@
 # Runbook: xoá tài khoản của một khách theo yêu cầu (LEV-010)
 
-Trạng thái: bản nháp của C2, 8/12/2026. Đức (hoặc người Đức chỉ định) chạy trên máy của mình. Nền: `docs/lev-010/spec-erasure.md`
-(§6 lệnh, §7 sao lưu), ADR-010, hàm `erase_account()` (migration 0068). Không phải tư vấn pháp lý; chữ trên trang công khai là việc của Đức.
+Trạng thái: bản nháp của C2, 8/12/2026. Maintainer (hoặc người maintainer chỉ định) chạy trên máy của mình. Nền: `docs/lev-010/spec-erasure.md`
+(§6 lệnh, §7 sao lưu), ADR-010, hàm `erase_account()` (migration 0068). Không phải tư vấn pháp lý; chữ trên trang công khai là việc của maintainer.
 
 Lệnh: `infra/ops/erase-account.sh`. Cần `MIGRATION_DATABASE_URL` (địa chỉ của **chủ** database) trong môi trường của lệnh đó, cùng dạng với
 `infra/ops/account-lock.sh`. Không dán địa chỉ này vào chat hay vào dòng lệnh.
@@ -13,8 +13,8 @@ Trả lời trong **30 ngày** kể từ khi nhận yêu cầu (GDPR Điều 12(
 ## Các bước
 
 1. **Xác minh người hỏi.** Chỉ nhận yêu cầu từ **địa chỉ e-mail đã đăng ký** của tài khoản. Từ địa chỉ khác: gửi một liên kết xác nhận
-   tới địa chỉ đã đăng ký và chỉ xử lý sau khi khách bấm liên kết đó. Không hỏi giấy tờ hay ảnh (quyết định D2 của Đức).
-2. **Ghi yêu cầu** vào sổ yêu cầu của Đức (ngoài database): ngày nhận, người hỏi, `person id` (bước 3). Sổ này còn dùng sau khi **khôi phục**
+   tới địa chỉ đã đăng ký và chỉ xử lý sau khi khách bấm liên kết đó. Không hỏi giấy tờ hay ảnh (quyết định D2 của maintainer).
+2. **Ghi yêu cầu** vào sổ yêu cầu của maintainer (ngoài database): ngày nhận, người hỏi, `person id` (bước 3). Sổ này còn dùng sau khi **khôi phục**
    database từ bản sao lưu (bước 8).
 3. **Tìm người.** Địa chỉ không nằm trên dòng lệnh: đưa qua đầu vào chuẩn.
 
@@ -36,7 +36,9 @@ Trả lời trong **30 ngày** kể từ khi nhận yêu cầu (GDPR Điều 12(
    infra/ops/erase-account.sh --person <PERSON_ID> --by "<tên-người-làm>" --reason "yêu cầu xoá <số>"
    ```
 
-   Lệnh in số dòng sẽ đổi theo từng loại dữ liệu và `dry run: nothing changed.` Đọc kết quả cho Đức xem trước khi làm tiếp.
+   Lệnh in số dòng sẽ đổi theo từng loại dữ liệu và `dry run: nothing changed.` Đọc kết quả cho maintainer xem trước khi làm tiếp.
+
+   `--by` và `--reason` được lưu vĩnh viễn cùng yêu cầu và nhật ký, việc xoá không xoá chúng: không viết địa chỉ e-mail vào đó (cả hai lệnh này và `account-lock.sh` ở bước 4 từ chối dấu `@`); ở `--reason` chỉ ghi số yêu cầu.
 
 6. **Xoá thật**, cùng lệnh thêm `--execute`:
 
@@ -60,7 +62,7 @@ Một dòng `erase-account: refused: <mã>`; hàm không đổi gì. Ghi dòng �
 | `no_such_person`         | không có người đó                                                       | kiểm lại `person id` ở bước 3                                               |
 | `account_not_locked`     | tài khoản chưa khoá (chạy thử không tự khoá)                            | khoá các gốc mà `--find-email` in ra, kể cả org tài khoản; làm bước 4       |
 | `refused_shared_account` | một người khác cũng có user trong các org này                           | không xoá; hỏi C1, xử lý tay                                                |
-| `refused_legal_hold`     | có lệnh giữ pháp lý đang hiệu lực                                       | không xoá; trả lời khách bằng lý do Điều 17(3), hỏi Đức                     |
+| `refused_legal_hold`     | có lệnh giữ pháp lý đang hiệu lực                                       | không xoá; trả lời khách bằng lý do Điều 17(3), hỏi maintainer              |
 | `refused_active_actions` | còn việc đang chạy (job `queued`/`claimed`, hành động đang gửi/chưa rõ) | chờ worker xong (job hết hạn token chạy khi token hết hạn), chạy lại bước 5 |
 
 Mã thoát 2 là lỗi dùng lệnh (tham số sai, thiếu địa chỉ database); mã 1 là lỗi khác (dòng đầu của lỗi được in ra). `--execute` đã khoá
