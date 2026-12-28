@@ -93,7 +93,7 @@ export interface HttpConfig {
   /** `LEVYRAIL_MCP_VERIFY` (config.ts `verifyModeOf`); absent means `auto`. */
   readonly verify?: VerifyMode;
   /**
-   * `LEVYRAIL_MCP_FORWARD_SECRET` (ADR-005 §13 item 6, #844): with it, every API call made for a user
+   * `LEVYRAIL_MCP_FORWARD_SECRET` (ADR-005 §13 item 6): with it, every API call made for a user
    * carries `X-Levyrail-Mcp-Secret` and `X-Levyrail-Client-Address` (the address this entry counted),
    * so the API counts that user's address, not the MCP's egress. Absent: neither header is sent.
    */
@@ -254,7 +254,7 @@ export function createHttpHandler(
 ): (req: Request, connection?: ConnectionInfo) => Promise<Response> {
   const rate = options.rate ?? DEFAULT_RATE;
   const limiter = createRateLimiter(rate, options.now);
-  // keys the API has not accepted yet spend only a fixed share of its budget (F13-25, #844)
+  // keys the API has not accepted yet spend only a fixed share of its budget
   const gate = createKeyGate(rate, options.now);
   const bodies = createBodyBudget();
   const serveConfirmations = remembered(
@@ -282,7 +282,8 @@ export function createHttpHandler(
       connection.remoteAddress,
       rate.trustedProxyHops,
     );
-    const wait = limiter.check({ key: apiKey, address });
+    const accepted = apiKey !== null && gate.proven(apiKey);
+    const wait = limiter.check({ key: apiKey, address, accepted });
     if (wait > 0) return json(429, { error: "rate_limited" }, { "retry-after": String(wait) });
     if (apiKey === null)
       return json(401, { error: "missing_key" }, { "www-authenticate": 'Bearer realm="levyrail"' });
