@@ -48,3 +48,20 @@ def test_an_object_is_still_the_answer(fake: Fake) -> None:
     c = _client(fake, reply(200, {"action_id": "a"}))
     got: object = c.actions.get("01900000-0000-7000-8000-000000000000")
     assert got == {"action_id": "a"}
+
+
+def test_a_201_list_for_the_propose_tool_never_reads_as_allowed_and_keeps_its_key(
+    fake: Fake,
+) -> None:
+    # the gate's condition for the one merged test that used a list (rule 9 OK 8135890641)
+    from levyrail import tools
+    from test_tools import ARGS
+
+    c = _client(fake, reply(201, b'["ALLOW"]'), reply(201, b'["ALLOW"]'))
+    result = tools.run_tool(c, "propose_action", ARGS)
+    assert result.is_error
+    assert "ALLOW: policy allows" not in result.content
+    assert '"outcome_unknown":true' in result.content
+    assert '"idempotency_key":null' not in result.content
+    assert '"idempotency_key":"' in result.content
+    assert len(fake.seen) == 1  # never sent a second time
