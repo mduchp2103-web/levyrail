@@ -9,11 +9,13 @@ import {
 import {
   connectConnectorAccount,
   executionTokens,
+  reportExecutionResult,
   sealConnectorSecret,
   withOrg,
 } from "@levyrail/db";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { hex } from "../../../packages/db/test/action-fixtures.js";
 import {
   type DelegatedTenant,
   type StartedAction,
@@ -194,4 +196,41 @@ describePg("a Notion page whose state is not in the answer (real Postgres, fake 
       });
     },
   );
+
+  it.each(both)("org %s: a page that was made is not read as live either", async (k, t) => {
+    const id = PAGE[k];
+    const s = await startDelegated(pgx.app, t(), t().keys[0]);
+    await withOrg(pgx.app, s.org, (tx) =>
+      reportExecutionResult(tx, {
+        actionId: s.action,
+        tokenId: s.tokenId,
+        tokenHash: s.tokenHash,
+        apiKeyId: s.key,
+        outcome: "succeeded",
+        externalActionId: id,
+        cost: { state: "unknown" },
+        idempotencyKey: `report:${s.action}`,
+        fingerprint: hex(`body:${s.action}`),
+      }),
+    );
+    const port = connectorReadPort(deps(), s.org) as (r: unknown) => Promise<unknown>;
+    const made = (over: Record<string, unknown>) => {
+      const json = page(id, "2026-01-01T10:00:00.000Z", over);
+      site.routes.set(`api.notion.com /v1/pages/${id}`, { status: 200, json });
+      const parent = { kind: "database", id: "11111111-2222-4333-8444-555555555555" };
+      const params = { provider: "notion", parent, title: "PRIVATE TITLE", properties: {} };
+      return port({ provider: "notion", operation: "created_page", params, action_id: s.action });
+    };
+    for (const in_trash of [null, "true", 1])
+      expect(await made({ in_trash }), String(in_trash)).toMatchObject({ code: "read_failed" });
+    for (const [in_trash, seen] of [
+      [undefined, false],
+      [false, false],
+      [true, true],
+    ] as const)
+      expect(await made({ in_trash })).toMatchObject({
+        result: "ok",
+        objects: [{ in_trash: seen }],
+      });
+  });
 });

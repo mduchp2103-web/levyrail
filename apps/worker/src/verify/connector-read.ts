@@ -76,6 +76,7 @@ const mailchimpDataCenter = (host: string | null): string | null => {
   return DATA_CENTER.test(dc) ? dc : null;
 };
 const MAILCHIMP_FIELDS = "id,status,create_time,settings.subject_line,recipients.list_id";
+// From 2026-03-11 Notion no longer sends `archived`, which the page reads below require.
 const NOTION_VERSION = "2022-06-28";
 
 export interface ConnectorReadDeps {
@@ -552,6 +553,7 @@ async function read(
           created === null ||
           parentId === null ||
           typeof page.archived !== "boolean" ||
+          (page.in_trash !== undefined && typeof page.in_trash !== "boolean") ||
           titles.length !== 1 ||
           !isObj(title)
         )
