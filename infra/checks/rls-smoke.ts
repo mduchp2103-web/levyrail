@@ -180,8 +180,6 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "list_chat_deliveries(uuid)",
   "list_session_clients(uuid, text)",
   "mark_connector_needs_reconnect(uuid, text)",
-  // F16-48 + L1-1 (0194): granted to levyrail_worker only; the org is the held job's own.
-  "note_site_read(uuid, uuid, boolean, timestamp with time zone, integer)",
   "oauth_begin_connect(uuid, uuid, text, text, text, interval)",
   "oauth_complete_connect(text, text, uuid, uuid, text, text, text, bytea, bytea, text[])",
   "oauth_find_connect(text, text)",

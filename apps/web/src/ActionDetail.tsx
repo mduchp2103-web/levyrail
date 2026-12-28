@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { askedMoney } from "./asked-money.js";
+import { AGENT_AMOUNT, askedMoney } from "./asked-money.js";
 import { offerEnds, whyItWaits } from "./approval-facts.js";
 import { useReadCache } from "./read-cache.js";
 import { actionTypeWords, hasTypeWords } from "./action-type-words.js";
@@ -154,6 +154,9 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
     return pair === null ? { kind: "loading" } : { kind: "ready", ...pair, kept: true };
   });
   const [notice, setNotice] = useState<string | null>(null);
+  // A decision in flight (L3-F2): the action stays drawn, dimmed and busy, through the request
+  // and the fresh read; nothing is said about it until both are in.
+  const [sending, setSending] = useState<"approve" | "reject" | null>(null);
   const latest = useRef(0);
   // An answer that lands after the page has gone is dropped: setting state then reaches for a
   // window that may be gone (as ApiKeys, C11 run 51778758381).
@@ -178,7 +181,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   const noticeRef = useRef<HTMLParagraphElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
   const backToCancel = useRef(false);
-  const shown = state.kind === "ready" && notice !== null;
+  const shown = state.kind === "ready" && notice !== null && sending === null;
   useLayoutEffect(() => {
     if (shown) refocus(noticeRef.current);
   }, [shown, state]);
@@ -196,34 +199,42 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
     }
   }, [confirmingReject]);
 
-  const load = useCallback(() => {
-    const mine = ++latest.current;
-    // A kept copy of this session is drawn, but checking: nothing is decided on it (C7). Without
-    // one, nothing decidable stays on the screen while loading, as before.
-    const kept = cache.peek(keyOf(id));
-    const pair = kept?.kind === "ready" ? keptPair(kept.value) : null;
-    setState(pair === null ? { kind: "loading" } : { kind: "ready", ...pair, kept: true });
-    deciding.current = false;
-    setConfirmingCancel(false);
-    const fresh = Promise.all([api.getAction(id), api.getActionReceipt(id)]).then(
-      ([status, receipt]): Pair => ({ status, receipt }),
-    );
-    // Kept for the next visit only once both reads landed (the cache stores nothing that failed).
-    void cache.load(keyOf(id), () => fresh, true, 0);
-    fresh.then(
-      ({ status, receipt }) => {
-        if (mine === latest.current) setState({ kind: "ready", status, receipt });
-      },
-      (err: unknown) => {
-        if (mine !== latest.current) return;
-        const missing = isDefiniteRefusal(err) && err.problem.status === 404;
-        if (pair !== null && !missing)
-          // The kept copy stays drawn, but no decision is ever made on it.
-          setState({ kind: "ready", ...pair, kept: true, checkFailed: true });
-        else setState({ kind: missing ? "missing" : "failed" });
-      },
-    );
-  }, [api, id, cache]);
+  const load = useCallback(
+    (afterDecision = false) => {
+      const mine = ++latest.current;
+      // A kept copy of this session is drawn, but checking: nothing is decided on it (C7). Without
+      // one, nothing decidable stays on the screen while loading, as before. After a decision the
+      // page as it was stays drawn, busy and with every button disabled, until the fresh read.
+      const kept = cache.peek(keyOf(id));
+      const pair = kept?.kind === "ready" ? keptPair(kept.value) : null;
+      if (!afterDecision)
+        setState(pair === null ? { kind: "loading" } : { kind: "ready", ...pair, kept: true });
+      deciding.current = false;
+      setConfirmingCancel(false);
+      const fresh = Promise.all([api.getAction(id), api.getActionReceipt(id)]).then(
+        ([status, receipt]): Pair => ({ status, receipt }),
+      );
+      // Kept for the next visit only once both reads landed (the cache stores nothing that failed).
+      void cache.load(keyOf(id), () => fresh, true, 0);
+      fresh.then(
+        ({ status, receipt }) => {
+          if (mine !== latest.current) return;
+          setState({ kind: "ready", status, receipt });
+          setSending(null);
+        },
+        (err: unknown) => {
+          if (mine !== latest.current) return;
+          setSending(null);
+          const missing = isDefiniteRefusal(err) && err.problem.status === 404;
+          if (pair !== null && !missing)
+            // The kept copy stays drawn, but no decision is ever made on it.
+            setState({ kind: "ready", ...pair, kept: true, checkFailed: true });
+          else setState({ kind: missing ? "missing" : "failed" });
+        },
+      );
+    },
+    [api, id, cache],
+  );
   // Still checking after 2 s: the bar says so and offers a retry (C12 8102220763).
   const [slow, setSlow] = useState(false);
   const checking = state.kind === "ready" && state.kept === true;
@@ -244,9 +255,9 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   }, [load]);
 
   async function decide(decision: "approve" | "reject", shownHash: string) {
-    if (deciding.current || checking) return;
+    if (deciding.current || checking || sending !== null) return;
     deciding.current = true;
-    setState({ kind: "loading" });
+    setSending(decision);
     try {
       await api.decideApproval(id, { decision, snapshot_hash: shownHash });
       setNotice(decision === "approve" ? "Approved." : "Rejected.");
@@ -262,12 +273,12 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       );
     }
     cache.invalidate(keyOf(id)); // what was kept before the write is not drawn after it
-    load();
+    load(true);
   }
 
   async function cancel() {
     // The same latch as a decision: one request per review, cleared when the reload starts.
-    if (deciding.current || checking || api.cancelAction === undefined) return;
+    if (deciding.current || checking || sending !== null || api.cancelAction === undefined) return;
     deciding.current = true;
     setState({ kind: "loading" });
     try {
@@ -289,7 +300,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
 
   async function resolve(resolution: Resolution, note: string) {
     // The same latch as a decision and a cancel: one request per review.
-    if (deciding.current || checking || api.resolveAction === undefined) return;
+    if (deciding.current || checking || sending !== null || api.resolveAction === undefined) return;
     deciding.current = true;
     setState({ kind: "loading" });
     try {
@@ -351,7 +362,9 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
 
   const { status, receipt } = state;
   const { snapshot, target, authorization } = receipt;
-  const asked = askedMoney(snapshot.content);
+  const asked = askedMoney(snapshot.content, receipt.type);
+  // The agent's own figure never leads (L1-W1): it comes after the facts Levyrail stands behind.
+  const agentSays = asked.filter(([label]) => label === AGENT_AMOUNT);
   const pendingOffer = authorization.status === "PENDING";
   const ends = pendingOffer ? offerEnds(authorization.expires_at, new Date()) : null;
   const goesTo =
@@ -359,11 +372,12 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       ? target.host
       : null;
   const facts: (readonly [string, string])[] = [
-    ...asked,
+    ...asked.filter(([label]) => label !== AGENT_AMOUNT),
     ...(goesTo === null ? [] : [["Goes to", goesTo] as const]),
     ...(ends === null
       ? []
       : [["Approve by", ends.left === null ? ends.at : `${ends.at} · ${ends.left}`] as const]),
+    ...agentSays,
   ];
   const why = pendingOffer ? whyItWaits(receipt.policy) : [];
   // The bar's version slot while the fresh reads are out (C12 8102220763): the buttons keep
@@ -440,14 +454,17 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
     targetRows(target, snapshot.content, status.status.authorization === "AUTHORIZED"),
   );
   return (
-    <article>
+    <article
+      aria-busy={sending !== null || undefined}
+      className={sending !== null ? "is-sending" : undefined}
+    >
       <h1>
         {actionTypeWords(receipt.type)}
         {sandbox && ` · ${SANDBOX}`}
       </h1>
       {hasTypeWords(receipt.type) && <p className="action-type-raw">{receipt.type}</p>}
       {sandbox && <SandboxNote />}
-      {notice !== null && (
+      {notice !== null && sending === null && (
         <p role="status" ref={noticeRef} tabIndex={-1}>
           {notice}
         </p>
@@ -564,7 +581,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           </dl>
         </details>
       </PlainCard>
-      <PlainCard title="Proposed content">
+      <PlainCard title="Proposed by the agent">
         <Content value={snapshot.content} />
       </PlainCard>
       <p>
@@ -625,11 +642,16 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
             <button
               type="button"
               className={buttonClass("primary")}
-              disabled={checking || confirmingCancel || confirmingReject}
+              disabled={checking || sending !== null || confirmingCancel || confirmingReject}
+              aria-busy={sending === "approve" || undefined}
               onClick={() => void decide("approve", snapshot.hash)}
             >
               <span className="lr-btn-icon" aria-hidden="true">
-                <Icon name="check" />
+                {sending === "approve" ? (
+                  <span className="decision-spinner" />
+                ) : (
+                  <Icon name="check" />
+                )}
               </span>
               Approve this version
             </button>
@@ -637,13 +659,14 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
               type="button"
               ref={rejectButton}
               className={buttonClass("secondary")}
-              disabled={checking || confirmingCancel || confirmingReject}
+              disabled={checking || sending !== null || confirmingCancel || confirmingReject}
+              aria-busy={sending === "reject" || undefined}
               onClick={() => {
                 setConfirmingReject(true);
               }}
             >
               <span className="lr-btn-icon" aria-hidden="true">
-                <Icon name="x" />
+                {sending === "reject" ? <span className="decision-spinner" /> : <Icon name="x" />}
               </span>
               Reject
             </button>
@@ -701,7 +724,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
             type="button"
             ref={cancelButton}
             className={buttonClass("ghost")}
-            disabled={checking}
+            disabled={checking || sending !== null}
             onClick={() => {
               setConfirmingCancel(true);
             }}
