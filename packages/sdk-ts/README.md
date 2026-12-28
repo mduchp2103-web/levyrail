@@ -195,7 +195,7 @@ the `payload` only for `valid` and `valid_key_retired`. For `key_revoked` and `w
 `untrusted_payload` instead: what the JWS says, never to be shown as signed. The stricter of a key's `status` label and its timestamps wins: `revoked_at` set,
 or a missing or unknown `status`, means revoked; otherwise `retired_at` set or `status` `retired`
 means retired. A key is absent (`unknown_kid`) unless it is the only one with that `kid` and has
-`kty` `OKP`, `crv` `Ed25519`, `alg` `EdDSA` and a canonical 32-byte `x` that is not of small order. A key listed ahead of its use is absent too until its `activated_at`, by your clock (five minutes of difference allowed); the same saved JWKS works from then on. A signature says Levyrail recorded the receipt as signed; it is not
+`kty` `OKP`, `crv` `Ed25519`, `alg` `EdDSA` and a canonical 32-byte `x` that is not of small order. A key listed ahead of its use is absent too until its `activated_at`, by your clock (five minutes of difference allowed; a revoked key stays revoked); the same saved JWKS works from then on. A signature says Levyrail recorded the receipt as signed; it is not
 `VERIFIED` and makes no compliance, tax or legal claim.
 
 `verifyReceipt` takes no expected action id, unlike the verifiers of the other kinds: a receipt validly signed

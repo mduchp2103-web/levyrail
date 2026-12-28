@@ -111,7 +111,7 @@ const activated = (k: Record<string, unknown>): boolean => {
   return ms !== null && Date.now() + CLOCK_SKEW_MS >= ms;
 };
 
-/** The listed key with this `kid`, if it is active by now and has exactly the Ed25519 shape of ADR-018 §5; any other
+/** The listed key with this `kid`, if it is active by now (or revoked) and has exactly the Ed25519 shape of ADR-018 §5; any other
  * shape is treated as absent, never tried. */
 const findKey = async (jwks: unknown, kid: string): Promise<UsableKey | null> => {
   const keys = (jwks as { keys?: unknown } | null)?.keys;

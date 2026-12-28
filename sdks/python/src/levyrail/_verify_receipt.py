@@ -161,8 +161,8 @@ def _activated(k: dict[str, Any]) -> bool:
 def _find_key(
     jwks: Any, kid: str, load: _Loader
 ) -> tuple[_Verifier, Literal["active", "retired", "revoked"]] | None:
-    """The listed key with this `kid`, if it is active by now and has exactly the Ed25519 shape of
-    ADR-018 §5; any other is treated as absent, never tried."""
+    """The listed key with this `kid`, if it is active by now (or revoked) and has exactly the
+    Ed25519 shape of ADR-018 §5; any other is treated as absent, never tried."""
     keys = jwks.get("keys") if isinstance(jwks, dict) else None
     if not isinstance(keys, list):
         return None

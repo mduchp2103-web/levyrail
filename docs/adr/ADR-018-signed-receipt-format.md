@@ -208,14 +208,16 @@ amended #1404). Reads only
   keys carry `use` `sig` and neither of the others (§5 and the strict key contract), so this refuses
   only a JWKS that is not Levyrail's. Both libraries hold this rule, on the shared cases of
   `tests/contract/fixtures/signed-receipts/key-shape.json`. A `status` the library does not know counts as `revoked`.
-  _Amended, C13-S1 (29/12/2026):_ a listed key counts only from its `activated_at`: until then it is
-  absent (`unknown_kid`; a revoked key stays `key_revoked`), because Levyrail signs nothing with a key that is only
-  announced (ADR-018a §2.6). The time is compared with the reader's own clock, five minutes of
-  difference allowed, and never with a time in the payload, which the signer chooses. A JWKS saved
-  while a key was announced needs no update once the time has passed. A key that names no
-  `activated_at` is taken as it is; one whose `activated_at` is not an RFC 3339 time is absent. This only refuses
-  more: no receipt Levyrail signed changes. Shared cases:
-  `tests/contract/fixtures/signed-receipts/key-activation.json`.
+  _Amended, C13-S1 (29/12/2026):_ a listed key that is not revoked counts only from its
+  `activated_at`: until then it is absent (`unknown_kid`), because Levyrail signs nothing with a key
+  that is only announced (ADR-018a §2.6). A revoked key stays `key_revoked`, one revoked before its
+  time too. The time is compared with the reader's own clock, five minutes of difference allowed, and
+  never with a time in the payload, which the signer chooses. A JWKS saved while a key was announced
+  needs no update once the time has passed. A key that names no `activated_at` is taken as it is; one
+  whose `activated_at` is not an RFC 3339 time is absent. This only refuses more: for a reader whose
+  clock is right to five minutes, no receipt Levyrail signed changes; a clock further behind gives
+  `unknown_kid` for a new key until it reaches the time. It holds for every kind of signature these
+  libraries check. Shared cases: `tests/contract/fixtures/signed-receipts/key-activation.json`.
 - **Steps, in this order:** parse the compact form (exactly three parts, canonical base64url
   without padding: no non-zero trailing bits; the header exactly as §4, so `crit`, `b64` or any other
   member is `malformed`) → find the `kid` in the JWKS → check the Ed25519 signature over the received bytes (RFC 8032 strict: `S` < `L`, a

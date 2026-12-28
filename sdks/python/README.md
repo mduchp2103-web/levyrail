@@ -230,7 +230,7 @@ published, `pip install "./sdks/python[verify]"` from the repository.
   fetches a key; a JWKS key that lists a private member `d`, a `use` other than `sig` or `key_ops`
   other than exactly `["verify"]` is treated as absent (`unknown_kid`; the same for verification
   receipts and the receipts in an evidence pack). A key listed ahead of its use is absent too until its
-  `activated_at`, by your clock (five minutes of difference allowed); the same saved JWKS works from then on. `expected_issuer` defaults to `levyrail.LEVYRAIL_ISSUER`
+  `activated_at`, by your clock (five minutes of difference allowed; a revoked key stays revoked); the same saved JWKS works from then on. `expected_issuer` defaults to `levyrail.LEVYRAIL_ISSUER`
   (`https://api.levyrail.com`, also when `None`); the JWKS's `issuer` and the payload's `iss` must
   both equal it. It returns a frozen `SignatureVerdict`: `result` (`valid`, `valid_key_retired`,
   `key_revoked`, `unknown_kid`, `invalid_signature`, `malformed` or `wrong_issuer`), the header's

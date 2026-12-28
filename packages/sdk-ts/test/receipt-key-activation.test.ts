@@ -3,15 +3,20 @@
 // tests/contract/fixtures/signed-receipts/key-activation.json.
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { verifyReceipt } from "../src/index.js";
+import {
+  verifyConfirmation,
+  verifyEvidencePack,
+  verifyReceipt,
+  verifyVerificationReceipt,
+} from "../src/index.js";
 
 const file = (name: string): unknown =>
-  JSON.parse(readFileSync(new URL(`../../../tests/contract/fixtures/signed-receipts/${name}`, import.meta.url), "utf8")); // prettier-ignore
-const { jwks, cases } = file("jws.json") as {
+  JSON.parse(readFileSync(new URL(`../../../tests/contract/fixtures/${name}`, import.meta.url), "utf8")); // prettier-ignore
+const { jwks, cases } = file("signed-receipts/jws.json") as {
   jwks: { main: { issuer: string; keys: Record<string, unknown>[] } };
   cases: { name: string; jws: string }[];
 };
-const activation = file("key-activation.json") as {
+const activation = file("signed-receipts/key-activation.json") as {
   cases: { name: string; set: Record<string, unknown>; result: string }[];
 };
 const jws = cases.find((c) => c.name === "valid: an active key")?.jws ?? "";
@@ -46,5 +51,29 @@ describe("a key listed before it is active (ADR-018 §6)", () => {
       vi.setSystemTime(now);
       expect((await verifyWith({ activated_at: "2027-03-01T00:00:00.000Z" })).result).toBe(result);
     }
+  });
+
+  // every kind of signature finds its key in one place; this holds a later split to the rule
+  it.each([
+    "verification-receipts/jws.json",
+    "confirmations/jws.json",
+    "evidence-packs/packs.json",
+  ])("the first case of %s follows", async (name) => {
+    const set = file(name) as {
+      jwks: { main: { keys: Record<string, unknown>[] } };
+      cases: Record<string, string>[];
+    };
+    const c = set.cases[0] ?? {};
+    const id = (k: string) => c[k] ?? "";
+    const run = async (change: Record<string, unknown>) => {
+      const keys = { ...set.jwks.main, keys: set.jwks.main.keys.map((k) => ({ ...k, ...change })) };
+      if (name.startsWith("verification"))
+          return verifyVerificationReceipt(id("jws"), keys, { expectedVerificationId: id("expected_verification_id") }); // prettier-ignore
+      if (name.startsWith("confirmations"))
+          return verifyConfirmation(id("jws"), keys, { expectedConfirmationId: id("expected_confirmation_id") }); // prettier-ignore
+      return verifyEvidencePack(Buffer.from(id("pack"), "base64"), keys, { expectedKind: "action", expectedReceiptId: id("expected_receipt_id") }); // prettier-ignore
+    };
+    expect((await run({})).result).toBe("valid");
+    expect((await run({ activated_at: "9999-12-31T23:59:59.999Z" })).result).toBe("unknown_kid");
   });
 });
