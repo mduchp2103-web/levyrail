@@ -9,6 +9,7 @@ import { QuickstartTs } from "./QuickstartTs.js";
 import { Link } from "./router.js";
 import type { Check } from "./setup-fallback.js";
 import { type SetupApi, SetupChecklist } from "./SetupChecklist.js";
+import { CONNECTORS_PATH } from "./connectors.js";
 import { APPROVALS_PATH } from "./routes.js";
 
 type Api = Pick<AccountApi, "createApiKey"> & Pick<PlannedApi, "listActions">;
@@ -210,6 +211,13 @@ export function Onboarding({
           : phase.kind === "done"
             ? `First action proposed ${clock(phase.seconds)} after you first opened this page${phase.seconds <= GOAL_SECONDS ? ", within the ten-minute goal." : "."}`
             : `${clock(seconds)} since you first opened this page. Goal: a first proposed action within 10:00.`}
+      </p>
+      {/* The path that needs no plan comes first (maintainer 8135868321, C9 row 2): it is named
+          here, and the timed steps below stay as they are. */}
+      <p className="start-verify-first">
+        Only want to check what your agent wrote? Connect a source on the{" "}
+        <Link to={CONNECTORS_PATH}>Connections page</Link>; your agent then calls verify. The steps
+        below hold an action until you approve it.
       </p>
       {setup !== undefined && (
         <SetupChecklist

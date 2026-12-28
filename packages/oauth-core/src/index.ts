@@ -1,3 +1,4 @@
+export * from "./body.js";
 export * from "./errors.js";
 export * from "./exchange.js";
 export * from "./id-token.js";

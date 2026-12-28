@@ -154,3 +154,27 @@ it("on stop, a pass in flight is awaited so its verdicts are written before the 
   expect(finished).toBe(true);
   expect(lines).toEqual(["worker chat send: sent=1 retry=0 unknown=0 failed=0 unrecorded=0"]);
 });
+
+it("a pass can ask whether the worker was told to stop", async () => {
+  claimJobs.mockResolvedValue([]);
+  const stop = new AbortController();
+  const said: unknown[] = [];
+  await runLoop(
+    { db: {}, now: () => new Date(START) } as unknown as Deps,
+    {
+      leaseSeconds: 60,
+      pollMs: 1,
+      batch: 2,
+      chat: {
+        run: (_db, stopped) => {
+          said.push(stopped?.());
+          stop.abort();
+          said.push(stopped?.());
+          return Promise.resolve(none);
+        },
+      },
+    },
+    stop.signal,
+  );
+  expect(said).toEqual([false, true]);
+});

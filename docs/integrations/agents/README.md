@@ -32,8 +32,12 @@ Windows is not covered yet: use WSL, or edit the agent's user file by hand.
 | [Claude Desktop](claude-desktop.md)               | stdio, once the package is published     |
 | [claude.ai and ChatGPT](claude-ai-and-chatgpt.md) | Not offered yet                          |
 
-Every page ends with the same check: ask the agent to propose a `custom.hello` action and note the
-action ID it gives you; approve it yourself on the dashboard's **Approvals** page; then ask the agent
+Every guide above has the same first check: with Notion connected, ask the agent to make a page and
+then to verify it with Levyrail. The answer is `VERIFIED` only when Levyrail found the page at the
+source. It needs no policy and no approval.
+
+With nothing connected, ask the agent to propose a `custom.hello` action and note the action ID it
+gives you; approve it yourself on the dashboard's **Approvals** page; then ask the agent
 to read the receipt, which shows the action approved and, until the agent reports a result, not yet
 executed.
 
