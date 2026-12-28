@@ -6,6 +6,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from conftest import ID, KEY, Fake, reply
 from levyrail import Client, LevyrailError, tools
 from test_tools import ARGS
@@ -36,3 +38,12 @@ def test_allow_is_said_only_for_a_proposal_that_is_not_denied(fake: Fake) -> Non
     ):
         content = _note(fake, body)
         assert "ALLOW: policy allows" not in content and "not allowed" in content
+
+
+def test_a_2xx_that_is_not_utf8_is_not_read_with_replacement_characters(fake: Fake) -> None:
+    # R6PY-8: replacing bytes would put characters in a value that the server never sent
+    fake.script(reply(200, b'{"plan": "fr\xe9e"}'))
+    c = Client(api_key=KEY, base_url=fake.url, max_retries=0)
+    with pytest.raises(LevyrailError) as e:
+        c.usage.get()
+    assert e.value.code == "invalid_response"
