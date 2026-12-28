@@ -33,6 +33,20 @@ Source = "https://github.com/mduchp2103-web/levyrail/tree/main/sdks/python"
 [tool.hatch.build.targets.wheel]
 packages = ["src/levyrail"]
 
+# The source distribution holds the package, its documentation and its licence, and nothing of
+# the repository's own tooling: no `tools/`, no tests (they read the shared vectors in the
+# repository's `tests/contract/`, which are not in the archive, so they cannot run from it).
+[tool.hatch.build.targets.sdist]
+include = [
+  "/src",
+  "/examples",
+  "/README.md",
+  "/VERIFY_AFTER.md",
+  "/LICENSE",
+  "/NOTICE",
+  "/pyproject.toml",
+]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-p no:cacheprovider"
