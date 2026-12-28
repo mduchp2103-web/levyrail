@@ -103,9 +103,12 @@ matches when the part of `input.action_type` before its first `.` equals `<domai
     character, any other default ignorable character such as a variation selector, a line or
     paragraph separator, a space other than U+0020, or the slash look-alikes U+2044, U+2215 and
     U+29F8), a decoded path that NFKC changes (fullwidth `／` and `．` are `/` and `.` to a server
-    that normalises), or an empty segment (`//`). The query and fragment play no part. This
+    that normalises), an escaped `?`, `#` or `;` (`/admin%3Fx` is `/admin` to a server that decodes
+    before it splits), a segment that starts or ends with a space or ends with a dot (`/admin%20`
+    and `/admin.` are `/admin` to a server that trims; `.` and `..` segments are resolved before
+    this), or an empty segment (`//`). The query and fragment play no part. This
     fails closed: some ordinary text is refused too (NFD `é`, Thai U+0E33, `…`, `™`, half-width
-    kana, ZWNJ, emoji with a variation selector), so a rule on such a path goes to a person.
+    kana, ZWNJ, emoji with a variation selector, a name that ends in a dot such as `/wiki/Inc.`), so a rule on such a path goes to a person.
 - Host entries are still evaluated when only the URL entries cannot be; the condition is
   `match` if any entry matches, else `cannot evaluate` if the URL entries could not be
   evaluated, else `no match`.
