@@ -50,6 +50,7 @@ import type { ApiDeps } from "../deps.js";
 import { hasDuplicateKeys } from "../duplicate-keys.js";
 import { problemResponse } from "../problems.js";
 import { agentPrincipal } from "./agent-principal.js";
+import { busyAnswer, databaseBusy } from "./database-busy.js";
 
 /**
  * ADR-006 §2.1: the worker's built-in adapters, plus `x402.payment`, which is delegated only.
@@ -201,6 +202,7 @@ export async function proposeDelegated(
         ...(e.limit === null ? {} : { limit: e.limit }),
         ...(e.held === null ? {} : { held: e.held.toString() }),
       });
+    if (databaseBusy(e)) return busyAnswer(c);
     if (!(e instanceof ActionError)) throw e;
     switch (e.code) {
       case "idempotency_conflict":
