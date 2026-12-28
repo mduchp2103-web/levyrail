@@ -5,8 +5,8 @@ What it keeps from going wrong (hard rule 5): the bearer key goes only to an htt
 to this computer), a redirect is refused and never followed (``http.client`` follows none), an id
 that is not a UUID never reaches a path, and a request that changes state whose answer is lost or is
 not the API's own is marked ``outcome_unknown``, never "failed": no answer; an answer that is not an
-``application/problem+json`` (a proxy, a gateway) with a 5xx; a 2xx that cannot be read; or a 5xx
-problem whose code does not say "nothing was written" (only ``cms_unavailable`` and
+``application/problem+json`` (a proxy, a gateway) with a 5xx, a final 1xx, a 408 or a 499; a 2xx
+that cannot be read; or a 5xx problem whose code does not say "nothing was written" (only ``cms_unavailable`` and
 ``kill_switch_busy`` do). A 4xx problem is a refusal. Nothing here puts the key in an error.
 """
 
@@ -430,9 +430,12 @@ class Transport:
             )
             return Failed(HttpFailure(status), False, error)
         ok = 200 <= status < 300
-        gateway_5xx = changes_state and status >= 500
+        # An answer that is not the API's own problem document and that a gateway gives after the
+        # request may have been handled (a final 1xx, 408, 499) does not prove that nothing was
+        # done (R6PY-4); a bare 5xx never did (hard rule 5). Any other bare 4xx stays a refusal.
+        unproven = changes_state and (status >= 500 or status < 200 or status in (408, 499))
         # An answer that cannot be read leaves nothing to rely on for a request that changes state.
-        unreadable = changes_state and (ok or gateway_5xx)
+        unreadable = changes_state and (ok or unproven)
 
         def invalid() -> Failed:
             error = LevyrailError(
@@ -470,10 +473,6 @@ class Transport:
                 return invalid()
             return Ok(value)
 
-        # An answer that is not the API's own problem document and that a gateway gives after the
-        # request may have been handled (a final 1xx, 408, 499) does not prove that nothing was
-        # done (R6PY-4); a bare 5xx never did (hard rule 5). Any other bare 4xx stays a refusal.
-        unproven = changes_state and (status >= 500 or status < 200 or status in (408, 499))
         asked = parse_retry_after(res.getheader("Retry-After"), self._now())
         seconds = asked.seconds if asked is not None else None
         after_unreadable = asked is not None and asked.unreadable

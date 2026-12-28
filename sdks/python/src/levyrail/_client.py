@@ -67,7 +67,8 @@ class Actions(_Routes):
 
     def list_all(self, query: s.ListActionsQuery | None = None) -> Iterator[s.ActionStatusV1]:
         """Every page of ``list``, following ``next_cursor``; raises ``invalid_response`` at a
-        cursor the server repeats or leaves empty, after handing over what the pages held."""
+        cursor the server repeats or leaves empty, or at a page that is not a page, after handing
+        over what the earlier pages held."""
         followed: set[str] = set()
         cursor: str | None = None
         while True:
