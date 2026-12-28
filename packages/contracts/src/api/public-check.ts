@@ -24,7 +24,7 @@ const TLD = "[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?";
  */
 const ESCAPE = "%(?![01][0-9A-Fa-f]|7[Ff]|2[EeFf5]|5[Cc])[0-9A-Fa-f]{2}";
 const PCHAR = `(?:${ESCAPE}|[A-Za-z0-9._~!$&'()*+,=:@-])`;
-const PAGE_URL = new RegExp(`^https?://(?:${LABEL}\\.)+${TLD}(?:/(?!/)${PCHAR}*)*$`);
+const PAGE_URL = new RegExp(`^https://(?:${LABEL}\\.)+${TLD}(?:/(?!/)${PCHAR}*)*$`);
 
 /**
  * Top-level names that are never public (RFC 6761, RFC 6762, RFC 7686, RFC 8375 and common private
@@ -53,8 +53,11 @@ const publicHost = (u: string): boolean => {
   const host = hostOf(u);
   return host.length <= 253 && !SPECIAL_TLDS.has(host.slice(host.lastIndexOf(".") + 1));
 };
-/** Format (`Cf`) and control (`Cc`) characters, also when written as escapes in the path. */
-const INVISIBLE = /[\p{Cc}\p{Cf}]/u;
+/**
+ * Control (`Cc`), format (`Cf`), line and paragraph separators (`Zl`, `Zp`), the no-break space,
+ * default-ignorable characters and the blank Braille pattern, when written as escapes in the path.
+ */
+const INVISIBLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u00a0\u2800]/u;
 const pathIsVisible = (u: string): boolean => {
   try {
     return !INVISIBLE.test(decodeURIComponent(u));
@@ -92,14 +95,15 @@ export const foldText = (s: string): string => s.normalize("NFC").replace(/\s+/g
 /**
  * What a reader cannot see: a control character other than tab, line feed and carriage return
  * (`Cc`), a format character (`Cf`: zero-width, bidi, soft hyphen), a lone surrogate (`Cs`), and the
- * blank fillers that `common.ts` also discounts (Hangul fillers, the blank Braille pattern).
+ * default-ignorable characters (variation selectors, the grapheme joiner, the Hangul fillers that
+ * `common.ts` also discounts) and the blank Braille pattern.
  */
-const UNSEEN = /[\p{Cf}\p{Cs}\u115f\u1160\u3164\uffa0\u2800]/u;
+const UNSEEN = /[\p{Cf}\p{Cs}\p{Default_Ignorable_Code_Point}\u2800]/u;
 const hasUnseen = (s: string): boolean =>
   UNSEEN.test(s) || /\p{Cc}/u.test(s.replace(/[\t\n\r]/g, ""));
 
 /**
- * 8 to 500 characters after folding, none of them unseen (§2.3). The raw cap of 2000 bounds the
+ * 20 to 500 characters after folding, none of them unseen (§2.3). The raw cap of 2000 bounds the
  * work before folding; a text that needs more white space than that to fold to 500 is refused.
  */
 export const PublicCheckText = z
@@ -109,9 +113,9 @@ export const PublicCheckText = z
   .refine(
     (s) => {
       const n = Array.from(foldText(s)).length;
-      return n >= 8 && n <= 500;
+      return n >= 20 && n <= 500;
     },
-    { message: "8 to 500 characters after folding" },
+    { message: "20 to 500 characters after folding" },
   );
 
 /** The request body (§2.3): closed. The route caps the raw body at 4 KiB. */
@@ -127,23 +131,90 @@ export type PublicCheckRequest = z.infer<typeof PublicCheckRequest>;
 /** 32 bytes in base64url, unpadded: 43 characters, the last of `A`, `E`, `I` … `w` (4 bits used). */
 export const Secret32 = z.string().regex(/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/);
 
+/** Why a check is `UNVERIFIABLE` (§2.4): a closed list, from the read as built (C16). */
+export const UNVERIFIABLE_CHECK_CODES = [
+  "http_status",
+  "timeout",
+  "too_large",
+  "transport",
+  "blocked_host",
+  "blocked_address",
+  "address_refused",
+  "redirect_limit",
+  "compressed",
+  "content_type",
+  "charset",
+  "page_unreadable",
+  "body_end_unknown",
+  "page_needs_script",
+  "text_in_address",
+  "differs_in_form",
+  "not_in_page_text",
+  "read_interrupted",
+  "switched_off",
+] as const;
+export const PublicCheckVerdict = Verdict.extract([
+  "VERIFIED",
+  "MISMATCH",
+  "NOT_FOUND",
+  "UNVERIFIABLE",
+]);
+const CheckCode = z.enum(["text", "page_not_found", ...UNVERIFIABLE_CHECK_CODES]);
+const UNVERIFIABLE_SET: ReadonlySet<string> = new Set(UNVERIFIABLE_CHECK_CODES);
+
+/** The code each verdict carries: none while reading or for `VERIFIED`. */
+const codeFits = (r: { state: string; verdict: string | null; code: string | null }): boolean => {
+  if (r.state === "reading") return r.verdict === null && r.code === null;
+  switch (r.verdict) {
+    case "VERIFIED":
+      return r.code === null;
+    case "MISMATCH":
+      return r.code === "text";
+    case "NOT_FOUND":
+      return r.code === "page_not_found";
+    case "UNVERIFIABLE":
+      return r.code !== null && UNVERIFIABLE_SET.has(r.code);
+    default:
+      return false;
+  }
+};
+
+const resultShape = {
+  verification_id: Uuid,
+  public_id: PublicId,
+  state: z.enum(["reading", "done"]),
+  verdict: PublicCheckVerdict.nullable(),
+  code: CheckCode.nullable(),
+  retention_until: OutRfc3339,
+};
+const FITS = { message: "a verdict and its code exactly when done", path: ["code"] };
+
 /**
- * The answer (§2.6): `201`, once, with the verdict. The read ends within 10 seconds or is
- * `UNVERIFIABLE`, so there is no `202`. `verification_id` is what the offline verifier needs
- * (`verifyVerificationReceipt`). `salt` and `withdraw_secret` are shown once and never again: only a
- * hash of the secret is kept, and the salt not at all.
+ * The answer of `POST /public/checks` (§2.6): `201` when done, `202` while reading.
+ * `verification_id` is what the offline verifier needs (`verifyVerificationReceipt`). `salt` and
+ * `check_secret` are shown here once and never again: only a hash of the secret is kept, and the
+ * salt not at all.
  */
 export const PublicCheckResponse = z
-  .object({
-    verification_id: Uuid,
-    public_id: PublicId,
-    verdict: Verdict.extract(["VERIFIED", "MISMATCH", "UNVERIFIABLE"]),
-    salt: Secret32,
-    withdraw_secret: Secret32,
-    retention_until: OutRfc3339,
-  })
-  .strict();
+  .object({ ...resultShape, salt: Secret32, check_secret: Secret32 })
+  .strict()
+  .refine(codeFits, FITS);
 export type PublicCheckResponse = z.infer<typeof PublicCheckResponse>;
+
+/**
+ * The asker's read, `POST /public/checks/{public_id}/result` (§2.6): the same state, verdict and
+ * code, for every verdict, never the salt or the secret. Anyone without the secret gets the same
+ * `404` as for a check that is not public, withdrawn or never made.
+ */
+export const PublicCheckResult = z.object(resultShape).strict().refine(codeFits, FITS);
+export type PublicCheckResult = z.infer<typeof PublicCheckResult>;
+
+/**
+ * The body of the asker's read and of the withdrawal (`POST /public/checks/{public_id}/withdrawal`):
+ * the secret given once, in the body, never in the address.
+ */
+export const PublicCheckSecretRequest = z.object({ check_secret: Secret32 }).strict();
+export type PublicCheckSecretRequest = z.infer<typeof PublicCheckSecretRequest>;
 
 /**
  * `expected_sha256` of a check (§2.5): HMAC-SHA256 keyed by the 32 salt bytes over the UTF-8 of the
@@ -154,7 +225,3 @@ export const publicCheckExpectedSha256 = (salt: string, contains: string): strin
   createHmac("sha256", Buffer.from(Secret32.parse(salt), "base64url"))
     .update(foldText(contains), "utf8")
     .digest("hex");
-
-/** `POST /public/checks/{public_id}/withdrawal` (§2.6): the secret given once. */
-export const PublicCheckWithdrawalRequest = z.object({ withdraw_secret: Secret32 }).strict();
-export type PublicCheckWithdrawalRequest = z.infer<typeof PublicCheckWithdrawalRequest>;

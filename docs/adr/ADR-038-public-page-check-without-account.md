@@ -6,30 +6,35 @@
 - Date: 2026-12-28
 - Ticket: the check without an account (levyrail-ops #5, 8137543053 way 1, 8137571719) · hard rules
   2, 3, 5, 6, 8, 10 and 16
-- Amends, once accepted:
-  - ADR-032 §3.2: a second caller, with no credential (§2.3);
-  - ADR-032 §3.4 and §3.5, for this type only: `expected_sha256` is keyed by a per-check salt
-    rather than the per-org key, `since` is the server's clock with no age check, and the
-    `payload` holds the text only until the read ends (§2.5, §2.8);
-  - ADR-032 §3.6a: a check is published at creation, by the system, and its page ends after the
+- Built from: C14's lists (8137569597, 8137607035, 8137872458, 8138034443) and the read as C16
+  built it (8138100564).
+- Amends, once accepted, each for the type `web.page_contains` only:
+  - ADR-032 §3.2: a caller with no credential (§2.3), and a fourth object rule, "address from the
+    caller" (§2.8);
+  - ADR-032 §3.3: the codes of §2.4 join their verdicts' rows, and `VERIFIED` here does not mean
+    "made or changed at or after `since`" (§2.5);
+  - ADR-032 §3.4 and §3.5: `since` is the server's clock with no age check; `expected_sha256` is
+    keyed by a per-check salt in place of the per-org key; the `payload` holds the text only until
+    the read ends; no duplicate search (§2.4, §2.5, §2.8);
+  - ADR-032 §3.6a: a check is published when it is made, by the system, and its page ends after the
     retention time (§2.5);
-  - ADR-032 §3.8: checks do not count against an org's quota; they have their own counts (§2.7);
-  - ADR-017 §2.2: one route with no role, below;
-  - ADR-005 §2.11: one more public page;
-  - api-spec: §4.20 a new verifiable type, §6.6k the public page (an optional `host`, only for
-    this type, §2.5), a new §4.24 for the route.
-- No new receipt schema, no change to the signed form and no second signing path. A check is an ADR-032 verification, signed as
-  `levyrail.verification_receipt.v1` by the existing signer and anchored as a verification leaf
-  (ADR-023 §2.1).
+  - ADR-032 §3.8: checks count against no org's quota; they have their own counts (§2.7);
+  - ADR-017 §2.2: three routes with no role (§2.3, §2.6);
+  - ADR-005 §2.11: one more kind of public page;
+  - api-spec: §4.20 a new verifiable type, §6.6k an optional `host` in
+    `levyrail.public_verification.v1` (§2.5), a new §4.24 for the routes.
+- No new receipt schema, no change to the signed form and no second signing path. A check is an
+  ADR-032 verification, signed as `levyrail.verification_receipt.v1` by the existing signer and
+  anchored as a verification leaf (ADR-023 §2.1).
 - Owners:
   - C3: this ADR, the spec and the contract;
   - C1: the migration and the database functions;
-  - C2: the route, Turnstile and the counts;
+  - C2: the routes, Turnstile and the counts;
   - C16: the read;
   - C8: the result and the public page;
   - C6: the form, held;
   - C10: the attack tests.
-- Gates: C14 for abuse and the route, C4 for the database, C13 for signing and anchoring, C9 for
+- Gates: C14 for abuse and the routes, C4 for the database, C13 for signing and anchoring, C9 for
   the words, C12 for the look.
 
 ## 1. Context
@@ -46,27 +51,33 @@ receipt with a public page. It is a demonstration of the chain, not a second pro
 
 ## 2. Decision
 
-### 2.1 Off by default
+### 2.1 Off by default, and the brake
 
 - **The switch:** one environment value, `LEVYRAIL_PUBLIC_CHECK`. Only the exact value `on` turns it
   on; unset, empty or any other value means off.
-- **What off means:** with the switch off, the route answers the generic `404`, nothing is
-  written, no job is made, and the web app shows no form. There is a test for each.
+- **What off means:**
+  - `POST /public/checks` answers the generic `404`, nothing is written and no job is made;
+  - the web app shows no form;
+  - a check still `reading` when the switch goes off is not read. It ends `UNVERIFIABLE` with the
+    code `switched_off`, and its text is cleared;
+  - pages that exist stay, and the asker's read and withdrawal keep working, so the switch is an
+    emergency brake that leaves nothing half done.
+  - There is a test for each.
 - **Who turns it on:** the maintainer, after F14-1 is measured and fixed. Until then everyone who
   comes through the web app counts as one address, so a count per address protects nothing.
 
 ### 2.2 A check is a verification in one system organization
 
 - **The data:** a check is a `verifications` row (ADR-032 §3.9) of the new type
-  `web.page_contains`. It is not a new table and not an action.
+  `web.page_contains`, provider `web`. It is not a new table and not an action.
 - **Hard rule 2:**
-  - The row belongs to one fixed organization, `Levyrail public checks`. It is created by the
-    migration, has no member and no key, and no request can name it.
+  - The row belongs to one fixed organization, `Levyrail public checks`. The migration creates it,
+    with one client and one system actor; it has no member and no key, and no request can name it.
   - The route sets the scope on the server. No field of the body is an organization, client,
     agent or user, and the request has no credential to read one from.
   - That organization has no login, no list and no `GET /v1/verifications` reader.
-  - A check is reachable only by its `public_id` (`GET /public/verifications/{public_id}`), and
-    withdrawn only with its own withdrawal secret (§2.6).
+  - A check is reachable only by its `public_id`: publicly while it is `VERIFIED` and eligible, and
+    by the asker with the secret (§2.6).
   - Hard rule 16 holds: the organization is an ordinary row under RLS. Every test that touches it
     uses it beside two customer orgs, and shows that neither reaches it nor the reverse.
 
@@ -83,97 +94,126 @@ receipt with a public page. It is a demonstration of the chain, not a second pro
 ```
 
 - **`url`:**
-  - it is `https://`, or `http://`, on the default port only;
-  - it has a host name, never an IP literal;
-  - it has no user name, password, query or fragment;
-  - it is at most 2048 characters;
-  - its host is at most 253 characters and its top-level name is not one that is never public
-    (`localhost`, `local`, `test`, `invalid`, `example`, `internal`, `onion`, `arpa`, `lan`,
-    `home`, `corp`, `intranet`, `localdomain`, `private`, `svc`). An IDN host is written in its
-    `xn--` form. This only refuses early: the reader's address check (§2.4) is the guard;
+  - `https://` only, on the default port. A page sent over `http` can be changed on its way, and
+    our signature would stand under it;
+  - a host name, never an IP literal, at most 253 characters, an IDN in its `xn--` form;
+  - not under a top-level name that is never public (`localhost`, `local`, `test`, `invalid`,
+    `example`, `internal`, `onion`, `arpa`, `lan`, `home`, `corp`, `intranet`, `localdomain`,
+    `private`, `svc`). This only refuses early: the reader's address check (§2.4) is the guard;
+  - no user name, password, query or fragment, and at most 2048 characters;
   - its path follows the `url_prefixes` rules of spec §4.5, so no `%2e`, `%2f`, `%5c`, `%25`,
-    `;`, `//`, control escapes or escapes that are not valid UTF-8, and no escaped control or
-    format character (`%C2%85`, `%E2%80%AE`).
+    `;`, `//`, dot segment, escaped control character or escape that is not valid UTF-8. No
+    escape may stand for a character a reader cannot see (`Cc`, `Cf`, `Zl`, `Zp`, the no-break
+    space, a default-ignorable character).
+  - Before any count, the host is compared with a list of refused hosts (a host and everything
+    under it), kept for site owners who ask us to stay away (§7 question 2). A refused host is
+    `UNVERIFIABLE`, `blocked_host`, and nothing is read.
 - **`contains`:**
-  - 8 to 500 characters after NFC and whitespace folding (a no-break space and a line separator
-    fold as white space);
-  - no control character other than tab, line feed and carriage return, no format character
-    (zero-width, bidi, soft hyphen), no lone surrogate and no blank filler;
-  - compared as text, not HTML, in the page's visible text (§2.4).
-- **`turnstile_token`:** used once (C2). If Turnstile is down, the request is refused.
+  - **20** to 500 characters after NFC and white-space folding (a no-break space and a line
+    separator fold as white space). A shorter text stands on half of all pages;
+  - no control character other than tab, line feed and carriage return, no format character, no
+    lone surrogate, no default-ignorable character (variation selectors, the grapheme joiner,
+    the Hangul fillers) and no blank Braille pattern;
+  - compared as text, not HTML (§2.4).
+- **`turnstile_token`:** works once (C2). If Turnstile is down, the request is refused.
 
-There is no `Idempotency-Key`: each call is a new check, counted as one. `http://` is read and
-signed like `https://`; the receipt binds the address as asked, scheme included.
+There is no `Idempotency-Key`: each call is a new check, counted as one.
 
 ### 2.4 The read (C16)
 
-- **Where it reads:**
-  - one read per check;
-  - `http` and `https` on ports 80 and 443 only;
-  - public addresses only, IPv4 written inside IPv6 included;
-  - the reader resolves once, connects to that address, and checks the address again at each of
-    at most 3 redirects;
-  - a redirect target must pass every rule of §2.3 (no user, port, query or fragment) and stay on
-    the same registrable domain as the asked address. A cross-site redirect is not followed, so
-    the per-site count (§2.7) always counts the site that is read.
-- **Its limits:** 1 MiB after decompression and 10 seconds in all.
-- **No resend:** a read is never repeated.
-- **What decides:**
-  - The reader keeps the visible text of an HTML page, or the body of `text/plain`. It folds
-    whitespace and applies NFC.
-  - Each check has exactly one entry in `checks`: `{ "check": "page_text", "result", "checked_at" }`.
-  - Found → `VERIFIED`, `code: null`, `matched_by: "reported"` (the asker named the address).
-  - Read but not found → `MISMATCH`, `code: "text"`, `failed: "text"` (`text` is already a
-    `MISMATCH` code of ADR-032 §3.3).
-  - Not readable → `UNVERIFIABLE`, never `MISMATCH`, with an existing code where one fits:
-    `read_failed` (no answer, a status that is not 2xx, the time limit), `read_truncated` (over
-    1 MiB) and `malformed` (a body that does not decode). Two codes are new: `address_refused`
-    (a private address, or a redirect that §2.3 or the same-site rule refuses) and `not_text` (a
-    type that is neither HTML nor text). Both join the `UNVERIFIABLE` row of ADR-032 §3.3.
+The reader is the existing `boundedGet` (`packages/bounded-http`); there is no second reader.
+
+- **Address:** `https` on the default port, a public name, no user name, query or fragment, never
+  an IP literal. The route and the worker ask the same pure function.
+- **Read:**
+  - one `GET`, never repeated; 10 seconds and 2 MB in all;
+  - every address of the name must be public, IPv4 inside IPv6 included; the reader connects to
+    the address it checked, through a resolver that is cancelled at the end of the read;
+  - at most 3 redirects, each only to the same name or its `www.` twin, under the same rules.
+    Anything else is `redirect_limit` or `address_refused`. So the per-site count (§2.7) always
+    counts the site that is read, and the host on the page is the host that was asked;
+  - no compression is asked for, and a compressed answer is not read;
+  - the user agent is `LevyrailBot/0.1 (+https://levyrail.com/bot)`. That page exists before the
+    switch is turned on and says how a site asks us to stay away.
+- **Text:** what the page as sent holds as text, from the parsed HTML, or the body of
+  `text/plain`. Both sides are in NFC, white space folded, soft hyphens and zero-width breaks left
+  out. Style sheets and scripts are not run: text that a style hides counts, text that a script
+  adds does not.
+- **Verdicts.** Each check has exactly one entry in `checks`:
+  `{ "check": "page_text", "result", "checked_at" }`. `result` is `pass` for `VERIFIED`, `fail` for
+  `MISMATCH` and `unknown` otherwise.
+
+  | Verdict        | When                                                                                                                                                            | `code`           | `failed` | `matched_by` |
+  | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- | -------- | ------------ |
+  | `VERIFIED`     | status 200, and the text is there exactly                                                                                                                       | `null`           | `null`   | `reported`   |
+  | `MISMATCH`     | status 200, a known type and character set, the whole body with a known end, not a page that only a script fills, and the text is nowhere in it in any spelling | `text`           | `text`   | `reported`   |
+  | `NOT_FOUND`    | status 404 or 410                                                                                                                                               | `page_not_found` | `null`   | `null`       |
+  | `UNVERIFIABLE` | anything else, with one code of the closed list below                                                                                                           | that code        | `null`   | `null`       |
+
+  `text` and `page_not_found` are already codes of ADR-032 §3.3. The `UNVERIFIABLE` codes are new
+  and join that row: `http_status`, `timeout`, `too_large`, `transport`, `blocked_host`,
+  `blocked_address`, `address_refused`, `redirect_limit`, `compressed`, `content_type`, `charset`,
+  `page_unreadable`, `body_end_unknown`, `page_needs_script` (under 200 characters of text),
+  `text_in_address`, `differs_in_form`, `not_in_page_text`, `read_interrupted` and
+  `switched_off`. The contract holds the list (`UNVERIFIABLE_CHECK_CODES`).
+  - **`text_in_address`:** the decoded path, folded the same way, holds the text. Many sites print
+    their own path on the page, so the asker would be quoting themselves.
+  - **`differs_in_form`:** the text is there in other case, quotes, dashes or spacing.
+  - **`not_in_page_text`:** the text is only in a script's data, an attribute or a comment.
+  - **`read_interrupted`:** the worker stopped during the read. A sweep ends such a check after the
+    read's deadline and clears its text; it is never read again.
   - C14's word "UNKNOWN" is ADR-032's `UNVERIFIABLE`: "Levyrail cannot say", never shown as a pass.
-  - `duplicate_of` is always `null`. In one shared organization the duplicate search of ADR-032
-    §3.4 would link two strangers' checks, so it does not run for this type.
-- **What is stored:** the reader keeps only `fetched_at`, the final URL's host, the status, the
-  content type, the byte count, an address class and the result. It never keeps the page.
-  `object_sha256` binds the address that was asked, not the final one after a redirect.
+
+- **No duplicate search.** `duplicate_of` is always `null`. In one shared organization the search of
+  ADR-032 §3.4 would link two strangers' checks.
+- **What is stored:** `fetched_at`, the host, the status, the type, the byte count, the address
+  class, the number of redirects and the result. Never the page, a path or a full address: the
+  evidence and any `address_…` record hold the host only.
 
 ### 2.5 The receipt and the public page
 
 The receipt is ADR-032 §3.6, unchanged in form: the same schema, keys, header and verifier. It is
 filled as follows:
 
-| Key               | For a check                                                                                                                                                                                                                                                                                                                                                            |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `type`            | `web.page_contains`                                                                                                                                                                                                                                                                                                                                                    |
-| `provider`        | `web`                                                                                                                                                                                                                                                                                                                                                                  |
-| `object_sha256`   | sha256 of `web:<url>`: it binds the address and does not hide it                                                                                                                                                                                                                                                                                                       |
-| `since`           | the server's clock when the check was asked, three fraction digits. `since_by` stays `"caller"`: the visitor chose that moment by asking (C13 reads this at the gate)                                                                                                                                                                                                  |
-| `expected_sha256` | HMAC-SHA256 keyed by the **32 bytes of a random salt made for this check**, over the UTF-8 of the folded `contains`, lower-case hex (`publicCheckExpectedSha256`, pinned by a fixed vector in the contract's tests). The route computes it before the row is written; the builder only copies the column. The salt goes to the visitor once and is never stored (§2.6) |
-| `external_sha256` | `null`                                                                                                                                                                                                                                                                                                                                                                 |
-| `tier`            | `lite`                                                                                                                                                                                                                                                                                                                                                                 |
+| Key                                                 | For a check                                                                                                                                                                                                                                                                                              |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `type`                                              | `web.page_contains`                                                                                                                                                                                                                                                                                      |
+| `provider`                                          | `web`                                                                                                                                                                                                                                                                                                    |
+| `object_sha256`                                     | the plain sha256 of `web:<url>`, the address as asked, as ADR-032 defines it. It binds the address and does not hide it: someone who guesses the address can confirm it, and the form says so                                                                                                            |
+| `since`                                             | the server's clock when the check was asked, three fraction digits; `since_by` stays `"caller"` (C13 reads this at the gate)                                                                                                                                                                             |
+| `expected_sha256`                                   | HMAC-SHA256 keyed by the **32 bytes of a random salt made for this check**, over the UTF-8 of the folded `contains`, lower-case hex (`publicCheckExpectedSha256`, pinned by a fixed vector in the contract's tests). The route computes it before the row is written; the builder only copies the column |
+| `verdict`, `code`, `failed`, `matched_by`, `checks` | as §2.4                                                                                                                                                                                                                                                                                                  |
+| `external_sha256`, `duplicate_of`, `rechecks_of`    | `null`                                                                                                                                                                                                                                                                                                   |
+| `tier`                                              | `lite`                                                                                                                                                                                                                                                                                                   |
 
-**`since` here (amends ADR-032 §3.4 for this type).** In ADR-032, `since` is the caller's claim that
-the object was not made or changed before it, and the judges check it. A page has no such time, so
-here `since` is only the moment of asking and no age check runs. Neither the receipt nor the page
-says the text appeared at or after it. The page shows `checks[0].checked_at` as the time of the read.
+**`since` here.** In ADR-032, `since` is the caller's claim that the object was not made or changed
+before it, and the judges check it. A page has no such time, so here `since` is only the moment of
+asking and no age check runs. Neither the receipt nor the page says the text appeared at or after
+it. The page shows `checks[0].checked_at` as the time of the read.
 
 **What it says.** The receipt and its page say: "this address showed this text to Levyrail's reader
 at this time". They never say that the text is true, who wrote it, who owns the site, or that an
 agent asked. The asker is not identified anywhere: no address, no key, no account.
 
-**The public page** (C8) is `GET /public/verifications/{public_id}` with an allowlist view. It shows
-the host, the time of the read, the verdict, the hashes and the signature. It shows no text, no path and no
-active link, and it is served `noindex`. Like any public verification, it is shown only while the
-check is `VERIFIED`. `MISMATCH` and `UNVERIFIABLE` go to the asker only (§7, question 3).
+**The public page** (C8) is `GET /public/verifications/{public_id}` with an allowlist view:
+
+- **It shows:** the host (as plain text, its `xn--` form for an IDN), the time of the read, the
+  verdict, the hashes and the signature. Its headline is what was checked, never the host next to
+  the word VERIFIED alone.
+- **It never shows:** the text, the path, a full address, an active link, or the redirects (only
+  their number).
+- It is served `noindex`.
+- **It always says one fixed sentence:** "Other people may be able to publish on this host."
+- Only a `VERIFIED` check has a public page. `MISMATCH`, `NOT_FOUND` and `UNVERIFIABLE` go to the
+  asker only (§2.6, §7 question 3).
 
 **What this amends in ADR-032 §3.6a and spec §6.6k, for this type only:**
 
-- `levyrail.public_verification.v1` gains an optional `host` (lower case, as asked). It is present
-  only for `web.page_contains`, whose host the visitor asked to show. Every other verification
-  still shows no URL.
+- `levyrail.public_verification.v1` gains an optional `host`, present only for
+  `web.page_contains`. Every other verification still shows no address.
 - `public_id` is minted when the check is made, not by a later `POST .../publication`. The
-  publishing row is written in the same transaction, by the system: its actor is the system
-  organization's fixed actor, which C1's migration creates in that same organization.
+  publishing row is written by the system's actor, in the same organization (same tenant), in the
+  transaction that writes the verdict, and only for `VERIFIED`.
 - Eligibility adds one condition: the retention time (§2.6) has not passed.
 
 **Anchoring.** A check's leaf enters the daily batch with every verification leaf, from January 2027
@@ -181,24 +221,28 @@ check is `VERIFIED`. `MISMATCH` and `UNVERIFIABLE` go to the asker only (§7, qu
 
 ### 2.6 What the asker gets, what is kept, and withdrawal
 
-- **The answer** is `201`, once, with the verdict. The read ends within 10 seconds or is
-  `UNVERIFIABLE`, so there is no `202` and nothing to poll. It carries:
-  - `verification_id`, which the offline verifier needs (`verifyVerificationReceipt`);
-  - `public_id`;
-  - the verdict;
-  - `salt`, as 32 bytes in base64url;
-  - `withdraw_secret`, as 32 bytes in base64url;
+- **The answer of `POST /public/checks`:**
+  - `201` when the read has ended, `202` while it runs;
+  - `verification_id`, which the offline verifier needs (`verifyVerificationReceipt`), and
+    `public_id`;
+  - `state`, then `verdict` and `code` once done (§2.4);
+  - `salt` and `check_secret`, each 32 bytes in base64url, shown here once and never again;
   - `retention_until`.
-  - Each of these is shown once and never again.
+- **The asker's read:** `POST /public/checks/{public_id}/result` with `{ "check_secret" }` in the
+  body, never in the address. It answers the same `state`, `verdict` and `code` for every verdict,
+  without the salt or the secret. With a wrong secret, or for a withdrawn, expired or unknown
+  check, the answer is the same generic `404` as for a page that is not public.
 - **What is kept, and for how long (proposed; §7 question 1):**
   - the row, the evidence and the public page for **90 days**;
-  - after that, the page ends and the row keeps only the verdict, the times and the hashes;
-  - the signature and the anchor leaf stay, because a leaf is a hash and cannot be taken back.
-  - The form says all of this before the visitor presses the button (C14 point 10).
+  - after that, the page ends, the address is cleared, and the row keeps only the verdict, the
+    times and the hashes;
+  - the signature and the anchor leaf stay for good, because a leaf is a hash and cannot be taken
+    back;
+  - the form says all of this before the visitor presses the button (C14 point 10).
 - **Withdrawal:**
-  - by the asker: `POST /public/checks/{public_id}/withdrawal` with `withdraw_secret`. It ends the
-    page at once, as ADR-032 §3.6a's withdrawal does. Only a hash of the secret is stored.
-  - by the site's owner: proposed in §7, question 2.
+  - **By the asker:** `POST /public/checks/{public_id}/withdrawal` with `{ "check_secret" }`. It
+    ends the page at once, as ADR-032 §3.6a's withdrawal does. Only a hash of the secret is stored.
+  - **By the site's owner:** the list of refused hosts and a person (§7 question 2).
 
 ### 2.7 Counts (C2)
 
@@ -210,20 +254,28 @@ All counts are taken in one step, before the read and before any row:
 - a ceiling for the whole service.
 
 A refusal spends none of the other counts. Checks have their own queue share and their own
-counters, so free checks never slow a customer's verifications. Counting by registrable domain
-needs the public suffix list. It is shipped as a data file with a fixed date, not fetched at run
-time. Adding it as a package needs maintainer approval.
+counters, so free checks never slow a customer's verifications. At most one or two reads run at a
+time.
+
+**What the counts keep.** An address is personal data. It is stored only as a keyed hash, and it is
+dropped with its window.
+
+**The public suffix list.** Counting by registrable domain needs it. It is shipped as a data file
+with a fixed date, not fetched at run time. Adding it as a package needs maintainer approval.
 
 ### 2.8 How a check fits the `verifications` row (C1)
 
 - **`client_id`:** the system organization's single client.
 - **`idempotency_key`:** a random value the server makes; `request_sha256` as ADR-032 §3.5.
-- **The object id** is `null`. The address is the key, as for a type "found by key", and it can be
-  2048 characters, longer than an `AsciiId`.
-- **The URL** is kept in the row for the retention time, then cleared.
+- **The object rule is new: "address from the caller".** The object id is `null`: the address is
+  up to 2048 characters, longer than an `AsciiId`, and it is not a key in the payload (as "found by
+  key" is). `matched_by` is `reported`, because the caller named the object.
+- **The address** goes in a new nullable column, `public_check_url`. It is kept for the retention
+  time, then cleared.
 - **The text** is held in the row's `payload` only until the read ends, so the reader can compare
-  it. The transaction that writes the verdict clears it. After that only `expected_sha256` stays,
-  and nobody can match it without the salt.
+  it. The transaction that writes the verdict clears it, by a read, the sweep or the switch. After
+  that only `expected_sha256` stays, and nobody can match it without the salt.
+- **The secret** is kept only as `check_secret_sha256`, a new nullable column.
 - **The quota:** checks count against no org's quota (ADR-032 §3.8). They have their own counts
   (§2.7).
 
@@ -244,7 +296,7 @@ time. Adding it as a package needs maintainer approval.
 ## 4. Hard rules
 
 - **Rule 3:** the row, its event and its sign job commit together, as ADR-032.
-- **Rule 5:** the read is not mutating and is never resent.
+- **Rule 5:** the read is a `GET`, and it is never resent, not even after `read_interrupted`.
 - **Rule 6:** `VERIFIED` needs the stored read that passed.
 - **Rule 10:** no customer funds and no claim of truth.
 - **Rules 2 and 16:** §2.2.
@@ -253,25 +305,29 @@ time. Adding it as a package needs maintainer approval.
 
 Each item of C14's lists 8137569597 and 8137607035 is a test, among them:
 
-- the switch, set off and set wrong;
+- the switch, set off, set wrong, and turned off with a check still reading;
 - counts taken in parallel;
 - domain-spread hosts counted as one site;
+- a redirect to another site, refused;
 - every private, link-local and mapped address, before and after a redirect;
-- a query, a fragment or a user name refused;
-- one read, with caps on bytes and time;
-- UNVERIFIABLE, never MISMATCH, on a failed read;
+- `http`, a query, a fragment or a user name refused;
+- one read, with caps on bytes and time, and a name server that never answers;
+- UNVERIFIABLE, never MISMATCH, on a failed, cut or compressed read, and on `text_in_address`;
+- the asker's read with a wrong secret: the same `404` as a check that does not exist;
 - a public page with no text, no link and `noindex`;
 - the salt never stored;
 - a withdrawal with a wrong secret refused;
+- the text cleared from `payload` by each way a read ends;
 - two customer orgs untouched.
 
 ## 6. Plan (rule 11)
 
 1. This ADR and the contract (C3).
-2. The migration: the system organization, the type and the withdrawal hash (C1, a window agreed
+2. The migration: the system organization with its client and actor, the type, the codes, the
+   columns `public_check_url` and `check_secret_sha256`, and the refused hosts (C1, a window agreed
    with C4).
 3. The read (C16).
-4. The route and the counts (C2).
+4. The routes and the counts (C2).
 5. The page (C8).
 6. The form, held (C6).
 
@@ -281,10 +337,12 @@ Each step stands alone, and nothing turns it on.
 
 1. **How long it is kept.** Proposal: 90 days for the row and the page; after that only the
    hashes, and the signature and anchor stay for good.
-2. **Who can withdraw it.** Proposal: the asker with the secret, at once; and the site's owner by
-   writing to us, handled by a person, until a self-service way exists.
-3. **What is public.** Proposal: only `VERIFIED` gets a public page. `MISMATCH` and `UNVERIFIABLE`
-   are answered to the asker and kept, but never shown publicly, so the page cannot be used to
-   shame a site.
+2. **Who can withdraw it.** Proposal: the asker with the secret, at once. The site's owner writes
+   to us; a person checks it and adds the host to the list of refused hosts, which also ends its
+   pages. That holds until a self-service way exists.
+3. **What is public.** Proposal: only `VERIFIED` gets a public page. `MISMATCH`, `NOT_FOUND` and
+   `UNVERIFIABLE` are answered to the asker and kept, but never shown publicly, so the page cannot
+   be used against a site. If all of them were public, the page would have to say "a text chosen
+   by the asker was not in the page as sent; this says nothing about the site".
 4. **What the receipt says about who asked.** Proposal: nothing. No address, no account, no
    "agent". The words are "this address showed this text to Levyrail's reader at this time".

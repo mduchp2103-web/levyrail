@@ -154,7 +154,9 @@ describe("ADR-038 §2.6: the answer, the asker's read and the withdrawal", () =>
     ).toBe(false);
   });
   it("gives the asker the same verdict later, without the salt or the secret", () => {
-    const { salt: _s, check_secret: _c, ...later } = answer;
+    const later = Object.fromEntries(
+      Object.entries(answer).filter(([k]) => k !== "salt" && k !== "check_secret"),
+    );
     expect(ok(PublicCheckResult, later)).toBe(true);
     expect(ok(PublicCheckResult, { ...later, salt: SECRET })).toBe(false);
     expect(ok(PublicCheckResult, { ...later, check_secret: SECRET })).toBe(false);
