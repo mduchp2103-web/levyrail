@@ -94,9 +94,50 @@ describe.each([
       ),
     );
     await publish();
-    await screen.findByText("Not published (policy_version_conflict).");
+    await screen.findByText(/^Not published: /);
     await waitFor(() => {
       expect(page.reads()).toBeGreaterThanOrEqual(2);
     });
+  });
+});
+
+/**
+ * C12's should-fix on #2735 (8147368395), words C9 8147610563: a conflict never shows the bare
+ * code. With the fresh read: the version now active and the one the draft was made from; if that
+ * read fails, or the draft was made from no policy, the sentence without numbers.
+ */
+describe.each([
+  ["org A", 3, 4],
+  ["org B", 7, 9],
+] as const)("R10-F3, %s: a conflict in words", (_, from, now) => {
+  const conflict = () =>
+    Promise.reject(new ApiProblem({ status: 409, code: "policy_version_conflict", title: "x" }));
+
+  it("with the fresh read: both versions", async () => {
+    let reads = 0;
+    const api: PolicyApi = {
+      getPolicy: () => Promise.resolve(held(reads++ === 0 ? from : now)),
+    };
+    render(<PolicyScreen api={api} publish={{ publishPolicy: conflict }} />);
+    await publish();
+    const alert = await screen.findByText(
+      `Not published: version ${String(now)} was published while you were editing. Your draft was made from version ${String(from)}. Look at what changed, in Preview, before you publish again.`,
+    );
+    expect(alert.getAttribute("role")).toBe("alert");
+    expect(document.body.textContent).not.toContain("policy_version_conflict");
+  });
+
+  it("the fresh read fails: the sentence without numbers", async () => {
+    let reads = 0;
+    const api: PolicyApi = {
+      getPolicy: () =>
+        reads++ === 0 ? Promise.resolve(held(from)) : Promise.reject(new TypeError("offline")),
+    };
+    render(<PolicyScreen api={api} publish={{ publishPolicy: conflict }} />);
+    await publish();
+    await screen.findByText(
+      "Not published: someone else published a new version while you were editing. Reload it and look at what changed before you publish again.",
+    );
+    expect(document.body.textContent).not.toContain("policy_version_conflict");
   });
 });
