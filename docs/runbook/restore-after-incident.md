@@ -42,6 +42,13 @@ four group roles **must exist before the restore** (`levyrail_app`, `levyrail_au
 `levyrail_ops`, each `NOLOGIN NOSUPERUSER NOBYPASSRLS`; the text is in the runbook); the restore script
 names a missing one and stops without leaving a half-made database.
 
+After the file is restored, as the database owner: `GRANT CONNECT ON DATABASE <new name> TO PUBLIC;`
+(`restore.sh` takes `CONNECT` away from `PUBLIC`; every new database has it). Without it no service can
+connect: "User does not have CONNECT privilege". Do **not** grant `CONNECT` to the three login roles one by
+one: the next run of `levyrail-migrate` then stops with "runtime role … has direct privileges". The
+database is reachable only inside Render, and the row rules do not change. (Render's recovery does not use
+`restore.sh`; this step is for the file only.)
+
 ## 4. Point the services at it
 
 The three login roles (`levyrail_runtime`, `levyrail_auth_runtime`, `levyrail_worker_runtime`) are **not**
@@ -49,7 +56,7 @@ in the restored data. Do not type their passwords again by hand: the migration j
 
 1. `levyrail-migrate` → **Environment** → set `MIGRATION_DATABASE_URL` to the **owner's** connection
    string of the new database (the internal one). Save.
-2. `levyrail-migrate` → **Trigger Run** **once**. **Right:** green, and its last line names the last
+2. (A restore from the file: the `CONNECT` line of §3 is done.) `levyrail-migrate` → **Trigger Run** **once**. **Right:** green, and its last line names the last
    migration of the release that is running. **Wrong:** red → stop, copy the lines to #5, do not run again.
 3. In `render.yaml`, `levyrail-backup` and `levyrail-migrate` take the host, user and password from the
    database `levyrail-db` itself; the API and the worker do **not**: their `DATABASE_URL` (and the API's
@@ -79,16 +86,21 @@ forbids. So the order is: the switch, then C1's move, then the worker.
    ADR-008 §2.5). While it is on, the worker does not claim dispatch jobs (ADR-008: managed dispatch stops
    within one poll and the action stays `QUEUED`). Its state in the restored database is the state at the
    backup time, so do not assume it is on.
-3. C1 moves every action that was past approval at the backup time and could have been sent after it to
-   `UNKNOWN`, for read-only reconciliation or manual review, and says so on #5 with the count. **Do not
-   continue before that line.** If C1 says the switch does not stop already queued jobs, keep the worker
-   suspended until the move is done.
+3. C1 settles every action that was past approval at the backup time and could have been sent after it,
+   and says so on #5 with the count. An action that was `DISPATCHING` (the call may have gone out) moves
+   to `UNKNOWN`, for read-only reconciliation or manual review. An action that was still `QUEUED` cannot
+   move to `UNKNOWN` (the database refuses it): C1 withdraws it. C1 writes the statement and tries it once
+   on a copy first. **Do not continue before that line.** If C1 says the switch does not stop already
+   queued jobs, keep the worker suspended until the settling is done.
 4. `levyrail-api` → **Resume Service**. **Right:** `/ready` says `"status":"ready"` and its header is
    `levyrail-env: production`.
 5. Open `https://app.levyrail.com`, sign in. **Right:** your account and workspaces are there.
 6. Only now `levyrail-worker` → **Resume Service**. **Right:** its log has no line starting
-   `ConfigError:`, and `/ready` shows `worker.heartbeat_age_ms` under 60000 within two minutes. The
-   switch is still on: nothing is sent yet.
+   `ConfigError:`, and `/ready` shows `worker.heartbeat_age_ms` under 60000 within two minutes. With the
+   switch on, no post is written. The switch stops the dispatch of posts only: webhooks, mails and chat
+   messages that were still waiting at the backup go out again when the worker runs (a webhook carries
+   the same `webhook-id` as the first time, so a careful receiver drops it). If that matters, C1 closes
+   those delivery rows before this step.
 7. `levyrail-mcp` → **Resume Service**.
 8. When C1 has read the actions in `UNKNOWN` and the maintainer agrees on #5, C1 turns the switch off.
 9. Write on #5: the time of the backup, the time of the restore, what was lost, and every action
