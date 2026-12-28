@@ -1,5 +1,5 @@
 /**
- * The share of the API's budget that keys it has not accepted yet may spend (F13-25 / R7-2, #844;
+ * The share of the API's budget that keys it has not accepted yet may spend (
  * docs/integrations/mcp-server.md, "Rate limits of the HTTP entry", point 7). Every call this entry
  * forwards reaches the API from one egress address, and the API counts that address before it reads
  * the key: without this, junk keys of the right shape, one per request, spend that count for every
