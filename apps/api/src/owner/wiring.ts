@@ -4,6 +4,7 @@
 // variable and never its value; the API still starts.
 import { createPinnedPool } from "@levyrail/db";
 import type { OwnerDeps } from "../routes/owner.js";
+import { urlUser } from "../auth/config.js";
 import { ownerConfig } from "./step-up.js";
 
 /** The one function the page reads: no parameter, totals only, executable by its own role (C1). */
@@ -44,16 +45,15 @@ const OTHER_LOGINS = [
   "levyrail_runtime",
   "levyrail_auth_runtime",
   "levyrail_worker_runtime",
+  // The database's own owner (render.yaml): the API does not carry its URL, but it can be pasted.
+  "levyrail_owner",
 ] as const;
 const OTHER_URLS = ["DATABASE_URL", "DATABASE_URL_AUTH", "MIGRATION_DATABASE_URL"] as const;
 
+/** The login that `pg` would use for a URL (a `user` parameter wins over the userinfo), lower case. */
 function userOf(url: string | undefined): string | undefined {
   if (url === undefined || url === "") return undefined;
-  try {
-    return decodeURIComponent(new URL(url).username).toLowerCase();
-  } catch {
-    return undefined;
-  }
+  return urlUser(url)?.toLowerCase();
 }
 
 /**
@@ -67,7 +67,8 @@ function sameLoginAsAnother(
   url: string,
 ): boolean {
   const mine = userOf(url);
-  if (mine === undefined) return false;
+  // A login that cannot be read is refused: `pg` may still resolve it to one of the others.
+  if (mine === undefined) return true;
   const others = [...OTHER_LOGINS, ...OTHER_URLS.map((n) => userOf(env[n]))];
   return others.some((u) => u !== undefined && u === mine);
 }

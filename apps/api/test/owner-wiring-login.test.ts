@@ -29,7 +29,8 @@ describe("the owner's login is not another role's", () => {
       expect(lines).toHaveLength(1);
       expect(lines[0]).toContain("LEVYRAIL_OWNER_DATABASE_URL");
       expect(lines[0]).not.toContain("canary");
-      expect(lines[0]).not.toContain("svc_user");
+      for (const v of ["svc_user", "Svc_User", "db.internal", "other.internal"])
+        expect(lines[0]?.toLowerCase()).not.toContain(v.toLowerCase());
     }
   });
 
@@ -39,6 +40,29 @@ describe("the owner's login is not another role's", () => {
       LEVYRAIL_OWNER_DATABASE_URL: "postgres://levyrail%5Fx:pw@db/levyrail",
     });
     expect(deps).toBeUndefined();
+  });
+
+  it("a `user` parameter counts as pg reads it: in the owner's URL, and in the other URLs", () => {
+    const viaParameter = run({
+      LEVYRAIL_OWNER_DATABASE_URL:
+        "postgres://levyrail_owner_read_runtime:p@h/d?user=levyrail_runtime",
+    });
+    expect(viaParameter.deps).toBeUndefined();
+    const inOther = run({
+      DATABASE_URL: "postgres://h/d?user=levyrail_owner_read_runtime",
+      LEVYRAIL_OWNER_DATABASE_URL: "postgres://levyrail_owner_read_runtime:p@h/d",
+    });
+    expect(inOther.deps).toBeUndefined();
+  });
+
+  it("the database owner's login is refused, and a login that cannot be read is refused", () => {
+    expect(run({ LEVYRAIL_OWNER_DATABASE_URL: "postgres://levyrail_owner:p@h/d" }).deps).toBeUndefined(); // prettier-ignore
+    const both = run({
+      DATABASE_URL: "postgres://custom%zz:p@h/d",
+      LEVYRAIL_OWNER_DATABASE_URL: "postgres://custom%zz:p@h/d",
+    });
+    expect(both.deps).toBeUndefined();
+    expect(both.lines).toHaveLength(1);
   });
 
   it("the fixed runtime logins are refused even when the other URLs are not set", () => {
