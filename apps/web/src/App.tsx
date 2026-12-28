@@ -1,3 +1,4 @@
+import { rateLimitedLine } from "./rate-limited.js";
 import {
   lazy,
   type ReactNode,
@@ -202,7 +203,7 @@ const CHANNEL = "levyrail-session";
 
 type State =
   | { readonly kind: "loading" }
-  | { readonly kind: "unreachable" }
+  | { readonly kind: "unreachable"; readonly limited?: string }
   /** `ended`: the dashboard path a session ended under (R7-12b), to say so and go back to it. */
   | { readonly kind: "signed-out"; readonly ended?: string }
   | { readonly kind: "locked" }
@@ -499,7 +500,11 @@ export function App({ client, humanCheck }: AppProps) {
               setState({ kind: "locked" });
             } else if (err.problem.status !== 401) {
               guard.distrust();
-              if (!quiet) setState({ kind: "unreachable" });
+              const limited = rateLimitedLine(err);
+              if (!quiet)
+                setState(
+                  limited === null ? { kind: "unreachable" } : { kind: "unreachable", limited },
+                );
             }
           },
         )
@@ -639,7 +644,7 @@ export function App({ client, humanCheck }: AppProps) {
   if (state.kind === "unreachable")
     return (
       <AuthFrame title="Levyrail">
-        <p role="alert">Could not reach Levyrail.</p>
+        <p role="alert">{state.limited ?? "Could not reach Levyrail."}</p>
         <button
           type="button"
           onClick={() => {
