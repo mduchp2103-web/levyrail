@@ -186,6 +186,32 @@ describePg("x402 block of a result report (ADR-009 §2.6, real Postgres)", () =>
     return { ...r, wallet };
   };
 
+  it("an amount above 2^256 - 1 is 400 and writes nothing; the largest amount is stored as reported (F14-12)", async () => {
+    const max = (2n ** 256n - 1n).toString();
+    for (const t of [await tenant("RxM"), await tenant("RxN")]) {
+      const p = await paid(t);
+      for (const [i, amount] of [(2n ** 256n).toString(), "9".repeat(78)].entries()) {
+        const r = await report(
+          t,
+          p.action,
+          succeeded(p.token, { x402: block({ amount }) }),
+          `big-${String(i)}`,
+        );
+        expect([amount, r.status]).toEqual([amount, 400]);
+        expect(((await r.json()) as { code: string }).code).toBe("validation_failed");
+        expect(await stored(p.action)).toMatchObject({ reports: "0", x402: null, redeemed: false });
+      }
+      const ok = await report(
+        t,
+        p.action,
+        succeeded(p.token, { x402: block({ amount: max }) }),
+        "max",
+      );
+      expect(ok.status).toBe(201);
+      expect((await stored(p.action)).x402).toContain(`|${max}|`);
+    }
+  });
+
   it("a succeeded report stores its block as reported; the transaction is the external id; a replay writes nothing", async () => {
     const a = await tenant("RxA");
     const b = await tenant("RxB");

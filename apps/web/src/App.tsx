@@ -517,8 +517,12 @@ export function App({ client, humanCheck }: AppProps) {
   loadLatest.current = load;
 
   // The callback page signs in by itself; asking first would only answer 401.
+  // F13-28: the callback page removes the token from the address at once, then may ask a question;
+  // while it holds the link, a refocus or another tab's message must not reload the session under it.
+  const callbackHolds = useRef(false);
   const signingIn = () =>
-    window.location.pathname === "/auth/callback" && window.location.hash.includes("token=");
+    callbackHolds.current ||
+    (window.location.pathname === "/auth/callback" && window.location.hash.includes("token="));
   const started = useRef(false);
   useEffect(() => {
     if (started.current) return;
@@ -671,6 +675,16 @@ export function App({ client, humanCheck }: AppProps) {
             // switch stays on the action list.
             onSignedIn={(session) => {
               signedIn(session, OVERVIEW_PATH);
+            }}
+            // F13-28: a live session is named before a link replaces it, and can be kept.
+            sessionMayBeLive={() => base.hasSessionCookie?.() !== false}
+            checkSession={() => base.request<unknown>("GET", "/v1/session")}
+            onHolding={(holding) => {
+              callbackHolds.current = holding;
+            }}
+            onStay={() => {
+              window.history.replaceState(null, "", OVERVIEW_PATH);
+              load();
             }}
           />
         </AuthFrame>
