@@ -28,6 +28,12 @@ describe("the landing's story: the look", () => {
     expect(log).not.toMatch(/Approved by you|You said yes/);
   });
 
+  it("sends the header's How it works to 02 Verify (C12 8147656090)", () => {
+    const nav = /<nav class="nav"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
+    expect(nav).toContain('<a href="#demo">How it works</a>');
+    expect(nav).not.toContain('href="#how"');
+  });
+
   it("lists the checks before the rules in the footer", () => {
     const foot = /<footer[\s\S]*?<\/footer>/.exec(html)?.[0] ?? "";
     const order = ["/#connect", "/#demo", "/#receipt", "/#proof", "/#how"].map((h) =>
