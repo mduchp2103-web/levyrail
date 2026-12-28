@@ -258,7 +258,18 @@ export function registerPublicCheckRoutes(app: Hono<Env>, deps: PublicChecksDeps
     const folded = foldText(body.contains);
     const verificationId = randomUUID();
     const publicId = newPublicVerificationId();
-    let askedAt: Date;
+    const secretSha256 = secretHash(secret);
+    const read = async (): Promise<StoredResult | null> => {
+      try {
+        return await publicCheckResult(deps.db, publicId, secretSha256);
+      } catch (e) {
+        deps.logger?.error(`public check: the read failed (${e instanceof Error ? e.name : "?"})`);
+        return null;
+      }
+    };
+    let askedAt: Date | null = null;
+    // Set when the call failed after the commit: the row is there, its answer was lost.
+    let existing: StoredResult | null = null;
     try {
       askedAt = await createPublicCheck(deps.db, {
         verificationId,
@@ -283,30 +294,26 @@ export function registerPublicCheckRoutes(app: Hono<Env>, deps: PublicChecksDeps
       deps.logger?.error(
         `public check: the database refused (${e instanceof Error ? e.name : "?"})`,
       );
-      return unavailable(30);
+      // A commit whose answer was lost leaves a check nobody could withdraw: one read (hard rule 5
+      // holds, it is a read) tells whether the row is there; if so the normal answer follows.
+      existing = await read();
+      if (existing === null) return unavailable(30);
     }
 
     // 5. The verdict: wait up to 10 s, at most `maxWaiting` calls at a time; the next one is told to ask later.
-    const secretSha256 = secretHash(secret);
-    const read = async (): Promise<StoredResult | null> => {
-      try {
-        return await publicCheckResult(deps.db, publicId, secretSha256);
-      } catch (e) {
-        deps.logger?.error(`public check: the read failed (${e instanceof Error ? e.name : "?"})`);
-        return null;
-      }
-    };
     // From here the row exists: the answer always carries the identifier, the salt and the secret, or
     // the asker could neither withdraw the check nor read it. A read that fails is a check still
     // `reading`; its retention is the database's 90 days from the moment it was asked, and the
     // asker's own read gives the exact time later.
-    let latest: StoredResult = (await read()) ?? {
-      verificationId,
-      state: "reading",
-      verdict: null,
-      code: null,
-      retentionUntil: new Date(askedAt.getTime() + RETENTION_MS),
-    };
+    // 5. The verdict: wait up to 10 s, at most `maxWaiting` calls at a time; the next one is told to ask later.
+    let latest: StoredResult = existing ??
+      (await read()) ?? {
+        verificationId,
+        state: "reading",
+        verdict: null,
+        code: null,
+        retentionUntil: new Date((askedAt ?? clock()).getTime() + RETENTION_MS),
+      };
     if (latest.state !== "done" && waiting < maxWaiting) {
       waiting += 1;
       try {

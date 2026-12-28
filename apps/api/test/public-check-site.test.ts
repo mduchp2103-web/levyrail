@@ -14,6 +14,9 @@ describe("the site of a check", () => {
     expect(registrableDomain("shop.example.com.au")).toBe("example.com.au");
     for (const e of ["com.pl", "net.pl", "org.pl", "edu.pl", "gov.pl"])
       expect(registrableDomain(`x.y.${e}`)).toBe(`y.${e}`);
+    // A country's endings are not one site (C15's R10-C15-5).
+    for (const e of ["com.vn", "gov.vn", "co.id", "co.il", "ac.th", "go.jp", "or.kr"])
+      expect(registrableDomain(`www.shop.${e}`)).toBe(`shop.${e}`);
     // Two sites of one ending are two sites, not one.
     expect(registrableDomain("a.co.uk")).not.toBe(registrableDomain("b.co.uk"));
   });

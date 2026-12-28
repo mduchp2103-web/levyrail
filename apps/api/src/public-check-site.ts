@@ -1,9 +1,11 @@
 // The "site" of a check (ADR-038 §2.7): the registrable domain of its host, the unit that the per-site
 // count counts, so that `a.example.com` and `b.example.com` are one site. The public suffix list is not
 // shipped (adding it needs the maintainer's approval, §2.7); this is the last two labels, or the last
-// three when the last two are a known two-label ending. It can only be STRICTER than the list (more
-// names counted as one site), never looser: a name that the list would split (`github.io`) is one site
-// here. Pure; the host is the lower-case `xn--` form that the contract's address check already gave.
+// three when the last two are a known two-label ending, or a country code of two letters behind
+// `com`, `net`, `org`, `edu`, `gov`, `co`, `ac`, `go`, `or` or `ne` (so all of `com.vn` is not one
+// site). It is stricter than the list for names such as `github.io` (one site here), and can be looser
+// for a few (`com.de`, which is not an ending): the database's 50 of one host and 1,000 a day stay the
+// guard. Pure; the host is the lower-case `xn--` form that the contract's address check already gave.
 
 /** Two-label endings under which a person registers a third-level name (not the full list). */
 const TWO_LABEL_ENDINGS: ReadonlySet<string> = new Set([
@@ -61,6 +63,20 @@ const TWO_LABEL_ENDINGS: ReadonlySet<string> = new Set([
   "org.es",
 ]);
 
+/** The words that stand before a country code in the endings of most countries (`com.vn`, `co.id`). */
+const SECOND_LEVEL: ReadonlySet<string> = new Set([
+  "com",
+  "net",
+  "org",
+  "edu",
+  "gov",
+  "co",
+  "ac",
+  "go",
+  "or",
+  "ne",
+]);
+
 /** The host without a trailing dot and a leading `www.`, lower case. */
 export function siteHost(host: string): string {
   return host
@@ -77,5 +93,7 @@ export function registrableDomain(host: string): string {
   const labels = stripped.split(".");
   if (labels.length <= 2) return labels.join(".");
   const last2 = labels.slice(-2).join(".");
-  return TWO_LABEL_ENDINGS.has(last2) ? labels.slice(-3).join(".") : last2;
+  const [second = "", top = ""] = labels.slice(-2);
+  const ending = TWO_LABEL_ENDINGS.has(last2) || (top.length === 2 && SECOND_LEVEL.has(second));
+  return ending ? labels.slice(-3).join(".") : last2;
 }

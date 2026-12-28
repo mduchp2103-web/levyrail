@@ -9,8 +9,15 @@
 // address in an hour is `429`; every answer is `no-store`.
 import { createHash, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { PUBLIC_CHECK_ORG, claimPublicCheck, recordPublicCheck, withOrg } from "@levyrail/db";
+import {
+  type Db,
+  PUBLIC_CHECK_ORG,
+  claimPublicCheck,
+  recordPublicCheck,
+  withOrg,
+} from "@levyrail/db";
 import { delegatedTenant } from "../../../packages/db/test/delegated-fixtures.js";
 import {
   describePg,
@@ -57,6 +64,8 @@ describePg("a check of a public page, the routes (ADR-038, real Postgres)", () =
       maxWaiting?: number;
       sleep?: (ms: number) => Promise<void>;
       waitMs?: number;
+      /** The pool of the routes only (tests that make it fail). */
+      db?: Db;
     } = {},
   ) => {
     const k = String(++n);
@@ -67,7 +76,7 @@ describePg("a check of a public page, the routes (ADR-038, real Postgres)", () =
       db: pgx.app,
       apiKey: { pepper: PEPPER },
       publicChecks: {
-        db: pgx.app,
+        db: o.db ?? pgx.app,
         enabled: o.enabled ?? true,
         humanCheck: fakeHumanCheck(),
         appOrigin: null,
@@ -353,6 +362,30 @@ describePg("a check of a public page, the routes (ADR-038, real Postgres)", () =
     const id = made.body["public_id"] as string;
     expect((await w.call(`/public/checks/${id}/withdrawal`, { check_secret: made.body["check_secret"] })).status).toBe(204); // prettier-ignore
     expect(w.logs.join("\n")).not.toContain("example.org");
+  });
+
+  it("a commit whose answer is lost: one read finds the row, and the asker still gets the secret", async () => {
+    const dialect = new PgDialect();
+    // The pool of the routes runs `create_public_check` and then fails, as a connection cut after the commit.
+    const cut = new Proxy(pgx.app, {
+      get(target, prop, receiver) {
+        if (prop !== "execute") return Reflect.get(target, prop, receiver) as unknown;
+        return async (q: Parameters<Db["execute"]>[0]) => {
+          const res = await target.execute(q);
+          if (dialect.sqlToQuery(q as never).sql.includes("create_public_check"))
+            throw new Error("connection lost after the commit");
+          return res;
+        };
+      },
+    });
+    const w = await world({ db: cut });
+    const before = await checksIn(PUBLIC_CHECK_ORG);
+    const made = await w.ask();
+    expect(await checksIn(PUBLIC_CHECK_ORG)).toBe(before + 1); // the check was made
+    expect(made.status).toBe(202); // and the asker is told, with the means to withdraw it
+    const id = made.body["public_id"] as string;
+    expect((await w.call(`/public/checks/${id}/withdrawal`, { check_secret: made.body["check_secret"] })).status).toBe(204); // prettier-ignore
+    expect(w.logs.join("\n")).not.toContain("connection lost after");
   });
 
   it("hashes: the secret is kept only as the hash of its 32 bytes", () => {
