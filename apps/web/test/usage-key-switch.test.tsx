@@ -111,7 +111,7 @@ describe("the switch of one key (api-spec §4.6)", () => {
     expect(select.value).toBe(KEY_A1);
     expect(optionTexts(select)[0]).toBe("lr_test_aaaaaa01 (agent-01): switch on");
     giveReason("fixed");
-    fireEvent.click(screen.getByRole("button", { name: "Switch this key off" }));
+    fireEvent.click(screen.getByRole("button", { name: "Resume this key" }));
     await screen.findByText(new RegExp(`^Key ${KEY_A1}: switch off since`));
     expect(sent).toEqual([{ scope: "api_key", api_key_id: KEY_A1, state: "off", reason: "fixed" }]);
     expect(optionTexts(await keySelect())[1]).toBe("lr_test_aaaaaa02 (agent-02): switch off");
