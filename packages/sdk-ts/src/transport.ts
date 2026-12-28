@@ -10,7 +10,7 @@
  *
  * `outcomeUnknown` (hard rule 5) is set for a request that changes state when: no answer came; a
  * 5xx, a 408 or a 499 is not the API's own (no `application/problem+json`: a proxy, a gateway); a 2xx
- * cannot be read or is no object or list; or the API answered 5xx with a code that does not say "nothing was written" (spec
+ * cannot be read or is no object; or the API answered 5xx with a code that does not say "nothing was written" (spec
  * §1.7, §1.8: only `cms_unavailable` and `kill_switch_busy` do). A 4xx problem is a refusal, and so is
  * any other bare 4xx.
  */
@@ -361,10 +361,9 @@ export function createTransport(options: TransportOptions | NoCredentialTranspor
     // A 2xx is the answer, whatever it says: a 202 or an `UNKNOWN` outcome is a value to read, never
     // an error to retry (spec §1.8). One that is not JSON is not an answer to rely on, and an empty
     // one is only a 204 (a proxy that cut a 200 short leaves nothing to rely on either). Every route
-    // answers an object or a list: a bare `null`, number, text or boolean is not an answer.
+    // answers an object: a bare list, `null`, number, text or boolean is not an answer.
     if (res.ok)
-      return parsed &&
-        (text === "" ? res.status === 204 : typeof json === "object" && json !== null)
+      return parsed && (text === "" ? res.status === 204 : isRecord(json))
         ? { ok: true, value: json as T }
         : invalid();
 
