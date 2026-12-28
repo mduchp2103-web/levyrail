@@ -305,7 +305,7 @@ def verification_line(
     (R6PY-3)."""
     r = reply if isinstance(reply, dict) else {}
     if (
-        (asked_id is not None and r.get("verification_id") != asked_id)
+        (asked_id is not None and str(r.get("verification_id")).lower() != asked_id.lower())
         or (type_known and r.get("type", asked_type) != asked_type)
         or r.get("state") not in (None, "done", "reading")
     ):

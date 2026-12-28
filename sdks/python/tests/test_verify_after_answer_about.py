@@ -75,3 +75,14 @@ def test_two_writes_with_two_verifications_still_pass() -> None:
     call(run, "send_mail", "a@b.c")
     result = run.gate()
     assert result.passed and result.verified == 2
+
+
+def test_a_read_that_answers_for_another_type_or_call_leaves_the_call_reading() -> None:
+    # the later GET is held to the same type and call id as the first answer (R6PY-2)
+    for extra in ({"type": "stripe.refund"}, {"external": {"action_id": "another-call"}}):
+        reading = {"verification_id": V1, "state": "reading", "verdict": None}
+        port = Port([reading], [{**answer("VERIFIED", V1), **extra}])
+        run = run_of(port)
+        call(run)
+        result = run.gate()
+        assert not result.passed and result.verified == 0 and port.got == [V1]
