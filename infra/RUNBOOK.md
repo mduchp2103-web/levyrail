@@ -84,9 +84,13 @@ Preserve any additional approved ACL roles referenced by the backup. The dump
 restores object grants and revocations, including the grants to `levyrail_app`.
 Objects and security-definer functions are owned by the restoring maintenance
 role. Keep that login separate from runtime logins. Database-level permissions
-are set separately. The new database revokes access from `PUBLIC`. After checks
-pass, grant `CONNECT` only to approved logins and grant `levyrail_app` membership
-to the runtime login. Recreate any approved database-level settings separately.
+are set separately. `restore.sh` takes `CONNECT` away from `PUBLIC`. After the restore
+and before the first run of `levyrail-migrate`, give it back: `GRANT CONNECT ON DATABASE
+<new name> TO PUBLIC;`, as every new database has it (F16-58). Do not grant `CONNECT` to
+the login roles one by one: a direct entry on a login is what the next
+run of `levyrail-migrate` refuses, and it stops with "runtime role … has direct privileges". The database is
+reachable only inside the provider's network, and the row rules do not depend on `CONNECT`.
+Recreate any approved database-level settings separately.
 
 Import the recovery key into the recovery user's GPG keyring. Use a private
 temporary filesystem for `TMPDIR` with room for the encrypted and decrypted
