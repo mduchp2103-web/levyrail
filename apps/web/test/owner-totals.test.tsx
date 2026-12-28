@@ -3,7 +3,7 @@
 // and the dashboard's own code never naming the page or its route. The figures are made up.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OwnerPage } from "../src/owner/OwnerPage.js";
 import { figures, type OwnerTotals, readTotals, shareOf } from "../src/owner/totals.js";
@@ -109,7 +109,8 @@ describe("the page", () => {
   it("without the owner's step shows only the code field, no figure", async () => {
     render(<OwnerPage fetcher={api(sample()).fetcher} />);
     await screen.findByLabelText("Code from your authenticator app");
-    expect(screen.queryByText("Service totals")).toBeNull();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Service totals");
+    expect(screen.queryByRole("group", { name: "Accounts" })).toBeNull();
   });
 
   it("a wrong code says so and shows nothing more", async () => {
@@ -119,7 +120,7 @@ describe("the page", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Check" }));
     expect((await screen.findByRole("alert")).textContent).toBe("The code was not accepted.");
-    expect(screen.queryByText("Service totals")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Accounts" })).toBeNull();
   });
 
   it("the right code reads the totals once and draws them, with the step's end", async () => {
@@ -129,7 +130,7 @@ describe("the page", () => {
       target: { value: "123456" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Check" }));
-    await screen.findByText("Service totals");
+    await screen.findByRole("group", { name: "Accounts" });
     expect(calls).toEqual([
       "GET /v1/owner/totals",
       "POST /v1/owner/step-up",
@@ -145,7 +146,7 @@ describe("the page", () => {
   it("the range changes the figures without a new read", async () => {
     const { fetcher, calls } = api(sample(), { owner: true });
     render(<OwnerPage fetcher={fetcher} />);
-    await screen.findByText("Service totals");
+    await screen.findByRole("group", { name: "Accounts" });
     const checks = () => screen.getByRole("group", { name: "Checks" });
     expect(within(checks()).getByText("390")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "90 days" }));
@@ -161,7 +162,7 @@ describe("the page", () => {
     t.funnel = { accounts: 3, first_check: 2, first_signed_receipt: 1, made_public: 0 };
     t.sources = [{ source: "notion", checks_7d: 4, checks_30d: 5, checks_90d: 5 }];
     render(<OwnerPage fetcher={api(t, { owner: true }).fetcher} />);
-    await screen.findByText("Service totals");
+    await screen.findByRole("group", { name: "Accounts" });
     expect(screen.queryByText(/%/)).toBeNull();
     expect(screen.getByText("Shares show from 20 accounts.")).toBeTruthy();
     expect(screen.getByText("Shares show from 20 checks.")).toBeTruthy();
@@ -170,7 +171,7 @@ describe("the page", () => {
 
   it("from a base of 20, the funnel shows shares", async () => {
     render(<OwnerPage fetcher={api(sample(), { owner: true }).fetcher} />);
-    await screen.findByText("Service totals");
+    await screen.findByRole("group", { name: "Accounts" });
     expect(screen.getByText("42%")).toBeTruthy();
     expect(screen.queryByText("Shares show from 20 accounts.")).toBeNull();
   });
@@ -203,7 +204,7 @@ describe("the dashboard never names the owner's page", () => {
 describe("the accounts line, a running total", () => {
   it("is drawn from its first value, with both end values under it", async () => {
     render(<OwnerPage fetcher={api(sample(), { owner: true }).fetcher} />);
-    await screen.findByText("Service totals");
+    await screen.findByRole("group", { name: "Accounts" });
     const fig = screen.getByRole("figure", { name: "All accounts, end of each day" });
     expect(fig.querySelector(".v3-chart-ends")?.textContent).toBe("29 Nov · 160" + "28 Dec · 189");
     // The first day sits on the bottom edge (y = height − pad), not part-way up from 0.
@@ -211,7 +212,61 @@ describe("the accounts line, a running total", () => {
   });
   it("the funnel's base row shows its count only", async () => {
     render(<OwnerPage fetcher={api(sample(), { owner: true }).fetcher} />);
-    await screen.findByText("Service totals");
+    await screen.findByRole("group", { name: "Accounts" });
     expect(screen.queryByText("100%")).toBeNull();
+  });
+});
+
+describe("the end of the owner's step (C14 8138567459)", () => {
+  it("after the 10 minutes the figures leave the page, and the code field is back", async () => {
+    const t0 = Date.parse("2026-12-28T04:52:00Z");
+    // The step's start, then every later look at the clock is 11 minutes on.
+    const now = vi
+      .fn()
+      .mockReturnValueOnce(t0)
+      .mockReturnValue(t0 + 11 * 60 * 1000);
+    const { fetcher, calls } = api(sample());
+    render(<OwnerPage fetcher={fetcher} now={now} />);
+    fireEvent.change(await screen.findByLabelText("Code from your authenticator app"), {
+      target: { value: "123456" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Check" }));
+    await waitFor(() => {
+      expect(calls).toHaveLength(3);
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("group", { name: "Accounts" })).toBeNull();
+    });
+    screen.getByLabelText("Code from your authenticator app");
+    expect(screen.queryByText("189")).toBeNull();
+  });
+
+  it("the Check button stays pressable while a code is sent, and marks itself busy", async () => {
+    let answer: (r: Response) => void = () => undefined;
+    const fetcher = vi.fn((url: string) =>
+      url === "/v1/owner/step-up"
+        ? new Promise<Response>((r) => {
+            answer = r;
+          })
+        : Promise.resolve(new Response("{}", { status: 404 })),
+    );
+    render(<OwnerPage fetcher={fetcher} />);
+    fireEvent.change(await screen.findByLabelText("Code from your authenticator app"), {
+      target: { value: "123456" },
+    });
+    const button = screen.getByRole("button", { name: "Check" });
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-busy")).toBe("true");
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(button);
+    expect(fetcher.mock.calls.filter(([u]) => u === "/v1/owner/step-up")).toHaveLength(1);
+    answer(new Response(null, { status: 404 }));
+    await screen.findByRole("alert");
+  });
+
+  it("the funnel says it counts since the start, whatever the range", async () => {
+    render(<OwnerPage fetcher={api(sample(), { owner: true }).fetcher} />);
+    await screen.findByRole("group", { name: "Accounts" });
+    expect(screen.getByText("Since the start")).toBeTruthy();
   });
 });

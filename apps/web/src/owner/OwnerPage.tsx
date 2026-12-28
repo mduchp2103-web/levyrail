@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import { LoadFailed, Loading } from "../PageState.js";
+import { Button } from "../ui/Button.js";
 import { StatCard } from "../ui/StatCard.js";
 import { LineChart, VerdictBars, type VerdictKind } from "../v3/charts.js";
 import {
@@ -176,6 +177,8 @@ function CodeForm({
   };
   return (
     <form className="owner-code v3-card" onSubmit={submit}>
+      {/* The same heading for everyone, so a screen reader lands on something (C12). */}
+      <h1 className="lr-visually-hidden">Service totals</h1>
       <label htmlFor="owner-code">Code from your authenticator app</label>
       <input
         id="owner-code"
@@ -189,9 +192,10 @@ function CodeForm({
           setCode(e.target.value);
         }}
       />
-      <button type="submit" disabled={busy}>
+      {/* The dashboard's busy button (#2603): full colour, aria-busy, a second press does nothing. */}
+      <Button type="submit" variant="primary" loading={busy}>
         Check
-      </button>
+      </Button>
       {refused && <p role="alert">The code was not accepted.</p>}
     </form>
   );
@@ -325,6 +329,7 @@ function Totals({ totals }: { totals: OwnerTotals }) {
           />
         </Card>
         <Card title="From account to public receipt">
+          <p className="owner-note owner-since">Since the start</p>
           <ul className="owner-rows">
             <Row label="Accounts" n={funnel.accounts} base={funnel.accounts} />
             <Row label="Made a first check" n={funnel.first_check} base={funnel.accounts} />

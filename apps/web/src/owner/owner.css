@@ -89,6 +89,9 @@
 .owner-quiet p {
   margin: var(--lr-space-2) 0 0;
 }
+.owner-since {
+  margin: 0 0 var(--lr-space-3);
+}
 .owner-apart {
   margin: 0;
   padding: var(--lr-space-3) var(--lr-space-4);
