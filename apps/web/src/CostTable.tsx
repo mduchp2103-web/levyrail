@@ -11,6 +11,8 @@ const BASIS: Readonly<Record<string, string>> = {
   server_cap: "server cap",
   customer_estimate: "customer estimate",
   customer_reported: "self-reported by the customer",
+  // An operator settled an unknown outcome at the cap (ADR-004b §3); the F8-13 review's nit.
+  operator_decision: "settled by the operator",
 };
 
 /**
