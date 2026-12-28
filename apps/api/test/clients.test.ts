@@ -535,6 +535,27 @@ describe("POST /v1/clients", () => {
     expect(await orgCount()).toBe(orgs);
   });
 
+  it("an owner who does not hold the account is 403 not_account_holder, not a role (ADR-017 §2.5)", async () => {
+    const clients: ClientsStore = {
+      list: (s) => store.list(s),
+      switch: (s) => store.switch(s),
+      add: (s) =>
+        s.sessionId === ann.session.id
+          ? Promise.resolve({ kind: "not_account_holder" })
+          : store.add(s),
+    };
+    app = build({ clients });
+    const orgs = await orgCount();
+    const r = await add(ann.session, { name: "Third" });
+    const body = (await r.json()) as Record<string, unknown>;
+    expect([r.status, body.code, body.retryable]).toEqual([403, "not_account_holder", false]);
+    expect(body).not.toHaveProperty("required_role");
+    expect(r.headers.get("Cache-Control")).toBe("no-store");
+    expect(await orgCount()).toBe(orgs);
+    // B's holder is not touched by it.
+    expect((await add(bea.session, { name: "Third" })).status).toBe(201);
+  });
+
   it("LEVYRAIL_FREE_MAX_CLIENTS reaches the store", async () => {
     app = build({ maxClients: 2 });
     const r = await add(ann.session, { name: "Third" });
