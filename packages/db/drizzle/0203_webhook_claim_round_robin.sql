@@ -1,6 +1,7 @@
 -- R7-4 (should-fix). claim_due_deliveries_at took due deliveries across orgs in due order, so one
 -- org's earlier backlog (its in-flight cap, 20, is the worker's batch) filled every batch and another
--- org's event waited backlog/20 passes. It now takes them round robin across orgs. The body of 0134
+-- org's event waited backlog/20 passes. It now takes them round robin across orgs, the org served
+-- least recently first (ADR-028 §2.5 as amended in this PR). The body of 0134
 -- otherwise, with the lines marked 0203; owner, grants and the wrapper stay (REPLACE, same signature).
 CREATE OR REPLACE FUNCTION claim_due_deliveries_at(p_limit integer, p_now timestamptz)
 RETURNS TABLE (delivery_id uuid, org_id uuid, outbox_event_id uuid, endpoint_id uuid, seq integer, attempt integer)
@@ -97,9 +98,14 @@ BEGIN
                                  WHERE f.org_id = x.org_id AND f.status = 'claimed' AND f.next_attempt_at > p_now
                                    AND NOT EXISTS (SELECT 1 FROM public.outbox_deliveries n
                                                    WHERE n.outbox_event_id = f.outbox_event_id AND n.endpoint_id = f.endpoint_id AND n.seq > f.seq))
-    -- 0203 (R7-4): each org's first due delivery, then each one's second, and so on; inside one org
-    -- the due order is unchanged. In due order alone, one org's earlier backlog filled every batch.
-    ORDER BY x.rn, x.next_attempt_at, x.id
+    -- 0203 (R7-4): each org's first due delivery, then each one's second, and so on; among the orgs,
+    -- the one served least recently first (never served first of all); inside one org the due order
+    -- is unchanged. In due order alone, one org's earlier backlog filled every batch, and with 20 or
+    -- more backlogged orgs a plain round robin still kept a later org's event waiting.
+    ORDER BY x.rn,
+             (SELECT max(f.recorded_at) FROM public.outbox_deliveries f
+               WHERE f.org_id = x.org_id AND f.status = 'claimed') ASC NULLS FIRST,
+             x.next_attempt_at, x.id
     LIMIT p_limit
   LOOP
     SELECT o.* INTO d FROM public.outbox_deliveries o WHERE o.id = cand
