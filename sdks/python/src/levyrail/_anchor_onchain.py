@@ -162,7 +162,8 @@ def _urllib_post(url: str, body: bytes, timeout: float) -> tuple[int, bytes]:
     """One POST, ended within about twice ``timeout`` whatever the source does (R6PY-6): urllib
     bounds each wait, and a source that drips the head of its answer a byte at a time never lets one
     wait run out, so the whole call runs in a helper thread that the caller stops waiting for. The
-    helper ends by itself when its socket is closed by the source or its own waits run out."""
+    helper and its socket can outlive the call for as long as the source keeps dripping; they end
+    when the source stops or closes."""
     result: list[tuple[int, bytes]] = []
     failure: list[BaseException] = []
 
@@ -178,7 +179,9 @@ def _urllib_post(url: str, body: bytes, timeout: float) -> tuple[int, bytes]:
     if result:
         return result[0]
     if failure:
-        raise failure[0]
+        # popped, so that the traceback does not keep a cycle back to this list: an HTTPError holds
+        # its socket open until the cycle is collected
+        raise failure.pop()
     raise _SourceError("too slow")
 
 
@@ -500,7 +503,8 @@ def check_anchor_on_chain(
     `chains[]` alone never gives `anchored`. `post` replaces the HTTP call (urllib, no redirect
     followed) and returns the HTTP status as an `int` and the body as `bytes`; `timeout` is in
     seconds, bounds each network wait and, from the answer's first byte on, the read of the
-    answer."""
+    answer, and the whole request is cut off at twice `timeout` (a source that drips its answer
+    gives `source_error`; its connection can stay open until the source stops)."""
     window = _Window(
         _time_ms(from_), None if until is None else _time_ms(until), expected_anchor_address
     )
