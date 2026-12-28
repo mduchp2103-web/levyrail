@@ -16,8 +16,8 @@
   - ADR-032 §3.4 and §3.5: `since` is the server's clock with no age check; `expected_sha256` is
     keyed by a per-check salt in place of the per-org key; the `payload` holds the text only until
     the read ends; no duplicate search (§2.4, §2.5, §2.8);
-  - ADR-032 §3.6a: a check is published when it is made, by the system, and its page ends after the
-    retention time (§2.5);
+  - ADR-032 §3.6a: a check's `public_id` is made with the check; it is published by the system
+    when the verdict is `VERIFIED`, and its page ends after the retention time (§2.5);
   - ADR-032 §3.8: checks count against no org's quota; they have their own counts (§2.7);
   - ADR-032 §3.9: three new nullable columns (`public_check_id`, `public_check_url`,
     `check_secret_sha256`), a `null` object id, and the address and the evidence's host cleared
@@ -110,8 +110,9 @@ receipt with a public page. It is a demonstration of the chain, not a second pro
     space, a default-ignorable character).
   - After Turnstile, the host is compared with a list of refused hosts (a host and everything
     under it), kept for site owners who ask us to stay away (§7 question 2). A refused host is
-    `422 host_refused`: no row, no job and no read. It spends the per-address count only, so the
-    list cannot be probed for free. A host refused while a check waits ends that check
+    `422 host_refused`: no row, no job and no read. The list is read in the same step as the
+    counts (§2.7): a refused host spends the per-address count and no other, so the list cannot be
+    probed for free. A host refused while a check waits ends that check
     `UNVERIFIABLE`, `blocked_host`.
 - **`contains`:**
   - **20** to 500 characters after NFC and white-space folding (a no-break space and a line
@@ -157,8 +158,9 @@ The reader is the existing `boundedGet` (`packages/bounded-http`); there is no s
   | `NOT_FOUND`    | status 404 or 410                                                                                                                                               | `page_not_found` | `null`   | see below    |
   | `UNVERIFIABLE` | anything else, with one code of the closed list below                                                                                                           | that code        | `null`   | see below    |
 
-  **`matched_by`** is `reported` whenever a `200` body was read, whatever the verdict, and `null`
-  when nothing was read (ADR-032 allows `null` only when nothing was matched).
+  **`matched_by`** is `reported` whenever the status was `200` and the body was read to its end or
+  to the point where the text was found (steps 4 to 8 of the order below), and `null` otherwise,
+  `too_large`, `timeout` and `compressed` on a `200` included (ADR-032 allows `null` only when nothing was matched).
 
   **The order.** The first rule that applies decides, so no later finding can turn into a pass:
   1. ended without a read: `switched_off`, `read_interrupted`, `blocked_host`;
@@ -236,7 +238,10 @@ agent asked. The asker is not identified anywhere: no address, no key, no accoun
 - A check's `public_id` is minted when the check is made, kept in its own unique column
   `public_check_id`, and given to the asker at once, whatever the verdict will be. ADR-032 §3.6a's
   "`public_id` set exactly when the row is public" does not hold for this type: the public read
-  answers the id only while a publishing row stands and the check is eligible. That row is written
+  answers the id only while a publishing row stands and the check is eligible. That row's
+  `public_id` is the value of `public_check_id`, so `public_id` stays unique across all
+  verifications and the public read finds the check through the publishing row, as for any
+  verification. That row is written
   by the system's actor, in the same organization (same tenant), in the transaction that writes
   the verdict, and only for `VERIFIED`.
 - Eligibility adds one condition: the retention time (§2.6) has not passed.
@@ -267,11 +272,13 @@ agent asked. The asker is not identified anywhere: no address, no key, no accoun
 - **Withdrawal:**
   - **By the asker:** `POST /public/checks/{public_id}/withdrawal` with `{ "check_secret" }`. It
     ends the page at once, as ADR-032 §3.6a's withdrawal does. Only a hash of the secret is stored.
+    A wrong secret, or a check that is withdrawn, expired or unknown, gets the same generic `404`.
   - **By the site's owner:** the list of refused hosts and a person (§7 question 2).
 
 ### 2.7 Counts (C2)
 
-All counts are taken in one step, before the read and before any row:
+All counts are taken in one step, before the read and before any row. The list of refused hosts
+is read in that same step: a refused host spends the per-address count and no other (§2.3).
 
 - per address, with IPv6 counted by /64;
 - per target site over all callers, by registrable domain;
@@ -349,7 +356,6 @@ Each item of C14's lists 8137569597 and 8137607035 is a test, among them:
 - each step of the order in §2.4, against the step after it;
 - a public page with no text, no link and `noindex`;
 - the salt never stored;
-- a withdrawal with a wrong secret refused;
 - the text cleared from `payload` by each way a read ends;
 - two customer orgs untouched.
 
