@@ -460,7 +460,7 @@ export function webhookSendSettings(
   // `appOrigin` is set by `loadConfig` (a string or `null`); a caller that leaves it out (tests of
   // the stop check) gets the stored event as it is.
   const appOrigin = config.appOrigin === undefined ? {} : { appOrigin: config.appOrigin };
-  return { run: (db) => sendWebhooks({ db, kek, send, stop, ...appOrigin }) };
+  return { run: (db, stopped) => sendWebhooks({ db, kek, send, stop, stopped, ...appOrigin }) };
 }
 
 /** Public-page check settings: the configured CMS timeout is its deadline (Codex, #121). */
