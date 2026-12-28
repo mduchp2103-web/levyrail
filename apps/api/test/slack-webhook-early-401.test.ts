@@ -13,12 +13,15 @@ const SIGN = "8f742231b10e8888abcd99yyyzzz85a5";
 const PATH = "/internal/chat/slack";
 const stalled = () => {
   let pulled = false;
-  const body = new ReadableStream<Uint8Array>({
-    pull() {
-      pulled = true;
-      return new Promise(() => undefined); // never sends a byte, never ends
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull() {
+        pulled = true;
+        return new Promise(() => undefined); // never sends a byte, never ends
+      },
     },
-  });
+    { highWaterMark: 0 }, // nothing is pulled until something reads
+  );
   return { body, wasRead: () => pulled };
 };
 const nowSec = () => String(Math.floor(Date.now() / 1000));
@@ -30,7 +33,7 @@ const build = (errors?: ErrorCounter) =>
     slack: { signingSecret: SIGN, bodyDeadlineMs: 300 },
     timeoutMs: 5_000,
     ...(errors === undefined ? {} : { errorCounter: errors }),
-  } as never);
+  });
 const send = (a: ReturnType<typeof build>, headers: Record<string, string>) => {
   const s = stalled();
   const started = Date.now();

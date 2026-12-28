@@ -27,6 +27,7 @@
 // read: the first one is done or under way, and everything it can carry is idempotent by state.
 import { redeemChatLinkCode } from "@levyrail/db";
 import {
+  SLACK_WINDOW_SECONDS,
   parseSlackInteraction,
   slackPayloadOf,
   slackPressReply,
@@ -45,6 +46,7 @@ export const SLACK_WEBHOOK_PATH = "/internal/chat/slack";
 /** An event or a press of our message is a few KiB; anything larger is not one this route reads. */
 const MAX_BODY = 64 * 1024;
 const RESPOND_TIMEOUT_MS = 2_500;
+const BODY_DEADLINE_MS = 3_000;
 const TEAM_ID = /^T[A-Z0-9]{2,20}$/;
 const USER_ID = /^[UW][A-Z0-9]{2,20}$/;
 const DM_ID = /^D[A-Z0-9]{8,20}$/;
@@ -55,6 +57,8 @@ export interface SlackWebhookDeps {
   readonly signingSecret: string;
   /** Posts the answer of a press to its `response_url`. Default: one bounded `fetch`. */
   readonly respond?: (url: string, body: unknown) => Promise<void>;
+  /** The whole body must arrive within this many ms (default 3 000: Slack itself waits 3 s). */
+  readonly bodyDeadlineMs?: number;
 }
 
 /**
@@ -112,13 +116,28 @@ export function slackOtherSecretsOf(env: Readonly<Record<string, string | undefi
  * kept, so the HMAC of the text is the HMAC of the bytes received. Over the bound or not UTF-8:
  * null.
  */
-async function readSignedBody(req: Request, limit: number): Promise<string | null> {
+async function readSignedBody(
+  req: Request,
+  limit: number,
+  deadlineMs: number,
+): Promise<string | null> {
   if (req.body === null) return "";
   const reader = req.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
+  // A body that does not come in time is as good as unsigned: never wait for it (W2-3).
+  const late = new Promise<"late">((resolve) => {
+    setTimeout(() => {
+      resolve("late");
+    }, deadlineMs).unref();
+  });
   for (;;) {
-    const { done, value } = await reader.read();
+    const next = await Promise.race([reader.read(), late]);
+    if (next === "late") {
+      void reader.cancel().catch(() => undefined);
+      return null;
+    }
+    const { done, value } = next;
     if (done) break;
     size += value.byteLength;
     if (size > limit) {
@@ -132,6 +151,21 @@ async function readSignedBody(req: Request, limit: number): Promise<string | nul
   } catch {
     return null;
   }
+}
+
+/** The shape `verifySlackSignature` demands of the two headers, checked before the body is read. */
+function signatureHeadersLookRight(
+  timestamp: string | undefined,
+  signature: string | undefined,
+  nowSeconds: number,
+): boolean {
+  return (
+    timestamp !== undefined &&
+    signature !== undefined &&
+    /^[0-9]{1,12}$/.test(timestamp) &&
+    Math.abs(nowSeconds - Number(timestamp)) <= SLACK_WINDOW_SECONDS &&
+    /^v0=[0-9a-f]{64}$/.test(signature)
+  );
 }
 
 const obj = (v: unknown): Record<string, unknown> | undefined =>
@@ -187,8 +221,18 @@ export function registerSlackWebhook(
   const respond = slack.respond ?? respondOnce;
 
   app.post(SLACK_WEBHOOK_PATH, async (c) => {
-    const raw = await readSignedBody(c.req.raw, MAX_BODY);
     const now = (deps.now ?? (() => new Date()))();
+    // W2-3: a request without well-formed signature headers cannot be verified whatever its body
+    // says: answer at once and do not read it (what the Telegram route and `/v1/actions` do).
+    if (
+      !signatureHeadersLookRight(
+        c.req.header("X-Slack-Request-Timestamp"),
+        c.req.header("X-Slack-Signature"),
+        Math.floor(now.getTime() / 1000),
+      )
+    )
+      return problemResponse(c, "unauthorized");
+    const raw = await readSignedBody(c.req.raw, MAX_BODY, slack.bodyDeadlineMs ?? BODY_DEADLINE_MS);
     if (
       raw === null ||
       !verifySlackSignature({
