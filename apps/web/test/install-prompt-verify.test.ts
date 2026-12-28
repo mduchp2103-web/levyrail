@@ -16,6 +16,12 @@ const at = (s: string) => {
   return text.indexOf(s);
 };
 
+it("links the receipt also from an address without its last slash", () => {
+  expect(prompt("https://app.example.com")).toContain(
+    "in place of ID: https://app.example.com/v/ID\n",
+  );
+});
+
 describe("the install prompt starts with a check", () => {
   it("names the two verify tools, before the others", () => {
     expect([...VERIFY_TOOLS]).toEqual(["verify", "get_verification"]);
