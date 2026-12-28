@@ -148,6 +148,21 @@ def _same(body: ProposeGenericActionRequest) -> str:
     return json.dumps({k: v for k, v in body.items() if k != "expires_at"}, sort_keys=True)
 
 
+#: A key of an unknown proposal with other content: what the API would say (spec 4.1), said here,
+#: because the unknown one may never have reached it. Nothing is sent, and the unknown one stays.
+_OTHER_CONTENT = {
+    "error": {
+        "code": "idempotency_key_mismatch",
+        "status": 409,
+        "retryable": False,
+        "detail": (
+            "This idempotency_key belongs to an earlier proposal with other content, whose outcome "
+            "is still unknown. Nothing was sent, and nothing was decided about this proposal."
+        ),
+    }
+}
+
+
 def _answer(call: Any) -> str:
     try:
         return json.dumps(call())
@@ -163,8 +178,8 @@ def levyrail_tools(client: Client | None = None) -> list[BaseTool]:
         client = Client(api_key=key) if base_url is None else Client(api_key=key, base_url=base_url)
     api = client
     #: The proposals whose outcome is unknown, by the key handed to the model: the body that was
-    #: sent. A repeat sends this body again under this key, whatever the model rewrote (it often
-    #: recomputes `expires_at`), so it is never a second proposal and never a 409.
+    #: sent. A repeat sends this body again under this key, also when the model recomputed
+    #: `expires_at`, so it is never a second proposal and never a 409. Other content is refused.
     unknown: dict[str, ProposeGenericActionRequest] = {}
 
     def propose_action(**fields: Any) -> str:
@@ -174,6 +189,8 @@ def levyrail_tools(client: Client | None = None) -> list[BaseTool]:
         if key is None:  # the same proposal again, the key forgotten: the unknown one's key
             key = next((k for k, b in unknown.items() if _same(b) == _same(body)), None)
         if key is not None and key in unknown:
+            if _same(unknown[key]) != _same(body):  # never the earlier decision for this content
+                return json.dumps(_OTHER_CONTENT)
             body = unknown[key]
         answer = _answer(lambda: api.actions.propose(body, idempotency_key=key))
         error = json.loads(answer).get("error")

@@ -314,3 +314,22 @@ def test_a_different_proposal_is_not_tied_to_the_unknown_one_and_an_answer_clear
 def test_the_description_says_what_to_do_on_a_key_mismatch(api: Api) -> None:
     description = api.tools()["propose_action"].description
     assert "idempotency_key_mismatch" in description and "ask a person" in description
+
+
+def test_the_key_of_an_unknown_proposal_never_brings_its_answer_to_another_one(api: Api) -> None:
+    propose, key = unknown_then(api, (201, {"action_id": ID, "policy": {"decision": "ALLOW"}}))
+    sent = len(api.seen)
+    others = [
+        {**PROPOSE, "payload": {**PROPOSE["payload"], "method": "DELETE"}},
+        {**PROPOSE, "payload": {**PROPOSE["payload"], "url": "https://api.example.com/v1/all"}},
+        {**PROPOSE, "estimate": {"amount_micros": "0", "currency": "USD"}},
+    ]
+    for other in others:
+        error = json.loads(propose.invoke({**other, "idempotency_key": key}))["error"]
+        assert (error["code"], error["status"]) == ("idempotency_key_mismatch", 409)
+        assert error["retryable"] is False and "outcome_unknown" not in error
+        assert "Nothing was sent" in error["detail"]
+    assert len(api.seen) == sent
+    # the unknown one is still there: its own repeat settles it, and only it
+    assert json.loads(propose.invoke({**PROPOSE, "idempotency_key": key}))["action_id"] == ID
+    assert api.seen[sent]["body"] == PROPOSE
