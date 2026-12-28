@@ -582,6 +582,17 @@ export const PublicReceiptV1 = z
             c.receipt_id.toLowerCase() !== r.action_id.toLowerCase()
           )
             fail(["confirmations", "data", i], "a row confirms this action's receipt");
+          // a confirmation's JWS holds a hash of the payload, which names a connector's signed
+          // host: a page that does not show that host does not show the JWS either (ADR-037 §4)
+          if (
+            connector &&
+            r.target === undefined &&
+            (c.signatures.length > 0 || c.anchors.length > 0)
+          )
+            fail(
+              ["confirmations", "data", i],
+              "a receipt that shows no host shows no confirmation JWS",
+            );
         });
     }
     if (r.unsigned_reason === "host_private") {

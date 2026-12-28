@@ -2706,7 +2706,8 @@ is built by copying an allowlist, never by deleting from the private receipt:
 `GET /v1/actions/{id}/confirmations` (§6.6j), `{ "data", "state" }`, every row of this action's
 receipt. On a `host_private` receipt (§6.6d) it is instead an array of `{ "as", "confirmed_at",
 "status", "address_changed_since_confirmation" }`, one per confirmation: no JWS and no anchor
-entry, since a confirmation's JWS holds a hash of the payload that names the owner's host. No
+entry, since a confirmation's JWS holds a hash of the payload that names the owner's host. A
+connector receipt that shows no `target` shows no confirmation's JWS or anchor entry either. No
 person and no address in either form.
 
 Never: tenant, user, agent or key ids, payload, cost, policy, request headers, credentials. A
