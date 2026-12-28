@@ -387,7 +387,7 @@ export function failure(e: unknown, idempotencyKey: string | null): Record<strin
 
 // a server's text in an n8n message stays on one line
 // eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u001f\u007f]+/g;
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g;
 
 // ... and its `code` is named there only when it has the shape of one, as in the SDK
 const CODE = /^[A-Za-z0-9_.:-]{1,64}$/;
