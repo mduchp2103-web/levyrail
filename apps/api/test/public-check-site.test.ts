@@ -28,6 +28,8 @@ describe("the site of a check", () => {
   it("drops a leading www and a trailing dot, and folds case; a bare name stays", () => {
     expect(siteHost("WWW.Example.COM.")).toBe("example.com");
     expect(registrableDomain("localhost")).toBe("localhost");
+    // Never a single label: stripping the `www.` of `www.com` would leave `com`.
+    expect(registrableDomain("www.com")).toBe("www.com");
     expect(registrableDomain("example.com")).toBe("example.com");
     expect(registrableDomain("xn--e1afmkfd.xn--p1ai")).toBe("xn--e1afmkfd.xn--p1ai");
   });

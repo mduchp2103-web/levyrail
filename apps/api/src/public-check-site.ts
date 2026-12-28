@@ -71,7 +71,10 @@ export function siteHost(host: string): string {
 
 /** The registrable domain, as far as the short list above knows it. */
 export function registrableDomain(host: string): string {
-  const labels = siteHost(host).split(".");
+  const stripped = siteHost(host);
+  // Never a single label: `www.com` stays `www.com` (stripping its `www.` would leave `com`).
+  if (!stripped.includes(".")) return host.toLowerCase().replace(/\.$/, "");
+  const labels = stripped.split(".");
   if (labels.length <= 2) return labels.join(".");
   const last2 = labels.slice(-2).join(".");
   return TWO_LABEL_ENDINGS.has(last2) ? labels.slice(-3).join(".") : last2;

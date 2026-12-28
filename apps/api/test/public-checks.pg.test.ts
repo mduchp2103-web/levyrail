@@ -128,6 +128,11 @@ describePg("a check of a public page, the routes (ADR-038, real Postgres)", () =
     expect(refused.body).toEqual({ ...unknown.body, instance: "/public/checks" });
     // The same headers too, before the body is read (a body that is not JSON changes nothing).
     expect([...refused.headers].sort()).toEqual([...unknown.headers].sort());
+    // The preflight of the asking route is the router's 404 too; the other two stay.
+    const pre = await off.app.request("/public/checks", { method: "OPTIONS" });
+    expect(pre.status).toBe(404);
+    const preRead = await off.app.request("/public/checks/x/result", { method: "OPTIONS" });
+    expect(preRead.status).toBe(204);
     const junk = await off.app.request("/public/checks", { method: "POST", body: "not json" });
     expect(junk.status).toBe(404);
     const before = await checksIn(PUBLIC_CHECK_ORG);
@@ -324,6 +329,29 @@ describePg("a check of a public page, the routes (ADR-038, real Postgres)", () =
     const orgs = await rows(sql`select distinct org_id from verifications where id = ${((await withKey.json()) as { verification_id: string }).verification_id}::uuid`); // prettier-ignore
     expect(orgs).toEqual([{ org_id: PUBLIC_CHECK_ORG }]);
     // Nothing the request held reaches a log line.
+    expect(w.logs.join("\n")).not.toContain("example.org");
+  });
+
+  it("the first read after the row fails: the answer still carries the secret, and the secret withdraws the check", async () => {
+    const w = await world();
+    const admin = (q: ReturnType<typeof sql>) => pgx.admin.execute(q);
+    await admin(
+      sql`revoke execute on function public_check_result(text, text) from public, levyrail_app`,
+    );
+    let made: Asked;
+    try {
+      made = await w.ask();
+    } finally {
+      await admin(sql`grant execute on function public_check_result(text, text) to levyrail_app`);
+    }
+    expect(w.logs.some((l) => l.startsWith("public check: the read failed"))).toBe(true); // it did fail
+    expect(made.status).toBe(202);
+    expect(made.body).toMatchObject({ state: "reading", verdict: null, code: null });
+    expect(typeof made.body["check_secret"]).toBe("string");
+    expect(typeof made.body["salt"]).toBe("string");
+    expect(typeof made.body["retention_until"]).toBe("string");
+    const id = made.body["public_id"] as string;
+    expect((await w.call(`/public/checks/${id}/withdrawal`, { check_secret: made.body["check_secret"] })).status).toBe(204); // prettier-ignore
     expect(w.logs.join("\n")).not.toContain("example.org");
   });
 

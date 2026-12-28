@@ -53,6 +53,8 @@ export const MAX_WAITING = 5;
 export const WAIT_MS = 10_000;
 
 const MAX_BODY = 4 * 1024;
+/** How long a check and its page are kept (ADR-038 §2.6). */
+const RETENTION_MS = 90 * 86_400_000;
 const HOUR = 3600;
 const DAY = 86_400;
 
@@ -166,7 +168,11 @@ export function registerPublicCheckRoutes(app: Hono<Env>, deps: PublicChecksDeps
         return res;
       })(),
     );
-  app.options("/public/checks", preflight);
+  // Off, the preflight of the asking route is the router's own 404 too; the other two stay (the read and
+  // the withdrawal must work after a switch-off).
+  app.options("/public/checks", (c) =>
+    deps.enabled ? preflight() : problemResponse(c, "not_found"),
+  );
   app.options("/public/checks/:id/result", preflight);
   app.options("/public/checks/:id/withdrawal", preflight);
 
@@ -252,8 +258,9 @@ export function registerPublicCheckRoutes(app: Hono<Env>, deps: PublicChecksDeps
     const folded = foldText(body.contains);
     const verificationId = randomUUID();
     const publicId = newPublicVerificationId();
+    let askedAt: Date;
     try {
-      await createPublicCheck(deps.db, {
+      askedAt = await createPublicCheck(deps.db, {
         verificationId,
         publicId,
         url: body.url,
@@ -289,8 +296,17 @@ export function registerPublicCheckRoutes(app: Hono<Env>, deps: PublicChecksDeps
         return null;
       }
     };
-    let latest = await read();
-    if (latest === null) return unavailable(30);
+    // From here the row exists: the answer always carries the identifier, the salt and the secret, or
+    // the asker could neither withdraw the check nor read it. A read that fails is a check still
+    // `reading`; its retention is the database's 90 days from the moment it was asked, and the
+    // asker's own read gives the exact time later.
+    let latest: StoredResult = (await read()) ?? {
+      verificationId,
+      state: "reading",
+      verdict: null,
+      code: null,
+      retentionUntil: new Date(askedAt.getTime() + RETENTION_MS),
+    };
     if (latest.state !== "done" && waiting < maxWaiting) {
       waiting += 1;
       try {
@@ -309,11 +325,11 @@ export function registerPublicCheckRoutes(app: Hono<Env>, deps: PublicChecksDeps
       check_secret: secret,
     };
     const checked = PublicCheckResponse.safeParse(out);
-    if (!checked.success) {
-      deps.logger?.error("public check: the answer does not meet the contract");
-      return unavailable(30);
-    }
-    return answer(c.json(checked.data, latest.state === "done" ? 201 : 202));
+    // A form that does not meet the contract is logged, never turned into an answer without the secret.
+    if (!checked.success) deps.logger?.error("public check: the answer does not meet the contract");
+    return answer(
+      c.json(checked.success ? checked.data : out, latest.state === "done" ? 201 : 202),
+    );
   });
 
   /**
