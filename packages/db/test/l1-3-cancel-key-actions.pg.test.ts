@@ -1,16 +1,21 @@
 // REAL POSTGRES, L1-3 (round 5, attacker, low): revoking a stolen key left its open actions, so its
 // proposals still held the budget and could still be approved. `cancelOpenActionsOfKey` cancels,
-// as a person of the key's org, every action the key proposed that has not started: pending or
+// as a person of the key's org, every action the key proposed that has not started: pending, or
 // authorized and not yet claimed. Each is a normal cancel (blueprint §4.2): its event, its open
-// jobs closed and its hold released, one transaction per action. Under role levyrail_app; two
-// tenants, two keys each.
+// jobs closed and its hold released, in its own savepoint. One the worker claimed is skipped and
+// named. Under role levyrail_app; two tenants, two keys and two sites.
 import { createRegistry, httpRequestAdapter } from "@levyrail/actions-core";
-import { sql } from "drizzle-orm";
+import type { CmsPost, CmsReader } from "@levyrail/contracts";
+import { type SQL, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   type Db,
   cancelOpenActionsOfKey,
+  cmsDrafts,
+  claimJobs,
   decideApproval,
+  openWorkflow,
+  proposeAction,
   proposeGenericAction,
   withOrg,
 } from "../src/index.js";
@@ -19,6 +24,17 @@ import { type FreshPostgres, describePg, freshPostgres, queryRows } from "./pg.j
 
 type K = "A" | "B";
 const HOUR = 3_600_000;
+const cms: CmsReader = {
+  readPost: (): Promise<CmsPost> =>
+    Promise.resolve({
+      postId: "",
+      status: "draft",
+      version: "v1",
+      title: "",
+      content: "",
+      link: "",
+    }),
+};
 
 describePg("L1-3: cancelling what a revoked key has open (real Postgres)", () => {
   let pgx: FreshPostgres;
@@ -27,7 +43,7 @@ describePg("L1-3: cancelling what a revoked key has open (real Postgres)", () =>
   const registry = createRegistry([httpRequestAdapter]);
   let n = 0;
 
-  /** A pending http.request of tenant k proposed with its key `key`. */
+  /** A pending, delegated http.request of tenant k proposed with its key `key`. */
   const propose = (k: K, key: 0 | 1) => {
     const now = new Date();
     return withOrg(app, ten[k].org, (tx) =>
@@ -53,144 +69,174 @@ describePg("L1-3: cancelling what a revoked key has open (real Postgres)", () =>
       ),
     );
   };
-  const approve = async (k: K, p: { actionId: string }) => {
+  /** A managed cms.publish_post of tenant k on its site, proposed with its key `key`. */
+  const proposeManaged = (k: K, key: 0 | 1) => {
+    const idem = `l13m-${String(++n)}`;
+    const now = new Date();
+    return withOrg(app, ten[k].org, async (tx) => {
+      const p = { orgId: ten[k].org, agentId: ten[k].agent };
+      const w = await openWorkflow(
+        tx,
+        p,
+        { idempotencyKey: `w-${idem}`, siteId: ten[k].site },
+        now,
+      );
+      return proposeAction(
+        tx,
+        cms,
+        p,
+        {
+          idempotencyKey: idem,
+          workflowId: w.workflowId,
+          title: "t",
+          content: idem,
+          expiresAt: new Date(now.getTime() + HOUR),
+          apiKeyId: ten[k].keys[key],
+        },
+        now,
+      );
+    });
+  };
+  const approve = async (k: K, actionId: string) => {
     const hash = (
       await queryRows<{ h: string }>(
         pgx.admin,
-        sql`select snapshot_hash as h from actions where id = ${p.actionId}::uuid`,
+        sql`select snapshot_hash as h from actions where id = ${actionId}::uuid`,
       )
     )[0]?.h;
     return withOrg(app, ten[k].org, (tx) =>
       decideApproval(
         tx,
         { orgId: ten[k].org, userId: ten[k].user },
-        p.actionId,
+        actionId,
         { decision: "approve", snapshotHash: hash ?? "" },
         new Date(),
       ),
     );
   };
+  const cancelAs = (k: K, key: string, o: Parameters<typeof cancelOpenActionsOfKey>[4] = {}) =>
+    withOrg(app, ten[k].org, (tx) =>
+      cancelOpenActionsOfKey(tx, { orgId: ten[k].org, userId: ten[k].user }, key, new Date(), o),
+    );
+  const uuids = (ids: string[]) => `{${ids.join(",")}}`;
   const states = async (ids: string[]) =>
     (
       await queryRows<{ s: string }>(
         pgx.admin,
         sql`select authorization_status || '/' || execution_status as s from actions
-             where id = any(${`{${ids.join(",")}}`}::uuid[]) order by array_position(${`{${ids.join(",")}}`}::uuid[], id)`,
+             where id = any(${uuids(ids)}::uuid[])
+             order by array_position(${uuids(ids)}::uuid[], id)`,
       )
     ).map((r) => r.s);
-  const held = async (k: K) =>
-    (
-      await queryRows<{ n: number }>(
-        pgx.admin,
-        sql`select count(*)::int as n from cost_reservations
-             where org_id = ${ten[k].org}::uuid and status = 'RESERVED'`,
-      )
-    )[0]?.n;
-  const cancelEvents = async (ids: string[]) =>
-    (
-      await queryRows<{ n: number }>(
-        pgx.admin,
-        sql`select count(*)::int as n from action_events
-             where action_id = any(${`{${ids.join(",")}}`}::uuid[]) and to_status = 'CANCELLED'`,
-      )
-    )[0]?.n;
+  const count = async (q: SQL) => (await queryRows<{ n: number }>(pgx.admin, q))[0]?.n ?? 0;
+  const held = (k: K) =>
+    count(
+      sql`select count(*)::int as n from cost_reservations
+           where org_id = ${ten[k].org}::uuid and status = 'RESERVED'`,
+    );
 
   beforeAll(async () => {
     pgx = await freshPostgres();
     app = pgx.app;
     for (const k of ["A", "B"] as const)
       ten[k] = await delegatedTenant(pgx, `L13${k}`, 1_000_000_000n);
+    // The fixture gives each site one free draft; A's two managed publishes need two.
+    await pgx.admin
+      .insert(cmsDrafts)
+      .values({ orgId: ten.A.org, siteId: ten.A.site, postId: "200" });
   });
   afterAll(async () => {
     await pgx.close();
   });
 
-  it("cancels the key's pending and approved-not-started actions, releases their holds, and nothing else", async () => {
-    // A's key 0 (stolen): two pending, one approved and queued. A's key 1: one pending.
-    const stolen = [await propose("A", 0), await propose("A", 0)];
-    const queued = await propose("A", 0);
-    await approve("A", queued);
+  it("cancels the key's pending, authorized and queued actions, releases their holds, skips a claimed one and touches nothing else", async () => {
+    // A's key 0 (stolen). First a managed publish whose dispatch the worker claims.
+    const claimed = await proposeManaged("A", 0);
+    await approve("A", claimed.actionId);
+    const jobs = await claimJobs(pgx.worker, new Date(Date.now() + 1000), 600, 1, ["dispatch"]);
+    expect(jobs.map((j) => j.actionId)).toEqual([claimed.actionId]);
+    // Then two pending delegated, one authorized delegated and one managed queued (job open).
+    const pending = [await propose("A", 0), await propose("A", 0)];
+    const authorized = await propose("A", 0);
+    await approve("A", authorized.actionId);
+    const queued = await proposeManaged("A", 0);
+    await approve("A", queued.actionId);
+    // A's key 1: one pending. B: one pending of its own key 0.
     const other = await propose("A", 1);
-    // B: a pending action of its own key 0.
     const b = await propose("B", 0);
     const heldA = await held("A");
     const heldB = await held("B");
-
-    const ids = [...stolen.map((p) => p.actionId), queued.actionId];
-    const r = await withOrg(app, ten.A.org, (tx) =>
-      cancelOpenActionsOfKey(
-        tx,
-        { orgId: ten.A.org, userId: ten.A.user },
-        ten.A.keys[0],
-        new Date(),
-      ),
-    );
-    expect(r).toEqual({ cancelled: 3, more: false });
-    expect(await states(ids)).toEqual([
-      "CANCELLED/NOT_STARTED",
-      "CANCELLED/NOT_STARTED",
-      "CANCELLED/NOT_STARTED",
+    expect(await states([authorized.actionId, queued.actionId, claimed.actionId])).toEqual([
+      "AUTHORIZED/NOT_STARTED",
+      "AUTHORIZED/QUEUED",
+      "AUTHORIZED/QUEUED",
     ]);
-    expect(await cancelEvents(ids)).toBe(3);
-    // The holds of the three went back; key 1's and B's stand.
-    expect(await held("A")).toBe((heldA ?? 0) - 3);
-    expect(await held("B")).toBe(heldB);
-    expect(await states([other.actionId])).toEqual(["PENDING/NOT_STARTED"]);
-    expect(await states([b.actionId])).toEqual(["PENDING/NOT_STARTED"]);
-    // A second call finds nothing open: it is safe to repeat.
+
+    const gone = [...pending.map((p) => p.actionId), authorized.actionId, queued.actionId];
+    const r = await cancelAs("A", ten.A.keys[0]);
+    expect(r).toEqual({ cancelled: 4, skipped: [claimed.actionId], next: null });
+    expect(await states(gone)).toEqual(gone.map(() => "CANCELLED/NOT_STARTED"));
     expect(
-      await withOrg(app, ten.A.org, (tx) =>
-        cancelOpenActionsOfKey(
-          tx,
-          { orgId: ten.A.org, userId: ten.A.user },
-          ten.A.keys[0],
-          new Date(),
-        ),
+      await count(
+        sql`select count(*)::int as n from action_events
+             where action_id = any(${uuids(gone)}::uuid[]) and to_status = 'CANCELLED'`,
       ),
-    ).toEqual({ cancelled: 0, more: false });
+    ).toBe(4);
+    // The queued one's dispatch job is closed; the claimed one keeps its claim and its state.
+    expect(
+      await count(
+        sql`select count(*)::int as n from jobs where action_id = ${queued.actionId}::uuid
+             and status in ('queued', 'claimed')`,
+      ),
+    ).toBe(0);
+    expect(
+      await count(
+        sql`select count(*)::int as n from jobs where action_id = ${claimed.actionId}::uuid
+             and status = 'claimed'`,
+      ),
+    ).toBe(1);
+    expect(await states([claimed.actionId])).toEqual(["AUTHORIZED/QUEUED"]);
+    // The holds of the three delegated ones went back (the managed publishes hold no budget
+    // here: they carry no estimate); key 1's and B's stand.
+    expect(heldA).toBe(4);
+    expect(await held("A")).toBe(heldA - 3);
+    expect(await held("B")).toBe(heldB);
+    expect(await states([other.actionId, b.actionId])).toEqual([
+      "PENDING/NOT_STARTED",
+      "PENDING/NOT_STARTED",
+    ]);
+    // Repeating finds only the claimed one again: nothing more is cancelled.
+    expect(await cancelAs("A", ten.A.keys[0])).toEqual({
+      cancelled: 0,
+      skipped: [claimed.actionId],
+      next: null,
+    });
   });
 
   it("another org's key is not reached: B's key named under A's org cancels nothing", async () => {
     const b = await propose("B", 1);
-    const r = await withOrg(app, ten.A.org, (tx) =>
-      cancelOpenActionsOfKey(
-        tx,
-        { orgId: ten.A.org, userId: ten.A.user },
-        ten.B.keys[1],
-        new Date(),
-      ),
-    );
-    expect(r).toEqual({ cancelled: 0, more: false });
+    expect(await cancelAs("A", ten.B.keys[1])).toEqual({ cancelled: 0, skipped: [], next: null });
     expect(await states([b.actionId])).toEqual(["PENDING/NOT_STARTED"]);
   });
 
-  it("one call cancels at most `limit` actions and says whether more are open", async () => {
-    const three = [await propose("B", 0), await propose("B", 0), await propose("B", 0)];
-    const first = await withOrg(app, ten.B.org, (tx) =>
-      cancelOpenActionsOfKey(
-        tx,
-        { orgId: ten.B.org, userId: ten.B.user },
-        ten.B.keys[0],
-        new Date(),
-        2,
-      ),
+  it("one call looks at most `limit` actions; the cursor reaches every one", async () => {
+    // B's key 0 starts with nothing open, whatever ran before.
+    while ((await cancelAs("B", ten.B.keys[0])).next !== null);
+    const four = [
+      await propose("B", 0),
+      await propose("B", 0),
+      await propose("B", 0),
+      await propose("B", 0),
+    ];
+    const first = await cancelAs("B", ten.B.keys[0], { limit: 3 });
+    expect([first.cancelled, first.skipped, first.next?.id]).toEqual([3, [], four[2]?.actionId]);
+    const rest = await cancelAs("B", ten.B.keys[0], {
+      limit: 3,
+      ...(first.next === null ? {} : { after: first.next }),
+    });
+    expect(rest).toEqual({ cancelled: 1, skipped: [], next: null });
+    expect(await states(four.map((p) => p.actionId))).toEqual(
+      four.map(() => "CANCELLED/NOT_STARTED"),
     );
-    expect(first).toEqual({ cancelled: 2, more: true });
-    const rest = await withOrg(app, ten.B.org, (tx) =>
-      cancelOpenActionsOfKey(
-        tx,
-        { orgId: ten.B.org, userId: ten.B.user },
-        ten.B.keys[0],
-        new Date(),
-        2,
-      ),
-    );
-    // The two of `three` left, and the pending one of the first test.
-    expect(rest).toEqual({ cancelled: 2, more: false });
-    expect(await states(three.map((p) => p.actionId))).toEqual([
-      "CANCELLED/NOT_STARTED",
-      "CANCELLED/NOT_STARTED",
-      "CANCELLED/NOT_STARTED",
-    ]);
   });
 });
