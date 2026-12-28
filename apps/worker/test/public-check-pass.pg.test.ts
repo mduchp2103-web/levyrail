@@ -227,25 +227,6 @@ describePg("the lane of the public checks (real Postgres)", () => {
     expect(await url(one.id)).toBeNull();
     expect(await url(two.id)).toBe(two.url);
   });
-});
-
-it("a redirect the rules refuse is no host whose owner refused us", () => {
-  const read: PublicPageRead = { ...trace, kind: "unread", code: "blocked_host", status: 302 };
-  const record = publicCheckRecord(read, { address: "https://www.example.org/a", expected: TEXT }, new Date()); // prettier-ignore
-  expect(record).toMatchObject({ verdict: "UNVERIFIABLE", code: "address_refused" });
-});
-
-it("a claim outlasts the read, the comparison and the store", () => {
-  expect(PUBLIC_CHECK_LIMITS).toEqual({ timeoutMs: 10_000, maxBytes: 2_000_000 });
-  expect(PUBLIC_CHECK_LEASE_SECONDS * 1000).toBeGreaterThanOrEqual(PUBLIC_CHECK_LIMITS.timeoutMs + 15_000); // prettier-ignore
-});
-
-it("stores no address, host or text of the page", () => {
-  const asked = { address: "https://www.example.org/a", expected: TEXT };
-  const at = new Date("2027-01-05T10:00:00Z");
-  const record = publicCheckRecord(page(`${TEXT}. ${filler}`), asked, at);
-  expect(JSON.stringify(record)).not.toMatch(/example|library/);
-  expect(record.checkedAt).toEqual(at);
 
   // Last: it leaves both lanes taken.
   it("what a second try cannot help is not stored twice: a claim that is over, a form not taken", async () => {
@@ -269,4 +250,23 @@ it("stores no address, host or text of the page", () => {
       expect(log).toEqual([`public check: not stored answer=page class=VerificationDbError ${code}`]); // prettier-ignore
     }
   });
+});
+
+it("a redirect the rules refuse is no host whose owner refused us", () => {
+  const read: PublicPageRead = { ...trace, kind: "unread", code: "blocked_host", status: 302 };
+  const record = publicCheckRecord(read, { address: "https://www.example.org/a", expected: TEXT }, new Date()); // prettier-ignore
+  expect(record).toMatchObject({ verdict: "UNVERIFIABLE", code: "address_refused" });
+});
+
+it("a claim outlasts the read, the comparison and the store", () => {
+  expect(PUBLIC_CHECK_LIMITS).toEqual({ timeoutMs: 10_000, maxBytes: 2_000_000 });
+  expect(PUBLIC_CHECK_LEASE_SECONDS * 1000).toBeGreaterThanOrEqual(PUBLIC_CHECK_LIMITS.timeoutMs + 15_000); // prettier-ignore
+});
+
+it("stores no address, host or text of the page", () => {
+  const asked = { address: "https://www.example.org/a", expected: TEXT };
+  const at = new Date("2027-01-05T10:00:00Z");
+  const record = publicCheckRecord(page(`${TEXT}. ${filler}`), asked, at);
+  expect(JSON.stringify(record)).not.toMatch(/example|library/);
+  expect(record.checkedAt).toEqual(at);
 });
