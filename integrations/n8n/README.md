@@ -66,8 +66,8 @@ The run ends at **The page is there** only for `VERIFIED`. The other ends:
 
 - **Not confirmed:** every other verdict. Read `verdict`, `code` and `failed` in its input, and do not make the
   page again. When `state` is `reading` there is no verdict yet: read it a little later with **Get Verification**.
-- **Maybe made: look in Notion:** the Notion node failed or got no answer in time, so the page may be there. Look
-  in Notion before you run the workflow again: each run makes a page. **Do not turn on Retry On Fail** for that node.
+- **Maybe made: look in Notion:** the Notion node failed or got no answer in time, so the page may be there. The
+  item's `error` says what Notion answered: after a `401` or a `404` nothing was made. Otherwise look in Notion before you run the workflow again: each run makes a page. **Do not turn on Retry On Fail** for that node.
 - **Paste the page's address:** the **Page** node holds no page id; nothing was made.
 
 To check a write of a workflow you already have, take the time in a node **before** the write
