@@ -1426,8 +1426,15 @@
     {
       "idx": 203,
       "version": "7",
+      "when": 1798494262910,
+      "tag": "0203_wallet_lock_order",
+      "breakpoints": true
+    },
+    {
+      "idx": 204,
+      "version": "7",
       "when": 1798500853626,
-      "tag": "0203_wallet_limit_gate",
+      "tag": "0204_wallet_limit_gate",
       "breakpoints": true
     }
   ]

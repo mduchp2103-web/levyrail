@@ -53,7 +53,7 @@ BEGIN
         USING ERRCODE = 'check_violation';
     END IF;
   END IF;
-  -- 0203: the erasure gate before the wallet's row, and nothing for an erased org.
+  -- 0204: the erasure gate before the wallet's row, and nothing for an erased org.
   IF public.erasure_pass(o) IS NOT NULL THEN
     RAISE EXCEPTION 'content_erased: the content of this organization was erased; a wallet limit is not saved'
       USING ERRCODE = 'LRE01';
