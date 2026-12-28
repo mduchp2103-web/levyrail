@@ -13,7 +13,7 @@ import { ACTION_A1, ACTION_B1, ORG_A, ORG_B, twoOrgs } from "./fixtures.js";
 afterEach(cleanup);
 
 const WITH =
-  "Not found. This action does not exist, or it belongs to another client or workspace. To look there, switch with Clients at the top.";
+  "Not found. This action does not exist, or it belongs to another client or workspace. To look there, switch with Clients in the menu.";
 const WITHOUT =
   "Not found. This action does not exist, or it belongs to a workspace you are not in.";
 

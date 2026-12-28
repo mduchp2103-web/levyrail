@@ -994,7 +994,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Revoke a key at once; already revoked is the same answer (spec §6.4) */
+        /** Revoke a key at once, and cancel the actions it proposed that have not started; already revoked is the same answer (spec §6.4) */
         post: operations["revokeApiKey"];
         delete?: never;
         options?: never;
