@@ -90,6 +90,10 @@ export function OwnerPage({
   const [ends, setEnds] = useState<number | null>(null);
 
   const read = useCallback(async () => {
+    // The page knows the step's end only when it sent the code. After a reload, or for a read that
+    // answers after the end, the figures come with no end: then they end 10 minutes from this read's
+    // start, never later than the step itself (C14 on part 2).
+    const started = now();
     try {
       const r = await fetcher(TOTALS, { credentials: "same-origin", cache: "no-store" });
       if (r.status === 404) {
@@ -97,28 +101,36 @@ export function OwnerPage({
         return;
       }
       const totals = r.ok ? readTotals(await r.json()) : null;
+      if (totals !== null) setEnds((e) => e ?? started + STEP_MS);
       setState(totals === null ? { kind: "failed" } : { kind: "ready", totals });
     } catch {
       setState({ kind: "failed" });
     }
-  }, [fetcher]);
+  }, [fetcher, now]);
 
   useEffect(() => {
     void read();
   }, [read]);
 
   // At the step's end the figures leave the screen; a new code brings them back.
+  // A timer stands still while a laptop sleeps, so the clock is looked at again when the page comes
+  // back into sight.
   useEffect(() => {
     if (ends === null) return;
-    const t = setTimeout(
-      () => {
-        setEnds(null);
-        setState({ kind: "code" });
-      },
-      Math.max(0, ends - now()),
-    );
+    const end = () => {
+      setEnds(null);
+      setState({ kind: "code" });
+    };
+    const t = setTimeout(end, Math.max(0, ends - now()));
+    const back = () => {
+      if (now() >= ends) end();
+    };
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("pageshow", back);
     return () => {
       clearTimeout(t);
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("pageshow", back);
     };
   }, [ends, now]);
 

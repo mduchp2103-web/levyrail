@@ -143,9 +143,10 @@ describe("the accounts line, a running total", () => {
 describe("the end of the owner's step (C14 8138567459)", () => {
   it("after the 10 minutes the figures leave the page, and the code field is back", async () => {
     const t0 = Date.parse("2026-12-28T04:52:00Z");
-    // The step's start, then every later look at the clock is 11 minutes on.
+    // The first read and the step's start, then every later look at the clock is 11 minutes on.
     const now = vi
       .fn()
+      .mockReturnValueOnce(t0)
       .mockReturnValueOnce(t0)
       .mockReturnValue(t0 + 11 * 60 * 1000);
     const { fetcher, calls } = api(sample());
@@ -274,5 +275,52 @@ describe("the code step's other answers (C2's route, #2691)", () => {
   it("503: the code could not be checked, which is not a refusal", async () => {
     render(<OwnerPage fetcher={stepAnswering(() => new Response("{}", { status: 503 }))} />);
     expect(await sendCode()).toBe("Could not check the code. Try again in a minute.");
+  });
+});
+
+describe("the end after a reload, and after sleep (C14 on part 2)", () => {
+  const t0 = Date.parse("2026-12-28T04:52:00Z");
+
+  it("a page opened with a good step ends 10 minutes from its read", async () => {
+    // The page's first read, then every later look at the clock is 11 minutes on.
+    const now = vi
+      .fn()
+      .mockReturnValueOnce(t0)
+      .mockReturnValue(t0 + 11 * 60 * 1000);
+    const { fetcher, calls } = api(sample(), { owner: true });
+    render(<OwnerPage fetcher={fetcher} now={now} />);
+    await screen.findByLabelText("Code from your authenticator app");
+    expect(screen.queryByRole("group", { name: "Accounts" })).toBeNull();
+    expect(calls).toEqual(["GET /v1/owner/totals"]);
+  });
+
+  it("before then, it says when the step ends", async () => {
+    const { fetcher } = api(sample(), { owner: true });
+    render(<OwnerPage fetcher={fetcher} now={() => t0} />);
+    await screen.findByText("Code checked · ends 05:02 UTC");
+  });
+
+  it.each(["visibilitychange", "pageshow"])(
+    "a page that comes back into sight after the end (%s) shows the code field",
+    async (event) => {
+      let clock = t0;
+      const { fetcher } = api(sample(), { owner: true });
+      render(<OwnerPage fetcher={fetcher} now={() => clock} />);
+      await screen.findByRole("group", { name: "Accounts" });
+      clock = t0 + 11 * 60 * 1000; // the laptop slept; the timer did not run
+      (event === "pageshow" ? window : document).dispatchEvent(new Event(event));
+      await screen.findByLabelText("Code from your authenticator app");
+      expect(screen.queryByRole("group", { name: "Accounts" })).toBeNull();
+    },
+  );
+
+  it("back into sight before the end, the figures stay", async () => {
+    let clock = t0;
+    const { fetcher } = api(sample(), { owner: true });
+    render(<OwnerPage fetcher={fetcher} now={() => clock} />);
+    await screen.findByRole("group", { name: "Accounts" });
+    clock = t0 + 9 * 60 * 1000;
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(screen.getByRole("group", { name: "Accounts" })).toBeTruthy();
   });
 });
