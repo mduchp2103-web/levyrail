@@ -744,6 +744,7 @@ footer .fine {
   color: var(--muted);
 }
 .form input[type="email"],
+.form input[type="url"],
 .form textarea {
   width: 100%;
   font: inherit;
@@ -4685,4 +4686,9 @@ html:not(.js) .clip-play {
     max-width: calc(100% - 52px);
     font-size: var(--lr-text-xs);
   }
+}
+
+/* /check, the public check form: held until the maintainer turns it on */
+.pc-main {
+  max-inline-size: 70ch;
 }
