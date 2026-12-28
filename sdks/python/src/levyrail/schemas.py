@@ -1058,7 +1058,7 @@ class PublicVerificationV1Signature(TypedDict):
     kid: str
     jws: str
 
-class PublicVerificationV1(TypedDict):
+class _PublicVerificationV1Required(TypedDict):
     schema: Literal["levyrail.public_verification.v1"]
     verification_id: str
     type: str
@@ -1070,6 +1070,12 @@ class PublicVerificationV1(TypedDict):
     object_sha256: str
     signature: PublicVerificationV1Signature
     published_at: str
+
+class _PublicVerificationV1Optional(TypedDict, total=False):
+    host: str
+
+class PublicVerificationV1(_PublicVerificationV1Required, _PublicVerificationV1Optional):
+    pass
 
 class ActionStatusV1Status(TypedDict):
     authorization: Literal["PENDING", "AUTHORIZED", "DENIED", "REJECTED", "EXPIRED", "CANCELLED", "INVALIDATED"]

@@ -123,7 +123,14 @@ export function classifyError(e: unknown): Outcome {
       return { state: "NOT_CHECKED", reason: "rate_limited", status: 429, code };
     if (e.status >= 500 || e.status === 408)
       return { state: "NOT_CHECKED", reason: "levyrail_unavailable" };
-    return { state: "NOT_CHECKED", reason: "rejected", status: e.status, code };
+    const detail = text.safeWord(e.detail);
+    return {
+      state: "NOT_CHECKED",
+      reason: "rejected",
+      status: e.status,
+      code,
+      ...(detail === null ? {} : { detail }),
+    };
   }
   // a fault of the caller's own port: it never opens the gate
   return { state: "NOT_CHECKED", reason: "rejected", code: "client_error" };

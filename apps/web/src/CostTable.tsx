@@ -11,6 +11,8 @@ const BASIS: Readonly<Record<string, string>> = {
   server_cap: "server cap",
   customer_estimate: "customer estimate",
   customer_reported: "self-reported by the customer",
+  // A person of the workspace settled an unknown outcome at the cap (ADR-004b §3); C9 8155025604.
+  operator_decision: "set at the cap by a person",
 };
 
 /**

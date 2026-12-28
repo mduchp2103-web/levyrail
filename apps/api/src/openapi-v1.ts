@@ -2044,7 +2044,8 @@ const DEFS: readonly Def[] = [
     path: "/v1/api-keys/{id}/revoke",
     id: "revokeApiKey",
     status: "implemented",
-    summary: "Revoke a key at once; already revoked is the same answer (spec §6.4)",
+    summary:
+      "Revoke a key at once, and cancel the actions it proposed that have not started; already revoked is the same answer (spec §6.4)",
     credential: "session",
     audience: "dashboard",
     params: [ACTION_ID],

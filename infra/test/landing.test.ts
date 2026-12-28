@@ -228,7 +228,7 @@ describe("landing pages: the early access form", () => {
       );
       // The site key is filled in by functions/_middleware.ts from the Pages environment.
       expect(html).toContain(
-        `<div class="cf-turnstile" data-sitekey="" data-language="en" data-theme="light" data-size="flexible"></div>`,
+        `<div class="cf-turnstile" data-sitekey="" data-language="en" data-theme="light" data-size="flexible" data-action="early-access"></div>`,
       );
       expect(html).toContain('href="/privacy#early-access"');
     },

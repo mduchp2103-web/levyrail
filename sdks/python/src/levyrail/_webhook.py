@@ -130,7 +130,7 @@ def verify_webhook(
     try:
         # NaN and Infinity are not JSON: refused, as JavaScript's JSON.parse refuses them
         event = json.loads(raw.decode("utf-8"), parse_constant=_no_constant)
-    except (UnicodeDecodeError, ValueError):
+    except (UnicodeDecodeError, ValueError, RecursionError):  # a body nested too deep is no event
         return WebhookCheck(ok=False, reason="bad_body")
     if (
         not isinstance(event, dict)
