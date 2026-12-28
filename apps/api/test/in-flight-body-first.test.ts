@@ -201,3 +201,71 @@ describe("review of #2631: unannounced bodies, abort, announced size", () => {
     expect(Date.now() - started).toBeLessThan(300);
   });
 });
+
+describe("C14's second review of #2631: the small gate, and one-byte pieces over a real socket", () => {
+  it("a full small gate ends the OLDEST waiting read and takes the new request", async () => {
+    const { Hono } = await import("hono");
+    const { inFlightLimit } = await import("../src/in-flight-limit.js");
+    const h = new Hono();
+    h.use(
+      "*",
+      inFlightLimit({ max: 50, bodyDeadlineMs: 2_000, waitingReads: { small: 2, large: 1 } }),
+    );
+    h.post("/x", (c) => c.text("ok"));
+    const stalledPost = () => {
+      const s = stalled(100);
+      return h.request("/x", {
+        method: "POST",
+        headers: { "Content-Length": "100" },
+        body: s.body,
+        duplex: "half",
+      } as RequestInit);
+    };
+    const oldest = stalledPost();
+    await tick(10);
+    const second = stalledPost();
+    await tick(10);
+    const honest = await h.request("/x", {
+      method: "POST",
+      headers: { "Content-Length": "2" },
+      body: "{}",
+    }); // a full, small body
+    expect(honest.status).toBe(200);
+    expect((await oldest).status).toBe(400); // the oldest waiting read was ended
+    const secondDone = await Promise.race([second, tick(100).then(() => "pending" as const)]);
+    expect(secondDone).toBe("pending"); // the newer one still waits
+    await second;
+  });
+
+  it("over a real socket, a chunked body of one-byte pieces is cut after a bounded number of pieces and the connection is closed", async () => {
+    const { serve } = await import("@hono/node-server");
+    const net = await import("node:net");
+    const { Hono } = await import("hono");
+    const { inFlightLimit } = await import("../src/in-flight-limit.js");
+    const h = new Hono();
+    h.use("*", inFlightLimit({ max: 50, bodyDeadlineMs: 5_000 }));
+    h.post("/x", (c) => c.text("ok"));
+    const server = serve({ fetch: h.fetch, port: 0 });
+    await new Promise((r) => server.once("listening", r));
+    const port = (server.address() as { port: number }).port;
+    const sock = net.connect(port, "127.0.0.1");
+    await new Promise((r) => sock.once("connect", r));
+    sock.write("POST /x HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n");
+    let sent = 0;
+    let closed = false;
+    sock.on("close", () => {
+      closed = true;
+    });
+    sock.on("error", () => undefined);
+    const deadline = Date.now() + 4_000;
+    while (!closed && Date.now() < deadline && sent < 20_000) {
+      if (!sock.write("1\r\na\r\n")) await new Promise((r) => sock.once("drain", r));
+      sent += 1;
+      if (sent % 200 === 0) await tick(1);
+    }
+    expect(closed).toBe(true);
+    expect(sent).toBeLessThan(4_000); // 2,048 pieces, with some in flight
+    sock.destroy();
+    server.close();
+  }, 15_000);
+});
