@@ -20,6 +20,7 @@ import {
   SESSION_COOKIE,
   csrfToken,
   newSessionSecret,
+  sessionTag,
   sealSession,
 } from "../src/auth/session-cookie.js";
 import { OWNER_COOKIE } from "../src/routes/owner.js";
@@ -341,7 +342,7 @@ describePg("the owner's page of totals (ADR-005 §18, real Postgres)", () => {
       const x = await world(undefined, (bucket, windowSeconds, max) => {
         const k = `${bucket}|${String(windowSeconds)}`;
         const n = (seen.get(k) ?? 0) + 1;
-        seen.set(k, windowSeconds === forgotten ? 1 : n); // this window "turns over" at every hit
+        seen.set(k, windowSeconds === forgotten ? 0 : n); // this window "turns over" at every hit
         return Promise.resolve({
           allowed: n <= max,
           limit: max,
@@ -351,6 +352,45 @@ describePg("the owner's page of totals (ADR-005 §18, real Postgres)", () => {
       });
       expect((await x.step(x.owner, { code: x.code() })).status).toBe(204);
       expect((await x.step(x.owner, { code: x.code() })).status).toBe(404);
+    }
+  });
+
+  it("a right code with another session's tag (Levyrail-Expected-Session) is the 404 and counts nothing", async () => {
+    const w = await world();
+    const unknown = await shape(
+      await w.app.request("/v1/owner/nothing", { headers: { Cookie: w.owner.cookie } }),
+    );
+    const other = sessionTag(SECRET, w.stranger.session);
+    const r = await w.step(w.owner, { code: w.code() }, { "Levyrail-Expected-Session": other });
+    expect(await shape(r)).toEqual(unknown);
+    expect(await w.count()).toBe(0);
+    const own = sessionTag(SECRET, w.owner.session);
+    expect(
+      (await w.step(w.owner, { code: w.code() }, { "Levyrail-Expected-Session": own })).status,
+    ).toBe(204);
+  });
+
+  it("a counter that throws or never answers is 503, no-store, no cookie, for the tries and for the used step", async () => {
+    for (const failing of ["owner_code", "owner_used"] as const) {
+      for (const how of ["throw", "hang"] as const) {
+        const x = await world(undefined, (bucket, windowSeconds, max) => {
+          if (!bucket.startsWith(`${failing}:`))
+            return Promise.resolve({
+              allowed: true,
+              limit: max,
+              remaining: max,
+              resetAt: new Date(Date.now() + windowSeconds * 1000),
+            });
+          return how === "throw"
+            ? Promise.reject(new Error("canary-77"))
+            : new Promise<RateLimitHit>(() => undefined);
+        });
+        const r = await x.step(x.owner, { code: x.code() });
+        expect([failing, how, r.status]).toEqual([failing, how, 503]);
+        expect(r.headers.get("Cache-Control")).toBe("no-store");
+        expect(r.headers.get("Set-Cookie")).toBeNull();
+        expect(await r.text()).not.toContain("canary-77");
+      }
     }
   });
 });
