@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { freeText } from "./api/common.js";
-import { normalizeText } from "./cms-snapshot.js";
+import { MAX_MARKS_IN_A_ROW, marksInLimit, normalizeText } from "./cms-snapshot.js";
 
 /**
  * Request and response bodies of the action routes (docs/lev-002/api-spec.md §2). Strict: a
@@ -10,14 +10,27 @@ const Uuid = z.uuid();
 const Rfc3339 = z.iso.datetime({ offset: true });
 const Hash = z.string().regex(/^[0-9a-f]{64}$/);
 
+/** The database takes no NUL, and the snapshot hash no surrogate without its pair. */
+const UNSTORABLE = /[\0\p{Cs}]/u;
+
 const normalizedLength = (min: number, max: number) =>
-  z.string().refine(
-    (s) => {
-      const n = Array.from(normalizeText(s)).length; // code points
-      return n >= min && n <= max;
-    },
-    { message: `must be ${String(min)}–${String(max)} characters after NFC/LF normalisation` },
-  );
+  z
+    .string()
+    // first, and alone when it fails: nothing below normalises such a text
+    .refine(marksInLimit, {
+      message: `must hold at most ${String(MAX_MARKS_IN_A_ROW)} combining marks in a row`,
+      abort: true,
+    })
+    .refine(
+      (s) => {
+        const n = Array.from(normalizeText(s)).length; // code points
+        return n >= min && n <= max;
+      },
+      { message: `must be ${String(min)}–${String(max)} characters after NFC/LF normalisation` },
+    )
+    .refine((s) => !UNSTORABLE.test(s), {
+      message: "must hold no NUL and no surrogate without its pair",
+    });
 
 export const OpenWorkflowRequest = z.object({ site_id: Uuid }).strict();
 export type OpenWorkflowRequest = z.infer<typeof OpenWorkflowRequest>;

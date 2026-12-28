@@ -322,9 +322,20 @@ def compare_receipt(
         else _at(receipt, "evidence_level")
     )
     cms = _at(receipt, "type") == "cms.publish_post"
-    must_show_status = cms or _at(receipt, "provider") is not _ABSENT or shown_level is not _ABSENT
-    shows_execution = not is_public or cms or execution is not _ABSENT
     signed_execution = payload["execution"]
+    # Whether a public page must show its verification status also depends on the signed status
+    # (R6PY-1, ADR-018 §6): a signed status that is not `VERIFIED` must be shown, so that dropping
+    # `provider`, the level and the status together cannot turn a signed `FAILED` into `valid`.
+    # A shown execution is still compared, and an honest page from before the action finished may
+    # leave it out.
+    bad_verification = payload["verification"]["status"] != "VERIFIED"
+    must_show_status = (
+        cms
+        or bad_verification
+        or _at(receipt, "provider") is not _ABSENT
+        or shown_level is not _ABSENT
+    )
+    shows_execution = not is_public or cms or execution is not _ABSENT
     final = signed_execution["status"] in ("SUCCEEDED", "FAILED")
     if shows_execution and (not fixed_only or final):
         differ("execution.status", same_text(_at(execution, "status"), signed_execution["status"]))

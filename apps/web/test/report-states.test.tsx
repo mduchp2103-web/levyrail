@@ -131,9 +131,9 @@ describe("the agency's report (/reports)", () => {
     await trOf("type.n1");
     expect(counts()).toMatchObject({
       "Approved by a person": "3",
-      "Invalidated by a change": "1",
-      "Expired before it ran": "1",
-      "Levyrail's read did not match": "2",
+      "Did not run, because it changed": "1",
+      "Did not run in time": "1",
+      "Levyrail's check did not find what was declared": "2",
     });
     expect(document.body.textContent).toContain(
       "Read-back: what Levyrail found when it read the target itself. Outcome is what the run reported; when the two differ, both are shown.",
@@ -144,9 +144,9 @@ describe("the agency's report (/reports)", () => {
     render(<Report api={{ getReport: () => Promise.resolve(report("b")) }} now={DEC_8} />);
     await trOf("type.n7");
     expect(counts()).toMatchObject({
-      "Invalidated by a change": "0",
-      "Expired before it ran": "0",
-      "Levyrail's read did not match": "1",
+      "Did not run, because it changed": "0",
+      "Did not run in time": "0",
+      "Levyrail's check did not find what was declared": "1",
     });
     expect(screen.queryByText("type.n2")).toBeNull();
   });
@@ -159,8 +159,8 @@ describe("the agency's report (/reports)", () => {
     for (const r of old.rows) delete r.verification;
     render(<Report api={{ getReport: () => Promise.resolve(old) }} now={DEC_8} />);
     await trOf("type.n1");
-    expect(Object.keys(counts())).not.toContain("Invalidated by a change");
-    expect(Object.keys(counts())).not.toContain("Levyrail's read did not match");
+    expect(Object.keys(counts())).not.toContain("Did not run, because it changed");
+    expect(Object.keys(counts())).not.toContain("Levyrail's check did not find what was declared");
     const cell = within(await trOf("type.n2")).getAllByRole("cell")[8];
     expect(cell?.textContent).toBe("not given");
     expect(cell?.textContent).not.toMatch(/match/);
@@ -185,9 +185,9 @@ describe("the client's report (/report/client)", () => {
     render(<ClientReport api={clientApi("a")} now={DEC_8} />);
     const tr = await trOf("type.n2");
     expect(tr.textContent).toContain("Succeeded");
-    expect(tr.textContent).toContain("but the independent read did not match");
-    expect((await trOf("type.n1")).textContent).not.toContain("did not match");
-    expect((await trOf("type.n4")).textContent).not.toContain("did not match");
+    expect(tr.textContent).toContain("but the check did not find what was declared");
+    expect((await trOf("type.n1")).textContent).not.toContain("did not find what was declared");
+    expect((await trOf("type.n4")).textContent).not.toContain("did not find what was declared");
   });
 
   it("shows the 'Read did not match' tile with the agency page's number, and B its own", async () => {

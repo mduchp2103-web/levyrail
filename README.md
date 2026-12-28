@@ -1,6 +1,6 @@
 # Levyrail
 
-**Approve what your AI agents do before they act, and get verified proof of what they actually did after.**
+**Approve what your AI agents do before they act, and get a receipt of what they did after, verified where Levyrail can read the result back.**
 
 Levyrail is a control layer for AI agents. An agent proposes an action (publish a post, call a paid
 API, issue a refund). Your policy decides, and a person approves the exact version when needed. The
@@ -21,8 +21,8 @@ and what it cost.
 | `SELF-REPORTED` | What the agent said. Levyrail could not check it.                          |
 | `UNKNOWN`       | Not clear yet. Levyrail never guesses that it failed; a person reviews it. |
 
-At launch, Levyrail can verify posts on WordPress, a public web page, and a simple web check you
-declare. Everything else is self-reported. A success reply from the agent never counts as verified.
+In beta, Levyrail can check a Notion page through a read-only connection you set up, a public web
+page such as a published post, and a web check you declare. Everything else is self-reported. A success reply from the agent never counts as verified.
 
 ## Connect an agent
 
@@ -33,15 +33,15 @@ dashboard. Three ways in:
   [quickstart](docs/integrations/quickstart.md) (`curl`, from proposal to receipt).
 - **MCP server.** Seven tools for an MCP client: `propose_action`, `check_budget`, `get_receipt`,
   `report_result`, `undo_action` (proposes the undo of an action that succeeded; a person must
-  approve it), and `get_action` and `list_actions`, which only read. None of them approves: a
-  person does. See
+  approve it), and `get_action` and `list_actions`, which only read. Three more tools check results when they are switched on: `verify`, `get_verification` and `get_confirmations`. None of them
+  approves: a person does. See
   [docs/integrations/mcp-server.md](docs/integrations/mcp-server.md).
 - **Python SDK.** Typed calls, standard library only, Python 3.10 or later. Not on PyPI yet; until
   launch, use it from this repository: [sdks/python](sdks/python).
 
 Templates for LangChain, Make and Zapier are in [templates](templates); they are not tested inside
-those tools yet. An n8n node is in [integrations/n8n](integrations/n8n); it is not published yet and not tested
-inside n8n.
+those tools yet. An n8n node is in [integrations/n8n](integrations/n8n); it is not published yet; it has run in a local n8n
+against a stand-in for the API, not against the live service.
 
 ## Run it locally
 

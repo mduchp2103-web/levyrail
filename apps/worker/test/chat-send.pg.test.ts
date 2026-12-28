@@ -328,6 +328,40 @@ describePg("the worker sends chat deliveries (real Postgres)", () => {
     expect(calls).toHaveLength(2);
   });
 
+  it("a stop in the middle of a pass: what was not tried goes back and is sent later, the rest once", async () => {
+    const ids = [await propose("A"), await propose("B"), await propose("A"), await propose("B")];
+    let stop = false;
+    const report = await sendChatDeliveries({
+      db: app,
+      telegram: provider(() => {
+        stop = true; // the worker is told to stop while the provider hangs
+        return { provider: "telegram", outcome: "network_error", stage: "after_connect" };
+      }),
+      dashboardOrigin: ORIGIN,
+      stopped: () => stop,
+    });
+    expect(calls).toHaveLength(1);
+    expect(report).toEqual({ sent: 0, retry: 3, unknown: 1, failed: 0, unrecorded: 0 });
+    const all = (await Promise.all(ids.map(rows))).flat();
+    const back = all.filter((r) => r.status === "retry");
+    expect(back.map((r) => r.reason)).toEqual(Array(3).fill("not_attempted"));
+    // The next worker sends those three, and never the one whose fate is not known (hard rule 5).
+    for (const r of back) await due(r.id);
+    expect(await run(provider((i) => ok(i)))).toMatchObject({ sent: 3, unknown: 0 });
+    expect(calls).toHaveLength(4);
+    const after = (await Promise.all(ids.map(rows))).flat();
+    expect(after.map((r) => r.status).sort()).toEqual(["sent", "sent", "sent", "unknown"]);
+  });
+
+  it("stopped before the pass: nothing is claimed", async () => {
+    const id = await propose("A");
+    const stopped = () => true;
+    const deps = { db: app, telegram: provider((i) => ok(i)), dashboardOrigin: ORIGIN, stopped };
+    expect(await sendChatDeliveries(deps)).toMatchObject({ sent: 0, retry: 0 });
+    expect(await rows(id)).toMatchObject([{ status: "pending", attempt: 0 }]);
+    expect((await run(provider((i) => ok(i)))).sent).toBe(1);
+  });
+
   it("a Slack prompt has no sender yet: it ends channel_not_available, Telegram still goes", async () => {
     const c = hex("code:slack");
     await withOrg(app, ten.B.org, (tx) =>
