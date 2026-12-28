@@ -245,13 +245,14 @@ describePg(
       return j;
     }
 
-    it("a type the registry does not resolve, or no registry: ends after UNPLANNED_END_CLAIMS real claims, nothing stored", async () => {
-      const cases = [
-        ["a build without http.request", () => ({ ...deps(), registry: narrow })],
-        ["a worker with no registry", () => deps(false)],
-        ["a changed plan (F16-52), with real claims", () => deps()],
-      ] as const;
-      for (const [what, d] of cases)
+    const cases = [
+      ["a build without http.request", () => ({ ...deps(), registry: narrow })],
+      ["a worker with no registry", () => deps(false)],
+      ["a changed plan (F16-52), with real claims", () => deps()],
+    ] as const;
+    it.each(cases)(
+      "%s: ends after UNPLANNED_END_CLAIMS real claims, nothing stored",
+      async (what, d) => {
         for (const k of ["A", "B"] as const) {
           const id = await proposed(
             k,
@@ -274,8 +275,9 @@ describePg(
           expect(await state(id), what).toEqual({ v: "NOT_CHECKED", level: "self_reported" });
           expect(await rows(id), what).toEqual([]);
         }
-      expect(site.seen).toEqual([]);
-    });
+        expect(site.seen).toEqual([]);
+      },
+    );
 
     it("a stale claim is not ended by another worker's token, whatever the reason", async () => {
       const id = await proposed("A", "http.request", request("A", "/orders/1", { status: 200 }));

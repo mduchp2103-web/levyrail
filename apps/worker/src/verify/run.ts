@@ -184,7 +184,7 @@ export const UNPLANNED_END_CLAIMS = 5;
 
 /**
  * F16-52, R7API-3: a verify job this build cannot run its stored plan for (the plan changed, the
- * action's type resolves to no adapter here, no registry, no row) is never read and never
+ * action's type resolves to no adapter here, no registry) is never read and never
  * recorded. During a rolling deploy another build may still run it, so the job is left for
  * UNPLANNED_END_CLAIMS claims; after that it ends, so it is not handed out again every lease
  * for ever. Verification stays as it is (NOT_CHECKED).
