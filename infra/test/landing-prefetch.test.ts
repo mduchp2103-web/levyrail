@@ -21,8 +21,8 @@ describe("prefetch through speculation rules", () => {
     );
   });
 
-  it("prefetches only, at moderate eagerness, by document rules", () => {
-    expect(Object.keys(rules)).toEqual(["prefetch"]);
+  it("prefetches, and prerenders only by the rule landing-speed.test.ts checks, at moderate eagerness", () => {
+    expect(Object.keys(rules)).toEqual(["prerender", "prefetch"]);
     expect(rules.prefetch).toHaveLength(1);
     const [rule] = rules.prefetch ?? [];
     expect(rule?.eagerness).toBe("moderate");

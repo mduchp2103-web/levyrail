@@ -107,7 +107,7 @@ export function argsKey(args: unknown): string {
   }
 }
 
-/** Why there is no verdict (ADR-033 §2.3). Only the network and spent retries may fail open. */
+/** Why there is no verdict (ADR-033 §2.3). Only an outage may fail open, never a `429`. */
 export function classifyError(e: unknown): Outcome {
   // as Python's ConnectionError and TimeoutError: a port's fetch that timed out never reached a verdict
   if (e instanceof LevyrailNetworkError || (e instanceof Error && e.name === "TimeoutError"))
@@ -118,7 +118,10 @@ export function classifyError(e: unknown): Outcome {
       return { state: "NOT_CHECKED", reason: "unauthorized", status: e.status, code };
     if (e.status === 429 && e.code === "quota_exceeded")
       return { state: "NOT_CHECKED", reason: "quota_exceeded", status: 429, code };
-    if (e.status >= 500 || e.status === 408 || e.status === 429)
+    // any other 429 too: the agent's own requests can cause it, so it is no outage
+    if (e.status === 429)
+      return { state: "NOT_CHECKED", reason: "rate_limited", status: 429, code };
+    if (e.status >= 500 || e.status === 408)
       return { state: "NOT_CHECKED", reason: "levyrail_unavailable" };
     return { state: "NOT_CHECKED", reason: "rejected", status: e.status, code };
   }
@@ -581,9 +584,9 @@ export class Run {
     try {
       // what the map returned, checked whole before any copy: an `undefined` (which JSON would
       // drop, so VERIFIED would cover less than the map declared, rule 6), a non-finite number, a
-      // class instance, a Map, a Date or a cycle is a map error, never a narrower check (C11 on
-      // #1964, B1). Checked before the clone, since `structuredClone` turns a class instance into a
-      // plain object of its own fields and drops its getters (C4 on #1964, B1).
+      // class instance, a Map, a Date or a cycle is a map error, never a narrower check.
+      // Checked before the clone, since `structuredClone` turns a class instance into a
+      // plain object of its own fields and drops its getters.
       canonicalize(expected);
       copy = structuredClone(expected);
       // and the copy the body will carry, checked again

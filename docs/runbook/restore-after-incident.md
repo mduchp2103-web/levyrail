@@ -42,6 +42,13 @@ four group roles **must exist before the restore** (`levyrail_app`, `levyrail_au
 `levyrail_ops`, each `NOLOGIN NOSUPERUSER NOBYPASSRLS`; the text is in the runbook); the restore script
 names a missing one and stops without leaving a half-made database.
 
+After the file is restored, as the database owner: `GRANT CONNECT ON DATABASE <new name> TO PUBLIC;`
+(`restore.sh` takes `CONNECT` away from `PUBLIC`; every new database has it). Without it no service can
+connect: "User does not have CONNECT privilege". Do **not** grant `CONNECT` to the three login roles one by
+one: the next run of `levyrail-migrate` then stops with "runtime role … has direct privileges". The
+database is reachable only inside Render, and the row rules do not change. (Render's recovery does not use
+`restore.sh`; this step is for the file only.)
+
 ## 4. Point the services at it
 
 The three login roles (`levyrail_runtime`, `levyrail_auth_runtime`, `levyrail_worker_runtime`) are **not**
@@ -51,6 +58,7 @@ in the restored data. Do not type their passwords again by hand: the migration j
    string of the new database (the internal one). Save.
 2. `levyrail-migrate` → **Trigger Run** **once**. **Right:** green, and its last line names the last
    migration of the release that is running. **Wrong:** red → stop, copy the lines to #5, do not run again.
+   (After a restore from the file, the `CONNECT` line of §3 comes first.)
 3. In `render.yaml`, `levyrail-backup` and `levyrail-migrate` take the host, user and password from the
    database `levyrail-db` itself; the API and the worker do **not**: their `DATABASE_URL` (and the API's
    `DATABASE_URL_AUTH`) are typed by hand with the old host in them. For each of `levyrail-api` and
@@ -67,7 +75,7 @@ in the restored data. Do not type their passwords again by hand: the migration j
 
 ## 5. Look before you resume
 
-**The worker stays suspended until step 5.** An action that was approved, queued or being sent at the time of
+**The worker stays suspended until step 6.** An action that was approved, queued or being sent at the time of
 the backup, and was sent **after** it, reads in the restored database as still to send, with its job back.
 A running worker would claim that job and send the call a second time. That is the replay that hard rule 5
 forbids. So the order is: the switch, then C1's move, then the worker.
@@ -79,16 +87,41 @@ forbids. So the order is: the switch, then C1's move, then the worker.
    ADR-008 §2.5). While it is on, the worker does not claim dispatch jobs (ADR-008: managed dispatch stops
    within one poll and the action stays `QUEUED`). Its state in the restored database is the state at the
    backup time, so do not assume it is on.
-3. C1 moves every action that was past approval at the backup time and could have been sent after it to
-   `UNKNOWN`, for read-only reconciliation or manual review, and says so on #5 with the count. **Do not
+3. C1 settles every action that was past approval at the backup time and could have been sent after it,
+   and says so on #5 with the count. An action that was `DISPATCHING` (the call may have gone out) moves
+   to `UNKNOWN`, for read-only reconciliation or manual review. An action that was still `QUEUED` cannot
+   move to `UNKNOWN` (the database refuses it): C1 cancels it (execution `NOT_STARTED`, authorization
+   `CANCELLED`, its job cancelled). An approved action that is not queued yet (`AUTHORIZED`, `NOT_STARTED`;
+   mostly a delegated one) is past approval too, and its agent could ask for a new token once the switch is
+   off: it is cancelled and listed the same way. A cancelled action may still have been sent after the backup, so C1
+   lists each one on #5 and checks its target by a read; one that was sent is written down for step 9.
+   Only a **managed** `DISPATCHING` action can be moved to `UNKNOWN` by hand. A delegated one leaves that
+   state by the expiry of its token or by its report, the database refuses anything else, and Levyrail sends
+   nothing for it: leave it.
+   C1 writes the statements and tries them once on a copy first. Webhooks, mails, chat messages and anchor sends that were waiting at the backup are settled as step 6 says. **Do not
    continue before that line.** If C1 says the switch does not stop already queued jobs, keep the worker
-   suspended until the move is done.
+   suspended until the settling is done.
 4. `levyrail-api` → **Resume Service**. **Right:** `/ready` says `"status":"ready"` and its header is
    `levyrail-env: production`.
 5. Open `https://app.levyrail.com`, sign in. **Right:** your account and workspaces are there.
 6. Only now `levyrail-worker` → **Resume Service**. **Right:** its log has no line starting
-   `ConfigError:`, and `/ready` shows `worker.heartbeat_age_ms` under 60000 within two minutes. The
-   switch is still on: nothing is sent yet.
+   `ConfigError:`, and `/ready` shows `worker.heartbeat_age_ms` under 60000 within two minutes. With the
+   switch on, no post is written. **The switch stops the dispatch of posts only.** Webhooks, mails, chat
+   messages and on-chain anchor sends that were still waiting at the backup run when the worker runs, and
+   one of them may already have gone out after the backup (an anchor sent twice is a second transaction).
+   So before this step C1 closes those rows and jobs for manual review, as for an action in `UNKNOWN`
+   (hard rule 5: nothing whose outcome is unknown is sent again by itself), and says so on #5 with the
+   count. An exception is decided on #5, not here.
+
+   **What was made and sent after the backup has no row in the restored database,** so nothing can be closed,
+   and the worker makes it again. Two groups: (a) an **on-chain anchor**: the build job finds a day without a
+   batch, builds it and sends a second transaction (and asks for a second timestamp where one is
+   configured); (b) the **weekly report mail**: queued again for the same week if the worker runs between
+   Monday 07:00 and Wednesday 07:00 UTC, because the key that allows one row a week went with the restore.
+   So, before this step: take `LEVYRAIL_ANCHOR_CHAINS` off `levyrail-worker` (with no chain it runs no
+   anchor pass) until the chain has been read for batches sent after the backup; and between Monday 07:00
+   and Wednesday 07:00 UTC resume the worker only when #5 has decided about the weekly mail.
+
 7. `levyrail-mcp` → **Resume Service**.
 8. When C1 has read the actions in `UNKNOWN` and the maintainer agrees on #5, C1 turns the switch off.
 9. Write on #5: the time of the backup, the time of the restore, what was lost, and every action
