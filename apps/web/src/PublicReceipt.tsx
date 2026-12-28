@@ -7,6 +7,7 @@ import { RECEIPT_KEYS_PATH, type SignatureCheck } from "./receipt-verdict.js";
 import { SignatureNote, unsignedVerdict } from "./SignatureNote.js";
 import { absoluteUtc } from "./ui/Time.js";
 import { VerifiedBadge } from "./VerifiedBadge.js";
+import { checkWords } from "./check-words.js";
 import { EvidencePackButton } from "./EvidencePackButton.js";
 import { createPackApi, type PackApi } from "./evidence-pack.js";
 import "./public-receipt.css";
@@ -75,14 +76,8 @@ const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/;
  * What each check read, in words (C3's wording 8010028802, spec §3): the line describes the check,
  * not its outcome, since every listed check passed. An unknown code shows as itself.
  */
-const CHECK_WORDS: Readonly<Record<string, string>> = {
-  public_url: "Read the page at its public address and matched it to this post",
-  rest_readback: "Read the post back through the site's API: its status and its content",
-  http_check:
-    "Called the address set before approval and compared the answer with what was declared",
-};
 function checkLine(check: string, at: string): string {
-  const words = Object.hasOwn(CHECK_WORDS, check) ? CHECK_WORDS[check] : undefined;
+  const words = checkWords(check);
   return words === undefined ? `${check} at ${at}` : `${words}, ${at}`;
 }
 
