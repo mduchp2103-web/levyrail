@@ -39,31 +39,36 @@ CDP's own pages (read 28/12/2026):
    SMS). Generate the **wallet secret** once (the portal shows it once) and create one EVM account in it
    (`cdp evm accounts create name=levyrail-anchor`). Put each secret in the password manager as you create
    it.
-3. **The policy** (ADR-023a §6; CDP-1): one **project** policy, created in the portal (Non-custodial Wallet,
-   Security, Create project policy). One rule per operation, all in the same policy (a reject rule beats an
-   accept rule inside a policy, and CDP stops at the first policy with a matching rule):
+3. **The policy** (ADR-023a §6, as amended 28/12 for CDP-1): one **project** policy, created in the
+   portal (Non-custodial Wallet, Security, Create project policy), holding every rule, the accept
+   included (CDP stops at the first policy that has a matching rule, so an accept and its rejects are never
+   split). **No account policy is attached** to the anchor account, and the project policy's status is
+   `active` (a paused policy is skipped). Within a policy rejects are evaluated before accepts:
 
    | Action | Operation              | Criteria                                                      |
    | ------ | ---------------------- | ------------------------------------------------------------- |
-   | accept | `signEvmTransaction`   | `evmAddress` in `[the anchor address]` and `ethValue` `<= 0`  |
-   | reject | `sendEvmTransaction`   | `ethValue` `>= 0`                                             |
+   | reject | `signEvmTransaction`   | `evmAddress` not in `[the anchor address]`                    |
+   | reject | `signEvmTransaction`   | `ethValue` `>` `0`                                            |
+   | accept | `signEvmTransaction`   | `evmAddress` in `[the anchor address]`, `ethValue` `<=` `0`   |
+   | reject | `sendEvmTransaction`   | `ethValue` `>=` `0`                                           |
    | reject | `signEvmHash`          | none (the rule takes none)                                    |
-   | reject | `signEvmMessage`       | `evmMessage` match `(?s).*`                                   |
+   | reject | `signEvmMessage`       | `evmMessage` matches `(?s).*`                                 |
    | reject | `signEvmTypedData`     | `evmTypedDataVerifyingContract` not in `[the anchor address]` |
-   | reject | `prepareUserOperation` | `ethValue` `>= 0`                                             |
-   | reject | `sendUserOperation`    | `ethValue` `>= 0`                                             |
+   | reject | `prepareUserOperation` | `ethValue` `>=` `0`                                           |
+   | reject | `sendUserOperation`    | `ethValue` `>=` `0`                                           |
 
    There is **no network criterion for `signEvmTransaction`** (only value, address, data and USD change;
    `evmNetwork` exists for `sendEvmTransaction` only): the chain id is fixed by the worker's own guard.
-   The policy `description` may hold only letters, digits, spaces, commas and dots, 50 at most.
+   `transfer` is not in the table (it governs custodial transfers). The policy `description` may hold only
+   letters, digits, spaces, commas and dots, 50 at most.
 
 4. **Check against CDP's simulation before funding** (it signs and sends nothing; `POST
 /policy-engine/simulate`). Expected for the anchor account: `signEvmTransaction` to the anchor
    address with value 0 is `accept` (`rule_accepted`); the same with value 1, and to another address, is
-   `reject` (`no_rule_matched`); `sendEvmTransaction`, a hash and a message are `reject`
-   (`rule_rejected`); typed data with the anchor as verifying contract is `reject` (`no_rule_matched`).
-   **An answer `no_rule_for_operation` anywhere means that the policy is incomplete: do not fund.** The
-   two user-operation rules need a smart account and are not simulated.
+   `reject` (`rule_rejected`); `sendEvmTransaction`, a hash and a message are `reject` (`rule_rejected`);
+   typed data with the anchor as verifying contract is `reject` (`no_rule_matched`); `evaluatedPolicies`
+   lists the project policy only. **An answer `no_rule_for_operation` anywhere means that the policy is
+   incomplete: do not fund.** The two user-operation rules need a smart account and are not simulated.
 5. **Two API keys.** A setup key (with **Manage (modify policies)**, without **Export**) is used to create
    the account and the policy and to simulate, then deleted. The key that Render gets, `anchor-runtime`,
    is made with **Manage and Export off** and no IP allowlist (Render's outgoing addresses are not
