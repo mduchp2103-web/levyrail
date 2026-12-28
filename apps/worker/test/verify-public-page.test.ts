@@ -253,7 +253,7 @@ describe("publicPageVerdict: a page that repeats its address proves nothing", ()
     `https://example.com/${encoded(TEXT, 60)}`, // more than this reader follows
     "https://example.com/The%u0020library%u0020is%u0020open%u0020until%u002020:00%u0020on%u0020Friday",
     "https://example.com/The%20lib%00rary%20is%20op%00en%20until%2020%3A0%000%20on%20Fri%00day",
-    `https://example.com/${[...TEXT].map(encodeURIComponent).join("%00")}`,
+    `https://example.com/${Array.from(TEXT, (c) => encodeURIComponent(c)).join("%00")}`,
     "https://example.com/The%20library%20~is%20open%20u~ntil%2020:00~on%20Friday",
     // In pieces, with the site's own signs between them.
     "https://example.com/The%20library%20is/open%20until/20:00%20on%20Friday",
