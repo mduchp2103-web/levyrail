@@ -1,4 +1,4 @@
-# ADR-039 — Rotating the key that seals connector, CMS and Slack secrets
+# ADR-040 — Rotating the key that seals connector, CMS and Slack secrets
 
 - Status: **Proposed** on 28/12/2026; needs maintainer approval before any code (hard rule 8).
 - Date: 2026-12-28
