@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildMismatchAlert, renderAlertSlack } from "../src/index.js";
+import { buildMismatchAlert, renderAlertSlack, renderAlertTelegram } from "../src/index.js";
 
 // Audit finding R3-4: Slack refuses a section over 3000 characters, so an alert whose section is
 // longer is never posted. The alert degrades, never drops (LEV-021 §4): an action type longer than
@@ -25,5 +25,20 @@ describe("the Slack alert section stays within Slack's limit (R3-4)", () => {
     const max = `${"a".repeat(32)}.${"b".repeat(64)}`;
     expect(section(max)).toContain(max);
     expect(section(max).length).toBeLessThanOrEqual(SLACK_SECTION_MAX);
+  });
+  it("128 characters are shown and 129 are not", () => {
+    const at = (n: number) => `a.${"b".repeat(n - 2)}`;
+    expect(section(at(128))).toContain(at(128));
+    expect(section(at(129))).toContain("(unknown type)");
+  });
+  it("the longest alert fits Slack's section and Telegram's message", () => {
+    const worst = buildMismatchAlert({
+      ...input(`a.${"b".repeat(126)}`),
+      failedChecks: Array.from({ length: 5000 }, () => `c${"x".repeat(63)}`),
+    });
+    expect(
+      JSON.stringify(renderAlertSlack(worst).blocks[0]?.text?.text).length,
+    ).toBeLessThanOrEqual(SLACK_SECTION_MAX);
+    expect(renderAlertTelegram(worst).text.length).toBeLessThanOrEqual(4096);
   });
 });

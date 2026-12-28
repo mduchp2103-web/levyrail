@@ -36,8 +36,8 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/;
 const TITLE = "Reported done, but the read-back does not see it";
 const THAT_RUN = "A later run may differ.";
 const MAX_CHECKS = 8;
-// Slack refuses a section over 3000 characters (R3-4): every shown value is bounded, so the
-// section stays far below it. The contract's longest type is 97 characters (`ActionTypeName`).
+// Slack refuses a section over 3000 characters and Telegram a message over 4096 (R3-4): every
+// shown value is bounded, so both stay far below. The contract's longest type is 97 characters (`ActionTypeName`).
 const MAX_TYPE = 128;
 // The link a person opens: printable ASCII only, nothing that breaks a code span, a tag or a
 // reader's eye (bidi, zero-width), and no userinfo (`https://app@evil.example` is evil.example).
