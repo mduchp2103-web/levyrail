@@ -252,7 +252,9 @@ export function ApiKeys({
         <p role="alertdialog" aria-label="Confirm revoke" ref={dialog} tabIndex={-1}>
           Revoke {toConfirm.prefix}… (
           {toConfirm.kind === "agent" ? toConfirm.agent_name : "human key"})? Requests with this key
-          are refused at once. This cannot be undone.{" "}
+          are refused at once, and its actions that have not started are cancelled. This cannot be
+          undone.{" "}
+          {/* The cancels are the revoke route's own (ADR-005 §19); C9's words, 8147610563 point 4. */}
           <button
             type="button"
             data-variant="danger"
