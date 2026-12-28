@@ -66,11 +66,22 @@ const attempt = (o: Partial<AnchorOpenAttempt> = {}): AnchorOpenAttempt => ({
   ...o,
 });
 /** A source that has the transaction in block 0x10, finalized at `final`. */
-const has = (o: { input?: string; to?: string; value?: string; final?: string } = {}): Script => ({
+const has = (
+  o: {
+    input?: string;
+    to?: string;
+    from?: string;
+    value?: string;
+    final?: string;
+    status?: string;
+    gas?: bigint;
+    nonce?: string;
+  } = {},
+): Script => ({
   eth_getTransactionReceipt: () =>
-    ok({ transactionHash: TX, blockNumber: "0x10", blockHash: BLOCK_HASH, status: "0x1", gasUsed: hexq(21_000n), effectiveGasPrice: hexq(10n ** 9n), l1Fee: "0x1" }), // prettier-ignore
+    ok({ transactionHash: TX, blockNumber: "0x10", blockHash: BLOCK_HASH, status: o.status ?? "0x1", gasUsed: hexq(o.gas ?? 21_000n), effectiveGasPrice: hexq(10n ** 9n), l1Fee: "0x1" }), // prettier-ignore
   eth_getTransactionByHash: () =>
-    ok({ hash: TX, blockHash: BLOCK_HASH, from: ADDRESS, to: o.to ?? ADDRESS, value: o.value ?? "0x0", input: o.input ?? DATA }), // prettier-ignore
+    ok({ hash: TX, blockHash: BLOCK_HASH, from: o.from ?? ADDRESS, to: o.to ?? o.from ?? ADDRESS, value: o.value ?? "0x0", input: o.input ?? DATA, nonce: o.nonce ?? "0x4" }), // prettier-ignore
   eth_getBlockByNumber: (p) =>
     p[0] === "finalized" ? ok({ number: o.final ?? "0x20" }) : ok({ number: "0x10", hash: BLOCK_HASH, timestamp: "0x67609a04" }), // prettier-ignore
 });
@@ -98,8 +109,27 @@ describe("F14-5: a person's cancel on the anchor nonce", () => {
       { input: "0x", value: "0x1" },
     ])
       expect(await read(has(o), has(o))).toEqual({ outcome: "sources_disagree" });
-    const other = attempt({ fromAddress: `0x${"ef".repeat(20)}` });
-    expect(await read(has({ input: "0x" }), has({ input: "0x" }), other)).toEqual({
+    // another address's attempt, even when the chain shows that address's own cancel
+    const elsewhere = `0x${"ef".repeat(20)}`;
+    const theirs = { input: "0x", from: elsewhere };
+    expect(await read(has(theirs), has(theirs), attempt({ fromAddress: elsewhere }))).toEqual({
+      outcome: "sources_disagree",
+    });
+    // a cancel on another nonce than the attempt's
+    expect(
+      await read(has({ input: "0x", nonce: "0x5" }), has({ input: "0x", nonce: "0x5" })),
+    ).toEqual({
+      outcome: "sources_disagree",
+    });
+  });
+
+  it("a reverted cancel used the nonce too; two sources that differ settle nothing", async () => {
+    const reverted = { input: "0x", status: "0x0" };
+    expect(await read(has(reverted), has(reverted))).toEqual({ outcome: "nonce_used" });
+    expect(await read(has({ input: "0x", gas: 30_000n }), has({ input: "0x" }))).toEqual({
+      outcome: "sources_disagree",
+    });
+    expect(await read(has({ input: "0x", status: "0x0" }), has({ input: "0x" }))).toEqual({
       outcome: "sources_disagree",
     });
   });

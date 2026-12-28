@@ -223,7 +223,8 @@ type Seen =
       readonly ok: boolean;
       readonly fee: bigint;
       readonly dataOk: boolean;
-      /** A person's cancel: this hash, to the sender itself, value 0, no data (F14-5). */
+      /** A person's cancel: this hash on the attempt's nonce, to the sender itself, value 0, no
+       * data (F14-5, ADR-023 §6.1). */
       readonly cancel: boolean;
     };
 
@@ -233,6 +234,7 @@ const seenOn = async (
   address: string,
   txId: string,
   data: string,
+  nonce: bigint | null,
 ): Promise<Seen> => {
   try {
     const r = await result(c.read, s, "eth_getTransactionReceipt", [txId]);
@@ -256,6 +258,8 @@ const seenOn = async (
       quantity(tx.value) === 0n &&
       tx.input === data;
     const cancel =
+      nonce !== null &&
+      quantity(tx.nonce) === nonce &&
       tx.hash === txId &&
       tx.blockHash === blockHash &&
       tx.from === address &&
@@ -295,8 +299,8 @@ export const baseAnchorReader = (c: BaseAnchorConfig): AnchorChainReader => {
       const data = baseRecordData(record);
       const from = attempt.fromAddress;
       const [a, b] = await Promise.all([
-        seenOn(c, first, from, attempt.txId, data),
-        seenOn(c, second, from, attempt.txId, data),
+        seenOn(c, first, from, attempt.txId, data, attempt.nonce),
+        seenOn(c, second, from, attempt.txId, data, attempt.nonce),
       ]);
       if (a.kind === "seen" && b.kind === "seen") {
         const same =
