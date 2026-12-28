@@ -216,7 +216,7 @@ async function readBody(
       if (got.done) break;
       const end = size + got.value.byteLength;
       if (end > MAX_BODY_BYTES) {
-        await reader.cancel();
+        reader.releaseLock(); // not cancelled, which would end the connection: the listener reads it away
         return { refused: "body_too_large" };
       }
       if (!hold.take(got.value.byteLength)) return { refused: "too_many_bodies" };

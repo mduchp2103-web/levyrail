@@ -284,6 +284,19 @@ def test_a_value_the_sdk_refuses_is_invalid_request(
     assert (err["code"], err["attempts"]) == ("invalid_request", 0)
 
 
+@pytest.mark.parametrize(
+    ("detail", "told"),
+    [("invalid_title", True), ("requires scope actions:read", False), ("a" * 65, False)],
+)
+def test_a_refused_payload_names_the_code_of_its_field_and_no_sentence(
+    fake: Fake, detail: str, told: bool
+) -> None:
+    c = client(fake, problem(422, "invalid_payload", False, detail=detail))
+    err = first_line(tools.run_tool(c, "propose_action", ARGS))
+    assert err["code"] == "invalid_payload"
+    assert err.get("detail") == (detail if told else None)
+
+
 @pytest.mark.parametrize("kind", ["deep", "inf"])
 def test_a_payload_that_cannot_be_json_is_invalid_request_and_nothing_is_sent(
     fake: Fake, kind: str
