@@ -337,12 +337,14 @@ export function App({ client, humanCheck }: AppProps) {
       here.startsWith("/") && !here.startsWith("//") && !here.startsWith("/auth")
         ? here
         : undefined;
+    // A path that is not one to go back to (`/auth/…`, `//…`) still gets the line; the sign-in
+    // then opens the Overview (C7 S1 on #2665).
     setState((s) =>
       s.kind === "signed-out"
         ? s
-        : s.kind !== "signed-in" || back === undefined
+        : s.kind !== "signed-in"
           ? { kind: "signed-out" }
-          : { kind: "signed-out", ended: back },
+          : { kind: "signed-out", ended: back ?? OVERVIEW_PATH },
     );
   }, [base]);
   const lock = useCallback(() => {

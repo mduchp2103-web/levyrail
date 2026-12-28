@@ -106,3 +106,38 @@ describe.each([
     expect(screen.getByText(ENDED)).toBeTruthy();
   });
 });
+
+describe.each([
+  ["anna", "a", "/auth/sign-in?next=used"],
+  ["ben", "b", "//elsewhere.example/x"],
+])("a session that ended under %s's %s (C7 S1 on #2665)", (who, org, where) => {
+  it("says so, and the code's sign-in goes to the Overview, never back there", async () => {
+    window.history.replaceState(null, "", "/budgets");
+    const s = session(who, org);
+    vi.stubEnv("VITE_LEVYRAIL_SIGNIN_CODE", "1");
+    const client = await server({
+      "GET /v1/session": [() => json(200, s), () => json(401, { code: "unauthorized" })],
+      "POST /v1/auth/magic-link": [() => json(202, { status: "sent" })],
+      "POST /v1/auth/sign-in-code/verify": [() => json(200, { ...s, csrf_token: "c" })],
+    });
+    const App = await app();
+    render(<App client={client} humanCheck={noHumanCheck} />);
+    await screen.findByText(`Signed in as ${who}@${org}.example · Client ${org.toUpperCase()}`);
+    // The address changes under the page without the router (a path this dashboard never draws).
+    window.history.replaceState(null, "", `${window.location.origin}${where}`);
+    expect(`${window.location.pathname}${window.location.search}`).toBe(where);
+    focus();
+    expect((await screen.findByText(ENDED)).getAttribute("role")).toBe("status");
+
+    fireEvent.change(screen.getByLabelText("E-mail"), {
+      target: { value: `${who}@${org}.example` },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send sign-in link" }));
+    const code = await screen.findByLabelText("Or type the six-digit code from the e-mail");
+    fireEvent.change(code, { target: { value: "123456" } });
+    fireEvent.submit(code.closest("form") as HTMLFormElement);
+    await waitFor(() => {
+      expect(window.location.pathname).toBe("/overview");
+    });
+  });
+});
