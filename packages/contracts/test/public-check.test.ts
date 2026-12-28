@@ -142,6 +142,7 @@ describe("ADR-038 review: hosts, text, the answer and the keyed hash", () => {
     ["a .local host", "https://printer.local/"],
     ["a .localhost host", "https://foo.localhost/"],
     ["a .test host", "https://shop.test/"],
+    ["an .example host", "https://shop.example/"],
     ["a .invalid host", "https://a.invalid/"],
     ["an .internal host", "http://metadata.google.internal/"],
     ["an .onion host", "https://abc.onion/"],
@@ -155,7 +156,7 @@ describe("ADR-038 review: hosts, text, the answer and the keyed hash", () => {
     expect(ok(PublicCheckUrl, u)).toBe(false);
   });
   it("takes an IDN host in its punycode form", () => {
-    expect(ok(PublicCheckUrl, "https://xn--bcher-kva.example/")).toBe(true);
+    expect(ok(PublicCheckUrl, "https://xn--bcher-kva.de/")).toBe(true);
   });
   it.each([
     ["zero-width spaces", "\u200b".repeat(8)],
@@ -182,7 +183,7 @@ describe("ADR-038 review: hosts, text, the answer and the keyed hash", () => {
     expect(ok(PublicCheckResponse, a)).toBe(true);
     expect(ok(PublicCheckResponse, { ...a, verdict: null })).toBe(false);
     expect(ok(PublicCheckResponse, { ...a, state: "done" })).toBe(false);
-    const { verification_id: _, ...noId } = a;
+    const noId = Object.fromEntries(Object.entries(a).filter(([k]) => k !== "verification_id"));
     expect(ok(PublicCheckResponse, noId)).toBe(false);
   });
   it("keys expected_sha256 by the salt over the folded text (a fixed vector)", () => {
