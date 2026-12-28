@@ -51,7 +51,12 @@ describePg("R6-14d: a users row with no person cannot approve (real Postgres)", 
     app = pgx.app;
     for (const k of ["A", "B"] as const) {
       const org = await createOrg(pgx.admin, k);
-      ten[k] = await withOrg(app, org, (tx) => tenant(tx, k, 30, org));
+      // The tenant's own approver has a person (made on the admin connection, as people is).
+      const [p] = await queryRows<{ id: string }>(
+        pgx.admin,
+        sql`insert into people (id, email) values (gen_random_uuid(), ${`r614d-${k.toLowerCase()}@example.com`}) returning id`,
+      );
+      ten[k] = await tenant(pgx.admin, k, 30, org, p?.id);
     }
   });
   afterAll(async () => {
