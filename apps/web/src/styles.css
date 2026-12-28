@@ -631,7 +631,8 @@ dd {
 /* What the page says about the state of a request. */
 [role="alert"] {
   border-left: 4px solid var(--accent);
-  background: #fbeee8;
+  /* A token, so dark mode gets its own (R6-12j: a fixed light tint was 1.03:1 under light text). */
+  background: var(--lr-color-danger-soft);
   padding: 10px 14px;
   border-radius: 8px;
 }
