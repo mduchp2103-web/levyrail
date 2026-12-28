@@ -94,6 +94,17 @@ const object = (v: unknown, name: string): Record<string, unknown> => {
   const parsed: unknown = typeof v === "string" ? parseJson(v) : v;
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
     throw new ParameterError(`${name} must be a JSON object`);
+  // the SDK refuses these too, but there an error no longer says that nothing was sent
+  try {
+    JSON.stringify(parsed, (_key, x: unknown) => {
+      if (typeof x === "number" && !Number.isFinite(x))
+        throw new ParameterError(`${name} holds a number that is too large for JSON`);
+      return x;
+    });
+  } catch (e) {
+    if (e instanceof RangeError) throw new ParameterError(`${name} is nested too deeply`);
+    throw e;
+  }
   return parsed as Record<string, unknown>;
 };
 const LIST_FILTERS: Record<string, string> = {
