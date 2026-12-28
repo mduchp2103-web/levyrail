@@ -62,11 +62,13 @@ const EstimatedCost = z
     message: "a cost condition names lte_micros or gte_micros",
   })
   // A window with gte above lte matches nothing: on a DENY rule that is a silent hole.
+  // (a refinement also runs when a member's own pattern failed, so it reads only amounts: `BigInt`
+  // of anything else throws out of `safeParse`, and the pattern's error is the one to show)
   .refine(
     (c) =>
-      c.gte_micros === undefined ||
-      c.lte_micros === undefined ||
-      BigInt(c.gte_micros) <= BigInt(c.lte_micros),
+      !NonNegativeMicros.safeParse(c.gte_micros).success ||
+      !NonNegativeMicros.safeParse(c.lte_micros).success ||
+      BigInt(c.gte_micros ?? 0) <= BigInt(c.lte_micros ?? 0),
     { message: "gte_micros must not be above lte_micros", path: ["gte_micros"] },
   );
 
