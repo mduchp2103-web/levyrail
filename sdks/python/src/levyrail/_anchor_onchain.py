@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -158,6 +159,30 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def _urllib_post(url: str, body: bytes, timeout: float) -> tuple[int, bytes]:
+    """One POST, ended within about twice ``timeout`` whatever the source does (R6PY-6): urllib
+    bounds each wait, and a source that drips the head of its answer a byte at a time never lets one
+    wait run out, so the whole call runs in a helper thread that the caller stops waiting for. The
+    helper ends by itself when its socket is closed by the source or its own waits run out."""
+    result: list[tuple[int, bytes]] = []
+    failure: list[BaseException] = []
+
+    def work() -> None:
+        try:
+            result.append(_post_once(url, body, timeout))
+        except BaseException as e:  # carried to the caller's thread
+            failure.append(e)
+
+    worker = threading.Thread(target=work, daemon=True)
+    worker.start()
+    worker.join(2 * timeout)
+    if result:
+        return result[0]
+    if failure:
+        raise failure[0]
+    raise _SourceError("too slow")
+
+
+def _post_once(url: str, body: bytes, timeout: float) -> tuple[int, bytes]:
     # the scheme is https, or http for a loopback host, checked by check_anchor_on_chain first
     request = urllib.request.Request(  # noqa: S310
         url, data=body, method="POST", headers={"Content-Type": "application/json"}
