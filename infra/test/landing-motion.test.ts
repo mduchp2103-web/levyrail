@@ -37,13 +37,13 @@ describe("home page motion illustrations", () => {
     for (const s of [
       "Copy the install prompt",
       "Your agent adds Levyrail",
-      "Approve its first action",
+      "Check its first result",
       "The agent never approves for you.",
     ])
       expect(f).toContain(s);
     const connect = text(/<section id="connect"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "");
     expect(connect).toContain(
-      "Copy one prompt, let your agent add Levyrail, and approve its first action.",
+      "Copy one prompt, let your agent add Levyrail, and check its first result.",
     );
     const section = text(/<div id="start"[\s\S]*?<\/figure>/.exec(html)?.[0] ?? "");
     expect(section).not.toMatch(/\bminutes?\b|\bseconds?\b/i);

@@ -49,7 +49,9 @@ describe("the public words claim no more than the product does", () => {
       "Levyrail checks the result itself where it can read it back.",
     );
     const faq = raw("faq.html");
-    expect(faq.match(/then verified where Levyrail can read the result back\./g)).toHaveLength(2);
+    expect(
+      text("faq.html").match(/then verified where Levyrail can read the result back\./g),
+    ).toHaveLength(2);
     expect(faq).not.toMatch(/token, then verified\. /);
     expect(raw("levyrail-vs-agent-observability.html")).not.toMatch(
       /checks the result at the source, keeps/,

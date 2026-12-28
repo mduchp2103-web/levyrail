@@ -43,7 +43,7 @@ describe("home page: verify only (#connect)", () => {
     expect(t).toContain("01 · Connect");
     expect(t).toContain("Keep your agents. Add the proof.");
     expect(t).toContain(
-      "Copy one prompt, let your agent add Levyrail, and approve its first action. No plan needed.",
+      "Copy one prompt, let your agent add Levyrail, and check its first result. No plan needed.",
     );
     expect(t).toContain(
       "Pay per verification, and agents that pay by themselves over x402: planned.",
