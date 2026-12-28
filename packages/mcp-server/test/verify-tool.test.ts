@@ -19,6 +19,7 @@ import {
 
 const KEY = "lr_test_abcd1234_" + "K".repeat(43);
 const VID = "3f2c9d1e-5b7a-4c80-9a21-0d4e6f8a1b2c";
+const OTHER = "01900000-0000-7000-8000-0000000000ff";
 const SINCE = "2026-12-23T11:59:00.000Z";
 const ARGS = {
   type: "notion.create_page",
@@ -209,6 +210,38 @@ describe("get_verification and the instructions", () => {
     const c = await connect(sdk);
     const r = await call(c, "get_verification", { verification_id: VID });
     expect(read).toEqual([VID]);
+    expect(r.content[0]?.text).toContain("[levyrail] VERIFIED notion.create_page");
+  });
+
+  // R7TS-3: the line speaks for the write that was asked about, so a reply about another one gives none
+  it.each([
+    ["another id", { ...done("VERIFIED"), verification_id: OTHER }],
+    ["a state that is not known", { ...done("VERIFIED"), state: "failed" }],
+  ])("a reply with %s has no verdict", async (_what, reply) => {
+    const c = await connect(stub(() => Promise.resolve(reply)).sdk);
+    const r = await call(c, "get_verification", { verification_id: VID });
+    expect(r.content[0]?.text).toMatch(/^\[levyrail\] No verdict for the write\. Not confirmed\./);
+    expect(JSON.parse(r.content[1]?.text ?? "")).toEqual(reply);
+  });
+
+  it.each(["VERIFIED", "MISMATCH", "reading"])(
+    "verify gives no verdict from a reply about another type (%s)",
+    async (verdict) => {
+      const reply =
+        verdict === "reading"
+          ? { ...done("VERIFIED"), type: "slack.post_message", state: "reading", verdict: null }
+          : { ...done(verdict), type: "slack.post_message" };
+      const c = await connect(stub(() => Promise.resolve(reply)).sdk);
+      const r = await call(c, "verify", ARGS);
+      expect(r.content[0]?.text).toMatch(
+        /^\[levyrail\] No verdict for notion\.create_page\. Not confirmed\./,
+      );
+    },
+  );
+
+  it("an id asked in capitals is the same id", async () => {
+    const c = await connect(stub(() => Promise.resolve(done("VERIFIED"))).sdk);
+    const r = await call(c, "get_verification", { verification_id: VID.toUpperCase() });
     expect(r.content[0]?.text).toContain("[levyrail] VERIFIED notion.create_page");
   });
 

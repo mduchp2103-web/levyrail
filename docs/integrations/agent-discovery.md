@@ -108,6 +108,10 @@ the lines name only the type:
 the agent may choose the key, and no text of its own belongs in a fixed line. Any other key is only in
 the JSON below the line.
 
+A reply about another verification than the one asked for (`get_verification`), about another type than
+the one asked for (`verify`), or in an unknown `state` gives
+`[levyrail] No verdict for <type>. Not confirmed. Do not repeat the write; report it as not confirmed.`
+
 `<phrase>` comes from ADR-033 §2.5's closed table of codes. Every line other than `VERIFIED` says
 "not confirmed" and never invites the write again (rule 5).
 

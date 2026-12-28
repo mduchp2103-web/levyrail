@@ -149,9 +149,18 @@ const safe = (re: RegExp, v: unknown): string | null =>
  * The fixed line of agent-discovery §3.1 for an answer of `POST` or `GET /v1/verifications`. It
  * names only the type, the verdict, the id and a phrase from ADR-033 §2.5's closed table, never
  * content. Every line but VERIFIED says "not confirmed" and never invites the write again (rule 5).
+ * A reply about another verification than `askedId`, or (when the type is known, so with no
+ * `askedId`) about another type, or in an unknown state, has no verdict here.
  */
-export function verificationLine(reply: unknown, askedType: string): string {
-  const r = isRecord(reply) ? reply : {};
+export function verificationLine(reply: unknown, askedType: string, askedId?: string): string {
+  const got = isRecord(reply) ? reply : {};
+  const asked =
+    askedId === undefined
+      ? got.type === undefined || got.type === askedType
+      : typeof got.verification_id === "string" &&
+        got.verification_id.toLowerCase() === askedId.toLowerCase();
+  const known = got.state === undefined || got.state === "done" || got.state === "reading";
+  const r = asked && known ? got : {};
   const type = safe(TYPE, r.type) ?? askedType;
   const id = safe(VID, r.verification_id);
   const verdict = r.verdict;
@@ -600,7 +609,10 @@ export function createServer(client: LevyrailClient, options: ServerOptions): Mc
         try {
           const reply = await client.getVerification(verification_id);
           return {
-            content: [text(verificationLine(reply, "the write")), text(asJson(reply))],
+            content: [
+              text(verificationLine(reply, "the write", verification_id)),
+              text(asJson(reply)),
+            ],
           };
         } catch (e) {
           return { isError: true, content: [text(JSON.stringify(failure(e, null)))] };
