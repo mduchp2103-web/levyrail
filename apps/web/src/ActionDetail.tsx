@@ -37,13 +37,17 @@ import { Icon } from "./ui/Icon.js";
 import { Time } from "./ui/Time.js";
 import { VerificationBadge } from "./StateBadge.js";
 import { APPROVALS_PATH } from "./routes.js";
+import { KILL_SWITCH_CHANGED } from "./PauseAll.js";
+import type { AccountApi } from "./planned-account.js";
 import { HIDDEN_NOTICE, Marked, hasHidden } from "./hidden-marks.js";
 
 type Api = Pick<LevyrailApi, "getAction" | "getActionReceipt" | "decideApproval"> &
   // Without it the page offers no cancel (a caller that cannot cancel does not get the button).
   Partial<Pick<LevyrailApi, "cancelAction">> &
   // Same for the settlement of an UNKNOWN delegated action (docs/lev-005/screen-resolve.md).
-  Partial<ResolutionApi>;
+  Partial<ResolutionApi> &
+  // Without it an action waiting to run never says the agents are paused (R7-12c).
+  Partial<Pick<AccountApi, "getKillSwitch">>;
 type State =
   | { readonly kind: "loading" }
   | { readonly kind: "missing" }
@@ -254,6 +258,36 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
     load();
   }, [load]);
 
+  // R7-12c: an action that waits for its agent says so only while the agents may run. The
+  // switch is read with each fresh read of such an action, and again when it is changed here;
+  // a switch that cannot be read claims nothing (the line stays as it was).
+  const waitsToRun =
+    state.kind === "ready" &&
+    state.kept !== true &&
+    state.status.status.authorization === "AUTHORIZED" &&
+    state.status.status.execution === "NOT_STARTED";
+  const [paused, setPaused] = useState(false);
+  useEffect(() => {
+    setPaused(false);
+    const read = api.getKillSwitch;
+    if (!waitsToRun || read === undefined) return undefined;
+    let live = true;
+    const again = () => {
+      read().then(
+        (k) => {
+          if (live) setPaused(k.org.state === "on" || k.global.state === "on");
+        },
+        () => undefined, // a lost read keeps what was last read
+      );
+    };
+    again();
+    window.addEventListener(KILL_SWITCH_CHANGED, again);
+    return () => {
+      live = false;
+      window.removeEventListener(KILL_SWITCH_CHANGED, again);
+    };
+  }, [api, waitsToRun, state]);
+
   async function decide(decision: "approve" | "reject", shownHash: string) {
     if (deciding.current || checking || sending !== null) return;
     deciding.current = true;
@@ -447,9 +481,11 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
     ? null
     : expired
       ? "The time to run this action has passed."
-      : approval !== null
-        ? "Approved. Waiting for the agent to run it."
-        : "Allowed by the policy. Waiting for the agent to run it.";
+      : paused
+        ? `${approval !== null ? "Approved" : "Allowed by the policy"}. All agents are paused, so it runs only after they are resumed.`
+        : approval !== null
+          ? "Approved. Waiting for the agent to run it."
+          : "Allowed by the policy. Waiting for the agent to run it.";
   const rows = splitTechnical(
     targetRows(target, snapshot.content, status.status.authorization === "AUTHORIZED"),
   );
