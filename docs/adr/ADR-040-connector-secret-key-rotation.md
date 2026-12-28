@@ -54,6 +54,11 @@ is a bigger event than the thing it protects.
    re-seal still opens with the old key. After a leak the secrets themselves (the provider
    tokens and application passwords) are replaced at their providers; rotating the sealing key is
    the second step, not the first.
+   **The key that wraps the personal-data keys (`LEVYRAIL_PII_KEK`) is out of scope.** It is a
+   different key, held by a different part of the code, and only one of it can be loaded today.
+   Rotating it needs its own text (a two-key load and a re-wrap of the small per-subject data
+   keys, not of the data); R9-4 stays open for that key, owner C1, and this ADR does not close it
+   for it.
 7. **No schema change is expected.** The four tables already store `key_id`, and their update
    path exists (`connector_secrets_same_org` allows an update). If C1 finds a table that forbids
    the update, that is a migration, C1's, with its own two-tenant test.
