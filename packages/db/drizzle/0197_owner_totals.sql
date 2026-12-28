@@ -12,12 +12,17 @@
 --   day it was recorded. `other` is every answer but VERIFIED and MISMATCH, no answer yet included.
 -- * receipt: of an action or a verification, counted once: on the day of its first signature, of its
 --   first publication, and of the first anchoring of a batch that holds it. An erasure deletes
---   the anchor leaves of verifications: those receipts are then neither anchored nor waiting.
+--   the signatures of the account's actions and the anchor leaves of its verifications: the first
+--   are then not signed receipts, the second neither anchored nor waiting. Publications stay.
 -- * jobs_waiting of a day: the verifications that had no answer when the day ended (a job row keeps
---   no time at which it was done). now.jobs_waiting: jobs of every queue that are due and not taken;
+--   no time at which it was done). now.jobs_waiting: due and not taken in the queues jobs,
+--   verification_jobs, *_sign_jobs and receipt_anchor_jobs (not the outboxes of mail and chat);
 --   jobs_stuck: due, or held past their lease, for more than 10 minutes.
--- * error: an execution that ended FAILED or UNKNOWN (an action once a day), or a verification
---   whose read could not be made.
+-- * error: an execution that became FAILED or UNKNOWN (an action once on each day it did), or a
+--   verification whose read could not be made.
+-- The sets of accounts are made once and joined: a membership test in a filter is repeated for
+-- each account as soon as the set does not fit in work_mem. Nested loops are off for the same
+-- reason: the planner knows no sizes of the sets, and every join here is on equal ids.
 -- * the org of public checks (ADR-038) is no account; its checks are counted.
 DO $$ BEGIN
   CREATE ROLE levyrail_owner_read NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;
@@ -47,6 +52,7 @@ LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
 SET timezone = 'UTC'
 SET jit = off
+SET enable_nestloop = off
 AS $$
   WITH t AS (SELECT now() AS now, current_date AS today),
   day AS MATERIALIZED (
@@ -185,10 +191,13 @@ AS $$
       'errors_24h', (SELECT count(*) FROM errors WHERE at > t.now - interval '24 hours')),
     'funnel', (
       SELECT jsonb_build_object('accounts', count(*),
-          'first_check', count(*) FILTER (WHERE a.id IN (SELECT account FROM checks)),
-          'first_signed_receipt', count(*) FILTER (WHERE a.id IN (SELECT account FROM receipts)),
-          'made_public', count(*) FILTER (WHERE a.id IN (SELECT account FROM published)))
-        FROM account a WHERE a.erased_at IS NULL),
+          'first_check', count(c.account), 'first_signed_receipt', count(r.account),
+          'made_public', count(p.account))
+        FROM account a
+        LEFT JOIN (SELECT DISTINCT account FROM checks) c ON c.account = a.id
+        LEFT JOIN (SELECT DISTINCT account FROM receipts) r ON r.account = a.id
+        LEFT JOIN (SELECT DISTINCT account FROM published) p ON p.account = a.id
+       WHERE a.erased_at IS NULL),
     'sources', (
       SELECT jsonb_agg(jsonb_build_object('source', f.source, 'checks_7d', f.n7, 'checks_30d', f.n30,
                                           'checks_90d', f.n90) ORDER BY f.i)
@@ -201,10 +210,10 @@ AS $$
     'apart', jsonb_build_object(
       'test_orgs', (SELECT count(*) FROM org WHERE test),
       'sandbox_accounts', (SELECT count(*) FROM account a
-                            WHERE a.erased_at IS NULL
-                              AND a.id NOT IN (SELECT account FROM activity)
-                              AND a.id IN (SELECT o.account FROM public.actions s JOIN org o ON o.id = s.org_id
-                                          WHERE s.sandbox)),
+                             JOIN (SELECT DISTINCT o.account FROM public.actions s JOIN org o ON o.id = s.org_id
+                                    WHERE s.sandbox) u ON u.account = a.id
+                             LEFT JOIN (SELECT DISTINCT account FROM activity) x ON x.account = a.id
+                            WHERE a.erased_at IS NULL AND x.account IS NULL),
       'checks', (SELECT count(*) FROM all_checks WHERE apart)))
   FROM t;
 $$;

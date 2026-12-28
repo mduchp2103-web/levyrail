@@ -1,4 +1,4 @@
-// REAL POSTGRES: migration 0196 (ADR-005 §18). owner_totals() gives the owner's page the totals of
+// REAL POSTGRES: migration 0197 (ADR-005 §18). owner_totals() gives the owner's page the totals of
 // the whole service and nothing else, to one role. Accounts A and B (each with its own site, agent
 // and keys), a client org of A, a test org and the org of public checks. Every case reads the
 // totals before and after its rows and compares the difference. Times are set by the owner with
@@ -25,7 +25,7 @@ interface Totals {
   apart: Counts;
 }
 
-describePg("owner_totals() and its role (0196, real Postgres)", () => {
+describePg("owner_totals() and its role (0197, real Postgres)", () => {
   let pgx: FreshPostgres;
   let x: AnchorLeafWorld;
   beforeAll(async () => {
@@ -120,6 +120,16 @@ describePg("owner_totals() and its role (0196, real Postgres)", () => {
       ),
     );
 
+  /** Marks org `id` as erased `ago` days before today at 03:00 UTC. */
+  const erasedAt = (id: string, ago: number) =>
+    x.raw((c) =>
+      c.query(
+        `insert into org_content_erasures (org_id, erased_at, erasure_request_id)
+         values ($1, date_trunc('day', now(), 'UTC') - $2 * interval '1 day' + interval '3 hours', gen_random_uuid())`,
+        [id, ago],
+      ),
+    );
+
   /** A closed copy of `k`'s action, made now by org `org`. */
   const copyAction = async (k: "A" | "B", org: string, sandbox: boolean) => {
     const id = randomUUID();
@@ -207,6 +217,23 @@ describePg("owner_totals() and its role (0196, real Postgres)", () => {
     expect(seen).toEqual([["now.active_7d"], ["now.active_7d"], ["now.active_prev_7d"], ["now.active_prev_7d"], []]); // prettier-ignore
   });
 
+  it("days are UTC whatever the session's time zone is", async () => {
+    await check(caller("A"), 1);
+    const c = await pgx.adminPool.connect();
+    try {
+      await c.query("begin read only");
+      const seen: string[] = [];
+      for (const zone of ["UTC", "Pacific/Kiritimati", "Pacific/Pago_Pago"]) {
+        await c.query(`set local timezone = '${zone}'`);
+        seen.push((await c.query<{ t: string }>("select owner_totals()::text as t")).rows[0]?.t ?? "");
+      }
+      expect(new Set(seen).size).toBe(1);
+    } finally {
+      await c.query("rollback");
+      c.release();
+    }
+  }); // prettier-ignore
+
   it("a check of a client org counts for the account that holds it", async () => {
     const holder = await org({});
     const client = await org({ parent: holder });
@@ -224,6 +251,8 @@ describePg("owner_totals() and its role (0196, real Postgres)", () => {
       await check(caller("B"), 4);
     });
     expect(Object.keys(c).filter((k) => k.startsWith("jobs_waiting")).sort()).toEqual(["jobs_waiting@4", "jobs_waiting@5"]); // prettier-ignore
+    expect(c).toMatchObject({ "checks_verified@5": 1, "checks_verified@4": 1 });
+    expect(c["checks_verified@3"]).toBeUndefined();
     const open = await change(() => check(caller("B"), 1, { verdict: null }));
     expect(open).toMatchObject({ "jobs_waiting@1": 1, "jobs_waiting@0": 1, "checks_other@1": 1 });
   });
@@ -257,6 +286,11 @@ describePg("owner_totals() and its role (0196, real Postgres)", () => {
     });
     expect(c).toMatchObject({ "errors@3": 1, "checks_mismatch@2": 1, "wordpress.checks_7d": 1 });
     expect(Object.keys(c).filter((k) => /^(checks|errors)/.test(k)).sort()).toEqual(["checks_mismatch@2", "errors@3"]); // prettier-ignore
+    // Each of the two bad ends is an error without the other.
+    for (const to of ["FAILED", "UNKNOWN"]) {
+      const one = await copyAction("B", x.ten.B.org, false);
+      expect(await change(() => event(x.ten.B.org, one, 90, "execution", "DISPATCHING", to, 4))).toEqual({ "errors@4": 1 }); // prettier-ignore
+    }
     // The same story of a sandbox action moves `apart` only.
     await x.raw((q) => q.query("update actions set sandbox = true where id = $1", [real]));
     const moved = await change(async () => {
@@ -270,6 +304,9 @@ describePg("owner_totals() and its role (0196, real Postgres)", () => {
     const c = await change(() => copyAction("A", id, true));
     expect(c).toEqual({ "apart.sandbox_accounts": 1 });
     expect(await change(() => check(caller("A", id), 1))).toMatchObject({ "apart.sandbox_accounts": -1 }); // prettier-ignore
+    const gone = await org({});
+    await copyAction("A", gone, true);
+    expect(await change(() => erasedAt(gone, 0))).toMatchObject({ "apart.sandbox_accounts": -1 });
   });
 
   it("errors: a check whose read could not be made, on the day of its answer", async () => {
@@ -302,6 +339,7 @@ describePg("owner_totals() and its role (0196, real Postgres)", () => {
       await publish("receipt", x.ten.A.org, x.ten.A.action, 3);
       await publish("receipt", x.ten.A.org, x.ten.A.action, 2, false);
       await publish("receipt", x.ten.A.org, x.ten.A.action, 1);
+      await publish("verification", x.ten.B.org, v.verification, 3, false);
       await publish("verification", x.ten.B.org, v.verification, 2);
     });
     expect(shown).toEqual({
@@ -349,11 +387,13 @@ describePg("owner_totals() and its role (0196, real Postgres)", () => {
     ]);
   }); // prettier-ignore
 
-  it("an erased account is no account from then on; its checks and signatures stay counted", async () => {
+  it("an erased account is no account from then on; what the erasure keeps stays counted", async () => {
     await check(caller("B"), 1);
+    await check(caller("B"), 8);
     const c = await change(() => x.erase("B"));
     expect(c).toMatchObject({ "accounts@0": -1, "now.accounts": -1, "funnel.accounts": -1, "funnel.first_check": -1 }); // prettier-ignore
     expect(c["now.active_7d"]).toBe(-1);
+    expect(c["now.active_prev_7d"]).toBe(-1);
     // Its verification's anchor leaf is deleted: that receipt is not anchored, and waits for nothing.
     expect(c["receipts_anchored@1"]).toBe(-1);
     expect(c["now.anchor_waiting"]).toBeUndefined();
@@ -362,6 +402,16 @@ describePg("owner_totals() and its role (0196, real Postgres)", () => {
         /^(accounts@[1-9]|checks_|receipts_signed|new_accounts)/.test(k),
       ),
     ).toEqual([]);
+    // The erasure deletes the signatures of an action's receipt: it is no longer a signed one.
+    const a = await change(() => x.erase("A"));
+    expect(a).toMatchObject({ "receipts_signed@5": -1, "now.anchor_waiting": -1 });
+    expect(Object.keys(a).filter((k) => /^(checks_|receipts_public)/.test(k))).toEqual([]);
+    // On the days before its erasure it was an account.
+    const old = await org({ ago: 6 });
+    expect(await change(() => erasedAt(old, 3))).toEqual({
+      "accounts@3": -1, "accounts@2": -1, "accounts@1": -1, "accounts@0": -1,
+      "now.accounts": -1, "funnel.accounts": -1,
+    }); // prettier-ignore
   });
 
   it("jobs: due and not taken are waiting; due or held past the lease for over ten minutes are stuck", async () => {
@@ -376,13 +426,62 @@ describePg("owner_totals() and its role (0196, real Postgres)", () => {
       );
     expect(await change(() => job("queued", "1 hour", null))).toEqual({});
     expect(await change(() => job("queued", "-1 minute", null))).toEqual({ "now.jobs_waiting": 1 });
+    expect(await change(() => job("queued", "-9 minutes", null))).toEqual({
+      "now.jobs_waiting": 1,
+    });
     expect(await change(() => job("queued", "-11 minutes", null))).toEqual({ "now.jobs_waiting": 1, "now.jobs_stuck": 1 }); // prettier-ignore
     expect(await change(() => job("claimed", "-1 hour", "1 minute"))).toEqual({});
     expect(await change(() => job("claimed", "-1 hour", "-11 minutes"))).toEqual({
       "now.jobs_stuck": 1,
     });
     expect(await change(() => job("done", "-1 hour", null))).toEqual({});
+    // Every queue counts.
+    const org = `'${x.ten.B.org}', gen_random_uuid()`;
+    for (const [table, columns, values] of [
+      ["verification_jobs", "org_id, verification_id", org],
+      ["verification_sign_jobs", "org_id, verification_id", org],
+      ["evidence_pack_sign_jobs", "org_id, action_id, audience", `${org}, 'private'`],
+      ["confirmation_sign_jobs", "org_id, confirmation_id", org],
+      ["receipt_anchor_jobs", "kind", "'anchor_build'"],
+    ]) {
+      const due = () =>
+        x.raw((c) =>
+          c.query(
+            `insert into ${table ?? ""} (id, ${columns ?? ""}, status, run_after, created_at)
+             values (gen_random_uuid(), ${values ?? ""}, 'queued', now() - interval '1 minute', now())`,
+          ),
+        );
+      expect([table, await change(due)]).toEqual([table, { "now.jobs_waiting": 1 }]);
+    }
   });
+
+  it("stays quick with many accounts and little memory: no step is accounts times rows", async () => {
+    await x.raw((c) =>
+      c.query(
+        `with o as (insert into organizations (id, kind, name, created_at)
+                    select gen_random_uuid(), 'platform', 'n', now() - interval '40 days' from generate_series(1, 6000) returning id)
+         insert into verifications (id, org_id, agent_id, api_key_id, type, provider, since, tier, wait,
+             idempotency_key, request_sha256, expected_sha256, state, created_at)
+         select gen_random_uuid(), o.id, $1, $2, 'notion.create_page', 'notion', now(), 'lite', 'sync', gen_random_uuid()::text,
+             repeat('a', 64), repeat('b', 64), 'reading', now() - n * interval '1 day'
+           from o, generate_series(1, 5) n`,
+        [x.ten.A.agent, x.ten.A.keys[0]],
+      ),
+    );
+    const c = await pgx.adminPool.connect();
+    try {
+      await c.query("begin read only");
+      await c.query("set local work_mem = '64kB'");
+      await c.query("set local statement_timeout = '15s'");
+      const r = await c.query<{ n: string }>(
+        "select owner_totals()->'funnel'->>'first_check' as n",
+      );
+      expect(Number(r.rows[0]?.n)).toBeGreaterThanOrEqual(6000);
+    } finally {
+      await c.query("rollback");
+      c.release();
+    }
+  }, 60_000);
 
   /** Runs `text` as `role` in a read-only transaction; the SQLSTATE, or "ok". */
   const as = async (role: string, text: string): Promise<string> => {
@@ -431,7 +530,7 @@ describePg("owner_totals() and its role (0196, real Postgres)", () => {
 
   it("the migration refuses a role of that name that is not the plain group (0P000)", async () => {
     const file = await readFile(
-      new URL("../drizzle/0196_owner_totals.sql", import.meta.url),
+      new URL("../drizzle/0197_owner_totals.sql", import.meta.url),
       "utf8",
     );
     const guard = file.split("--> statement-breakpoint").find((s) => s.includes("must not have"));
