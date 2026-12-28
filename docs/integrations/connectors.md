@@ -208,10 +208,6 @@ after the moment your execution token was issued, compared by the whole second a
 (an older refund of the same payment proves nothing; one stamped in the very same second as the
 token cannot be told from an earlier one, so it is not verified); and no other action of your org was already verified by that refund.
 
-**The `reason` is not compared.** It is part of what a person approved, but the read does not check
-it: a refund made with another reason is still `verified`, and the receipt does not say so. The same
-holds for the `reason` of a Shopify refund: only what the list above names is checked.
-
 Otherwise the action stays `self_reported` with the reason visible and is **never** `verified`:
 
 | What the read showed                                       | Receipt                                                                         |
@@ -226,6 +222,10 @@ Otherwise the action stays `self_reported` with the reason visible and is **neve
 
 A contradiction is shown plainly, never softened into a pass, and nothing is resent. The stored
 evidence is ids, statuses, amounts and times only: no card, no customer name, no message body.
+
+**The `reason` is not compared.** It is part of what a person approved, but the refund's reason is
+not read from Stripe and is not in the evidence: a refund made with another reason is still
+`verified`, and the receipt cannot show the difference.
 
 If your agent never reported an id (it crashed after the call), Levyrail looks for one refund of the
 payment, with the same amount and currency, made after the token: the evidence then says
@@ -268,6 +268,9 @@ Levyrail reads the order's refunds and shows `verified` only if the refund belon
 every refund transaction succeeded, the transactions add up to the amount and currency, and it was
 created after your token (by the second; the token's own second proves nothing), and no other action already used it. The table above
 applies unchanged; Shopify's `pending` is pending; `failure` and `error` are a `mismatch`.
+
+**The `reason` is not compared**: it is for the approver only, is not read from Shopify and is never
+in the evidence, so a refund made with another reason is still `verified`.
 
 ## `notion.update_page`
 
