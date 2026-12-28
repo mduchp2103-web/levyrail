@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, or } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 import { sqlStateOf } from "../receipt-signer.js";
 import { actions } from "../schema.js";
@@ -8,9 +8,15 @@ import { stopBeforeDispatch } from "./transitions.js";
 /** The most actions one call looks at (the caller asks again with `next`). */
 export const CANCEL_KEY_ACTIONS_LIMIT = 50;
 
-/** Where a call left off: the last action it looked at, in (created_at, id) order. */
+/**
+ * Where a call left off: the last action it looked at, in (created_at, id) order. `createdAt` is
+ * the column's exact stamp as text (UTC, microseconds): a JS Date keeps only milliseconds, so the
+ * last row would compare as still after the cursor and come back (R7-C7-2). Pass back only the
+ * `next` a call returned: the stamp is cast as it is, so a route that takes a cursor from a
+ * client validates it first (as `list.ts` does).
+ */
 export interface CancelKeyCursor {
-  readonly createdAt: Date;
+  readonly createdAt: string;
   readonly id: string;
 }
 
@@ -57,7 +63,10 @@ export async function cancelOpenActionsOfKey(
   const limit = o.limit ?? CANCEL_KEY_ACTIONS_LIMIT;
   const after = o.after;
   const open = await db
-    .select({ id: actions.id, createdAt: actions.createdAt })
+    .select({
+      id: actions.id,
+      createdAt: sql<string>`(${actions.createdAt} AT TIME ZONE 'UTC')::text || '+00'`,
+    })
     .from(actions)
     .where(
       and(
@@ -67,10 +76,7 @@ export async function cancelOpenActionsOfKey(
         inArray(actions.executionStatus, ["NOT_STARTED", "QUEUED"]),
         after === undefined
           ? undefined
-          : or(
-              gt(actions.createdAt, after.createdAt),
-              and(eq(actions.createdAt, after.createdAt), gt(actions.id, after.id)),
-            ),
+          : sql`(${actions.createdAt}, ${actions.id}) > (${after.createdAt}::timestamptz, ${after.id}::uuid)`,
       ),
     )
     .orderBy(asc(actions.createdAt), asc(actions.id))
