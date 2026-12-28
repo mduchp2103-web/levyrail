@@ -1,6 +1,6 @@
 /**
  * One request to the API and what came back (docs/api-spec-v1.md §1.6–§1.8). This file sends a
- * request once: it never sends one again. The loop that does, by `decideRetry`, is the next PR; this
+ * request once: it never sends one again. The loop that does is the client's, by `decideRetry`; this
  * hands it, for each attempt, either the value or the failure and the error to throw.
  *
  * What it keeps from going wrong (hard rule 5): the bearer key goes only to an https address (or
