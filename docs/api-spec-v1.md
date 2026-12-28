@@ -2597,6 +2597,14 @@ their codes. The receipt does not change (ADR-017 §2.7).
 | `POST /v1/api-keys`             | Body `{ "kind": "agent", "agent_name", "sandbox"? }` or `{ "kind": "human" }`. `201` an `ApiKey` plus `key`, **shown once**. No `Idempotency-Key`. |
 | `POST /v1/api-keys/{id}/revoke` | `200` the `ApiKey` with `revoked_at`; already revoked → `200`, same body; another org's id → the generic `404`. Revocation is immediate.           |
 
+Revoking a key also cancels the actions it proposed that have not started, except a person's undo:
+one cancel each, with its own event, as the signed-in person, in bounded batches inside the
+request's time budget. This is best effort: an action already claimed by the worker, dispatching
+or holding an execution token is not cancelled, and the same `200` comes when the bound, the
+deadline or a failed batch left actions open. A second `revoke` of a key already revoked goes on
+with what the first left, and each action can also be cancelled on its own (§3.3). The request
+and the answer do not change (ADR-005 §19).
+
 `ApiKey`: `id`, `prefix` (`lr_live_xxxxxxxx` or `lr_test_xxxxxxxx`), `kind` (`agent` or `human`),
 `agent_name` (agent keys) or `user` (`{ id, display_name }`, human keys), `scopes`, `created_at`,
 `revoked_at` (null while live), and `sandbox` (§4.16: a boolean, always present; `true` only on a
@@ -3503,8 +3511,12 @@ another tenant's: the **same generic `404`**. The body `PublicVerificationV1` is
 | `object_sha256`                                        | Plain sha256 of `<provider>:<id>`: it binds the object and does not hide a short id                                          |
 | `signature`                                            | `{ "kid", "jws" }`: the newest stored signature whose `kid` is not revoked, checked offline with `verifyVerificationReceipt` |
 | `published_at`                                         | The `occurred_at` of the publishing row that stands (never `since`)                                                          |
+| `host`                                                 | Only for `web.page_contains`, and **not signed** (below)                                                                     |
 
-Never: `external`, `expected`, the object's id or URL, the account, or any tenant, client, user,
+`host` (ADR-038 §2.5): the host of the checked address, lower case, an IDN in its `xn--` form,
+absent once the address is cleared. The signature covers a hash of the full address, not the host.
+
+Never: `external`, `expected`, the object's id or URL (a page check's `host` is the one exception), the account, or any tenant, client, user,
 agent, key or site id. Not in this version: `anchors` (none while anchoring is off, until January
 2027), `confirmations` and a public evidence pack. The JWS shows its whole signed payload
 (ADR-032 §3.6a lists what that adds), and the publish dialog says so before the person confirms.

@@ -946,6 +946,9 @@ main.auth-card {
   display: inline-flex;
   align-items: center;
   min-block-size: var(--lr-tap-target);
+  /* The tap area stays 44 px, but no longer sets the line's height (C12 on #2816): with it, a
+     linked step's state sat 35 px under its label and an unlinked step's 24 px. */
+  margin-block: calc((1lh - var(--lr-tap-target)) / 2);
 }
 .setup-mark {
   display: inline-block;
@@ -955,7 +958,12 @@ main.auth-card {
 .setup-checklist li[data-state="done"] .setup-mark {
   color: var(--ok);
 }
+/* A step's state has a line of its own, under the label (R7-C6-1, C6 8160883284): at 390 px
+   "…first action: Checking…" took two lines and "…: Done" one, so the list jumped when the
+   answer came. The padding is the mark's width and the space after it. */
 .setup-state {
+  display: block;
+  padding-inline-start: calc(1.25rem + 0.25em);
   color: var(--muted);
 }
 
@@ -2390,4 +2398,28 @@ article.is-sending > :not(.decision-bar) {
 .callback-ask .lr-btn.lr-btn {
   white-space: normal;
   max-inline-size: 100%;
+}
+
+/* R6-12e (C12 8148813015; WCAG 1.4.10): on a screen at most 480 px high, a laptop at 200% zoom
+   or more or a phone on its side, the decision bar and the phone's bottom bar stay in the page
+   flow. Fixed and sticky, with the top bar, they covered 62% of the action page at 640×360 and
+   87% at 320×180. Nothing keeps room for them then: their height, the page's padding and the
+   scroll padding drop back. */
+@media (max-height: 480px) {
+  .decision-bar {
+    position: static;
+  }
+  .lr-bottombar {
+    position: static;
+  }
+  :root:root {
+    --lr-bottombar-height: 0px;
+  }
+  .lr-app-page {
+    padding-bottom: var(--lr-space-4);
+  }
+  html,
+  html:has(.decision-bar) {
+    scroll-padding-block-end: var(--lr-space-2);
+  }
 }

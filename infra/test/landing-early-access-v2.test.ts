@@ -92,7 +92,7 @@ describe("/early-access, the home page's look", () => {
   it('the Turnstile box is light and fits the card: data-theme="light", data-size="flexible"', () => {
     // Cloudflare's box turned black on a phone in dark mode; the page is light only.
     expect(page).toContain(
-      '<div class="cf-turnstile" data-sitekey="" data-language="en" data-theme="light" data-size="flexible"></div>',
+      '<div class="cf-turnstile" data-sitekey="" data-language="en" data-theme="light" data-size="flexible" data-action="early-access"></div>',
     );
     expect(page).toContain('<textarea id="use" name="use" maxlength="1000" rows="2"></textarea>');
   });
