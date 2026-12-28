@@ -16,7 +16,7 @@ describe.each(["USD", "EUR"])("the cost columns of a receipt in %s", (currency) 
       <CostTable cost={{ currency, lines: [], total: { state: "pending", known_micros: "0" } }} />,
     );
     expect(title("Estimated")).toBe("Set before it ran; the cell says on what basis");
-    expect(title("Metered")).toBe("Measured after it ran; the cell says on what basis");
+    expect(title("Metered")).toBe("Recorded after it ran; the cell says on what basis");
     for (const name of ["Estimated", "Metered"]) {
       expect(title(name)).not.toMatch(/most this could cost|provider/);
     }

@@ -84,7 +84,7 @@ const HINTS: Partial<Record<(typeof COLUMNS)[number], string>> = {
   // the hint claims none.
   Estimated: "Set before it ran; the cell says on what basis",
   Reserved: "Held from the budget before it ran",
-  Metered: "Measured after it ran; the cell says on what basis",
+  Metered: "Recorded after it ran; the cell says on what basis",
   Reconciled: "Matched against the provider's bill",
   "Best known": "Reconciled if known, else metered",
 };
