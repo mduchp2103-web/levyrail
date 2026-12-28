@@ -42,7 +42,7 @@ function setup(org: string, content: unknown) {
 }
 
 const proposed = () => {
-  const card = screen.getByRole("heading", { name: "Proposed content" }).closest(".lr-card");
+  const card = screen.getByRole("heading", { name: "Proposed by the agent" }).closest(".lr-card");
   if (card === null) throw new Error("no Proposed content card");
   return card;
 };
