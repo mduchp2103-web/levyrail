@@ -63,23 +63,6 @@ BEGIN
     RAISE EXCEPTION 'connector binding: the actor is not a user of the organization of this session'
       USING ERRCODE = 'insufficient_privilege';
   END IF;
-  -- F10-1 (ADR-029 §2.3, ADR-030 §2): the binding completes a connect flow this org's user began
-  -- from a live session, for this provider. The flow is single use; with none, nothing moves.
-  IF p_state_hash IS NULL OR p_state_hash !~ '^[0-9a-f]{64}$' THEN
-    RAISE EXCEPTION 'connector binding: no connect flow for this binding'
-      USING ERRCODE = 'insufficient_privilege';
-  END IF;
-  UPDATE public.oauth_flows x SET consumed_at = clock_timestamp()
-    WHERE x.state_hash = p_state_hash AND x.purpose = 'connect' AND x.provider = p_provider
-      AND x.org_id = o AND x.user_id = p_actor_user
-      AND x.consumed_at IS NULL AND x.expires_at > clock_timestamp()
-    RETURNING x.id INTO flow;
-  IF flow IS NULL OR NOT EXISTS (
-       SELECT 1 FROM public.oauth_flows x
-        WHERE x.id = flow AND public.oauth_connect_allowed(x.org_id, x.user_id, x.session_id)) THEN
-    RAISE EXCEPTION 'connector binding: no connect flow for this binding'
-      USING ERRCODE = 'insufficient_privilege';
-  END IF;
   IF num_nulls(p_id, p_provider, p_label, p_host) > 0 THEN
     RAISE EXCEPTION 'connector binding: id, provider, label and host are required'
       USING ERRCODE = 'check_violation';
@@ -96,6 +79,23 @@ BEGIN
   IF p_provider NOT IN ('discord', 'teams') THEN
     RAISE EXCEPTION 'connector binding: only discord and teams are bound'
       USING ERRCODE = 'check_violation';
+  END IF;
+  -- F10-1 (ADR-029 §2.3, ADR-030 §2): the binding completes a connect flow this org's user began
+  -- from a live session, for this provider. The flow is single use; with none, nothing moves.
+  IF p_state_hash IS NULL OR p_state_hash !~ '^[0-9a-f]{64}$' THEN
+    RAISE EXCEPTION 'connector binding: no connect flow for this binding'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  UPDATE public.oauth_flows x SET consumed_at = clock_timestamp()
+    WHERE x.state_hash = p_state_hash AND x.purpose = 'connect' AND x.provider = p_provider
+      AND x.org_id = o AND x.user_id = p_actor_user
+      AND x.consumed_at IS NULL AND x.expires_at > clock_timestamp()
+    RETURNING x.id INTO flow;
+  IF flow IS NULL OR NOT EXISTS (
+       SELECT 1 FROM public.oauth_flows x
+        WHERE x.id = flow AND public.oauth_connect_allowed(x.org_id, x.user_id, x.session_id)) THEN
+    RAISE EXCEPTION 'connector binding: no connect flow for this binding'
+      USING ERRCODE = 'insufficient_privilege';
   END IF;
   -- A fresh snapshot after each lock: another org's rows are read as committed.
   IF current_setting('transaction_isolation') <> 'read committed' THEN
