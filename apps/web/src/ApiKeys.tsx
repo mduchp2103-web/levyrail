@@ -242,7 +242,7 @@ export function ApiKeys({
         <p role="alertdialog" aria-label="Confirm revoke" ref={dialog} tabIndex={-1}>
           Revoke {toConfirm.prefix}… (
           {toConfirm.kind === "agent" ? toConfirm.agent_name : "human key"})? Requests with this key
-          are refused at once.{" "}
+          are refused at once. This cannot be undone.{" "}
           <button
             type="button"
             data-variant="danger"

@@ -79,6 +79,12 @@ export function PublicLink({ api, actionId }: { api: PublicationApi; actionId: s
         A public link shows part of this receipt to anyone who has it. It never shows the ids of
         your workspace, people, agents or keys, nor any credential.
       </p>
+      {/* What leaves the workspace, before the one tap that publishes it (R10-F12). */}
+      <p className="public-link-shows">
+        It shows what the action was, where it ran, when it was approved, run and checked, and its
+        cost. It stays public until you withdraw it, and copies someone already saved stay as they
+        are.
+      </p>
       {/* One live region, always present, so each change is announced. */}
       <p role="status">
         {busy && "Working…"}
