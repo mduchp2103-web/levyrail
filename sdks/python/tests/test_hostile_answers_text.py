@@ -47,3 +47,57 @@ def test_a_2xx_that_is_not_utf8_is_not_read_with_replacement_characters(fake: Fa
     with pytest.raises(LevyrailError) as e:
         c.usage.get()
     assert e.value.code == "invalid_response"
+
+
+# ---- the same rule on a change of state (hard rule 5) and on the non-2xx path --------------------
+
+
+def _latin1_problem(status: int) -> Any:
+    raw = b'{"code": "policy_changed", "title": "caf\xe9", "status": %d}' % status
+    return reply(status, raw, **{"Content-Type": "application/problem+json"})
+
+
+def test_a_keyed_create_answered_2xx_with_non_utf8_is_unknown_and_sent_once(fake: Fake) -> None:
+    from test_send import CREATE, fails, setup
+
+    bad = reply(201, b'{"action_id": "\xe9"}')
+    s, _ = setup(fake, bad, bad, bad)
+    e = fails(s, CREATE)
+    assert e.code == "invalid_response" and e.outcome_unknown is True
+    assert e.idempotency_key == "key-1" and len(fake.seen) == 1
+
+
+def test_a_plain_write_answered_2xx_with_non_utf8_is_unknown_and_a_read_is_not(
+    fake: Fake,
+) -> None:
+    from test_send import GET, PLAIN, fails, setup
+
+    bad = reply(200, b'{"plan": "fr\xe9e"}')
+    s, _ = setup(fake, bad)
+    assert fails(s, PLAIN).outcome_unknown is True
+    s, _ = setup(fake, bad, bad, bad)
+    assert fails(s, GET).outcome_unknown is False
+
+
+def test_a_non_2xx_that_is_not_utf8_keeps_the_bare_answer_path(fake: Fake) -> None:
+    from test_send import PLAIN, fails, setup
+
+    html = reply(502, b"<html>caf\xe9</html>", **{"Content-Type": "text/html"})
+    s, _ = setup(fake, html)
+    e = fails(s, PLAIN)
+    assert (e.code, e.status, e.outcome_unknown) == ("unknown", 502, True)
+    s, _ = setup(fake, _latin1_problem(409))
+    e = fails(s, PLAIN)
+    assert (e.code, e.status) == ("policy_changed", 409)
+
+
+def test_a_deny_stays_a_deny_even_when_the_answer_also_says_denied(fake: Fake) -> None:
+    body = {
+        "action_id": ID,
+        "snapshot_hash": "a" * 64,
+        "policy": {"decision": "DENY"},
+        "authorization_status": "DENIED",
+    }
+    assert "DENY: do not do this action." in _note(fake, body)
+    allow = _note(fake, {**body, "policy": {"decision": "ALLOW"}})
+    assert "ALLOW: policy allows" not in allow and "not allowed" in allow
