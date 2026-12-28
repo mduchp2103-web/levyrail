@@ -100,7 +100,7 @@ contract has none) is read as a `Decimal`, never a `float`.
 - It waits at least `Retry-After` (seconds or an HTTP date); a longer wait than `max_wait_ms` is left to
   you (`e.retry_after_seconds`), and one it cannot read ends the retrying.
 - It never follows a redirect (code `unexpected_redirect`), refuses an id that is not a UUID before
-  sending, makes `list_all` raise `invalid_response` at a repeated or empty cursor or at a page that is not a page, answers `invalid_response` to a 2xx that is not an object or a list, and does not read an
+  sending, makes `list_all` raise `invalid_response` at a repeated or empty cursor or at a page that is not a page, answers `invalid_response` to a 2xx that is not an object (no route of the API answers a list), and does not read an
   answer over 1 MiB (an evidence pack: 25 MiB). Only an `application/problem+json` answer is taken for the API's own.
 
 The tests run the shared cases of `tests/contract/vectors/retry.json` and `retry-after.json`, and the
