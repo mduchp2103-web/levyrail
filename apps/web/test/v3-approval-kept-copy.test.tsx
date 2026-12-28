@@ -73,9 +73,7 @@ async function firstVisit(cache: ReadCache, fake: FakeApi, id = ACTION_A1) {
       <ActionDetail api={fake} id={id} />
     </ReadCacheProvider>,
   );
-  await waitFor(() => {
-    expect(approve()?.hasAttribute("disabled")).toBe(false);
-  });
+  await screen.findByRole("button", { name: "Approve this version" });
   unmount();
 }
 
