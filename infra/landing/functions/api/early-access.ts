@@ -52,10 +52,10 @@ export function source(request: Request): string {
   try {
     utm = new URL(referer).searchParams.get("utm_source");
   } catch {
-    // not a URL: show it as it came
+    // not a URL: pageOf cuts it at its query or fragment
   }
   // Without a utm_source only the page is named, never its query or fragment: a query string can
-  // carry a token or another person's address (R8-7). A Referer that is not a URL is shown as it came.
+  // carry a token or another person's address (R8-7). Text that is not a URL is cut at its first ? or #.
   const value = utm !== null && utm.trim() !== "" ? `utm_source=${utm}` : pageOf(referer);
   return value.replace(/[\p{Cc}\u2028\u2029]+/gu, " ").slice(0, 200);
 }
