@@ -21,7 +21,15 @@ try {
 }
 const handle = createHttpHandler(config, { rate });
 
-const server = createServer((incoming, outgoing) => {
+// Node's own bounds, for what never reaches the handler: headers that do not end, and the rest of a
+// request that was answered without reading it (the handler bounds the body itself, more tightly)
+const TIMES = {
+  headersTimeout: 10_000,
+  requestTimeout: 15_000,
+  connectionsCheckingInterval: 2_000,
+};
+
+const server = createServer(TIMES, (incoming, outgoing) => {
   // The whole listener is inside the try: nothing a client sends can throw out of it. Only the
   // path is read from the URL (the base is fixed), never the client's Host header.
   void (async () => {
