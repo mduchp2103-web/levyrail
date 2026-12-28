@@ -2262,6 +2262,13 @@ dl.approval-facts > div.approval-fact:last-child {
 .decision-bar > p {
   margin: 0;
 }
+/* R6-12f: a control tabbed to stops above the bar (and the phone's tab bar), never under it. The
+   bar's height is measured by the page (ActionDetail.tsx) while the bar shows. */
+html:has(.decision-bar) {
+  scroll-padding-block-end: calc(
+    var(--lr-bottombar-height, 0px) + var(--lr-decision-bar-height, 0px) + var(--lr-space-2)
+  );
+}
 /* The version left, the buttons right (coordinator 8113982825, 8). */
 .decision-bar > .decision-buttons {
   margin-inline-start: auto;
