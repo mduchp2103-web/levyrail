@@ -27,4 +27,13 @@ describe("the setup list's state words (R7-C6-1)", () => {
   it("starts the state where the step's label starts, after the mark", () => {
     expect(rule(".setup-state")).toMatch(/padding-inline-start:\s*calc\(1\.25rem \+ 0\.25em\)/);
   });
+
+  // C12 on #2816: a linked step's 44 px link set its line's height, so its state sat about 35 px
+  // under the label and an unlinked step's about 24 px. The link keeps its 44 px tap area; a
+  // negative block margin takes it back out of the line, so every state sits one line under.
+  it("keeps a step link's tap area out of the line's height", () => {
+    const link = rule(".setup-checklist li a");
+    expect(link).toMatch(/min-block-size:\s*var\(--lr-tap-target\)/);
+    expect(link).toMatch(/margin-block:\s*calc\(\(1lh - var\(--lr-tap-target\)\) \/ 2\)/);
+  });
 });

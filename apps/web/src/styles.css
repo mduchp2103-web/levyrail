@@ -946,6 +946,9 @@ main.auth-card {
   display: inline-flex;
   align-items: center;
   min-block-size: var(--lr-tap-target);
+  /* The tap area stays 44 px, but no longer sets the line's height (C12 on #2816): with it, a
+     linked step's state sat 35 px under its label and an unlinked step's 24 px. */
+  margin-block: calc((1lh - var(--lr-tap-target)) / 2);
 }
 .setup-mark {
   display: inline-block;
