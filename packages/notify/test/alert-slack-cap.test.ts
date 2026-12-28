@@ -12,10 +12,8 @@ const input = (actionType: string) => ({
   recordedAt: "2026-12-10T10:04:05.000Z",
   receiptUrl: "https://app.levyrail.com/actions/01900000-0000-7000-8000-0000000000aa",
 });
-const section = (actionType: string): string => {
-  const block = renderAlertSlack(buildMismatchAlert(input(actionType))).blocks[0];
-  return block !== undefined && "text" in block && block.text !== undefined ? block.text.text : "";
-};
+const section = (actionType: string): string =>
+  JSON.stringify(renderAlertSlack(buildMismatchAlert(input(actionType))).blocks[0]?.text?.text);
 
 describe("the Slack alert section stays within Slack's limit (R3-4)", () => {
   it("a type of the longest form the regex admits still fits", () => {
