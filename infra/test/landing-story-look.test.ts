@@ -26,12 +26,27 @@ describe("the landing's story: the look", () => {
     expect(log).toContain("You open the receipt");
     expect(log).toContain("Read at the source. Verified. Signed.");
     expect(log).not.toMatch(/Approved by you|You said yes/);
+    // The button the person presses is the receipt, not an approval (C7 8156048529 nit 2).
+    expect(html).toContain('<span class="ch-btn lp-a" aria-hidden="true">Open receipt</span');
   });
 
   it("sends the header's How it works to 02 Verify (C12 8147656090)", () => {
     const nav = /<nav class="nav"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
     expect(nav).toContain('<a href="#demo">How it works</a>');
     expect(nav).not.toContain('href="#how"');
+  });
+
+  it("prints the same link in every other page's header, from the generator (C7 8156048529 nit 1)", () => {
+    const gen = readFileSync(resolve(pub, "../data/render-header.py"), "utf8");
+    expect(gen).toContain('("/#demo", "How it works")');
+    expect(gen).not.toContain('("/#how", "How it works")');
+    for (const page of ["docs.html", "faq.html", "integrations.html", "early-access.html"]) {
+      const head = /<header class="top">[\s\S]*?<\/header>/.exec(
+        readFileSync(resolve(pub, page), "utf8"),
+      )?.[0];
+      expect(head, page).toContain('<a href="/#demo">How it works</a>');
+      expect(head, page).not.toContain('href="/#how"');
+    }
   });
 
   it("lists the checks before the rules in the footer", () => {
