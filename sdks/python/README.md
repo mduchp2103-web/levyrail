@@ -227,7 +227,9 @@ published, `pip install "./sdks/python[verify]"` from the repository.
 - `levyrail.verify_receipt(jws, jwks, expected_issuer=...)` checks one compact JWS off-line
   against a JWKS you hold (a saved copy of `GET /.well-known/levyrail-receipt-keys.json`, passed as
   the parsed JSON object: passing the file's text gives `unknown_kid`, not an error); it never
-  fetches a key. `expected_issuer` defaults to `levyrail.LEVYRAIL_ISSUER`
+  fetches a key; a JWKS key that lists a private member `d`, a `use` other than `sig` or `key_ops`
+  other than exactly `["verify"]` is treated as absent (`unknown_kid`; the same for verification
+  receipts and the receipts in an evidence pack). `expected_issuer` defaults to `levyrail.LEVYRAIL_ISSUER`
   (`https://api.levyrail.com`, also when `None`); the JWKS's `issuer` and the payload's `iss` must
   both equal it. It returns a frozen `SignatureVerdict`: `result` (`valid`, `valid_key_retired`,
   `key_revoked`, `unknown_kid`, `invalid_signature`, `malformed` or `wrong_issuer`), the header's
