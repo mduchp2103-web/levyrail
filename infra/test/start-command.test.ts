@@ -51,7 +51,15 @@ function runCmd(cmd: string[], entry: string): Promise<{ code: number | null; ou
       env: { PATH: dirname(process.execPath), NODE_ENV: "production" },
     });
     let out = "";
+    let err = "";
     let stopped = false;
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      fail(new Error(`no shutdown; stdout: ${out} stderr: ${err}`));
+    }, 15_000);
+    child.stderr.on("data", (d: Buffer) => {
+      err += d.toString();
+    });
     child.stdout.on("data", (d: Buffer) => {
       out += d.toString();
       if (!stopped && out.includes("ready")) {
@@ -61,6 +69,7 @@ function runCmd(cmd: string[], entry: string): Promise<{ code: number | null; ou
     });
     child.on("error", fail);
     child.on("close", (code) => {
+      clearTimeout(timer);
       done({ code, out });
     });
   });
