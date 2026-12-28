@@ -167,7 +167,12 @@ describe.skipIf(admin === undefined)("the owner page's login (real PostgreSQL)",
     ["the login may read a column", `grant select (email) on public.people to ${login}`, `revoke select (email) on public.people from ${login}`, /has direct privileges|has privileges on table public\.people/],
     ["the group may run another function", "grant execute on function public.ops_snapshot() to levyrail_owner_read", "revoke execute on function public.ops_snapshot() from levyrail_owner_read", /levyrail_owner_read can execute function public\.ops_snapshot\(\)/],
     ["the runtime role may read the totals", "grant execute on function public.owner_totals() to levyrail_app", "revoke execute on function public.owner_totals() from levyrail_app", /levyrail_app can execute public\.owner_totals\(\)/],
-    ["everyone may read the totals", "grant execute on function public.owner_totals() to public", "revoke execute on function public.owner_totals() from public", /levyrail_app can execute public\.owner_totals\(\)/],
+    ["a role that the job does not know may read the totals", "grant execute on function public.owner_totals() to levyrail_ops", "revoke execute on function public.owner_totals() from levyrail_ops", /levyrail_ops can execute public\.owner_totals\(\)/],
+    ["the group may not read the totals", "revoke execute on function public.owner_totals() from levyrail_owner_read", "grant execute on function public.owner_totals() to levyrail_owner_read", /levyrail_owner_read cannot execute public\.owner_totals\(\)/],
+    ["the group may pass its right on", "grant execute on function public.owner_totals() to levyrail_owner_read with grant option", "revoke grant option for execute on function public.owner_totals() from levyrail_owner_read", /levyrail_owner_read holds a privilege with grant option/],
+    ["the group may create objects", "grant create on schema public to levyrail_owner_read", "revoke create on schema public from levyrail_owner_read", /levyrail_owner_read can create objects in schema public/],
+    ["the group may make temporary objects", `grant temporary on database ${dbName} to levyrail_owner_read`, `revoke temporary on database ${dbName} from levyrail_owner_read`, /levyrail_owner_read can create temporary objects/],
+    ["everyone may read the totals", "grant execute on function public.owner_totals() to public", "revoke execute on function public.owner_totals() from public", /PUBLIC can execute public\.owner_totals\(\)/],
   ]; // prettier-ignore
   it.each(broken)(
     "fails the release when %s",
