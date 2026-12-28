@@ -39,6 +39,39 @@ function databaseUrlRight(url: string): boolean {
   }
 }
 
+/** The logins of the other roles of the API's own environment: the owner's page never uses one of them. */
+const OTHER_LOGINS = [
+  "levyrail_runtime",
+  "levyrail_auth_runtime",
+  "levyrail_worker_runtime",
+] as const;
+const OTHER_URLS = ["DATABASE_URL", "DATABASE_URL_AUTH", "MIGRATION_DATABASE_URL"] as const;
+
+function userOf(url: string | undefined): string | undefined {
+  if (url === undefined || url === "") return undefined;
+  try {
+    return decodeURIComponent(new URL(url).username).toLowerCase();
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * True when the owner's URL names the same login as the runtime, the auth or the migration URL of this
+ * environment, or one of the fixed runtime logins (ADR-005 §18: "never the runtime login"). The page
+ * would then read with a role that can do more than call the one function. Compared by user, never
+ * printed.
+ */
+function sameLoginAsAnother(
+  env: Readonly<Record<string, string | undefined>>,
+  url: string,
+): boolean {
+  const mine = userOf(url);
+  if (mine === undefined) return false;
+  const others = [...OTHER_LOGINS, ...OTHER_URLS.map((n) => userOf(env[n]))];
+  return others.some((u) => u !== undefined && u === mine);
+}
+
 export function ownerFromEnv(
   env: Readonly<Record<string, string | undefined>>,
   log: (line: string) => void,
@@ -76,7 +109,8 @@ export function ownerFromEnv(
     LEVYRAIL_OWNER_TOTP_SECRET: env.LEVYRAIL_OWNER_TOTP_SECRET ?? "",
   });
   if (secretOnly === null) wrong.push("LEVYRAIL_OWNER_TOTP_SECRET");
-  if (!databaseUrlRight(url)) wrong.push("LEVYRAIL_OWNER_DATABASE_URL");
+  if (!databaseUrlRight(url) || sameLoginAsAnother(env, url))
+    wrong.push("LEVYRAIL_OWNER_DATABASE_URL");
   if (config === null || wrong.length > 0) {
     log(`owner page off: ${[...new Set(wrong)].join(", ")} not set or not right`);
     return undefined;
