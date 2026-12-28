@@ -50,6 +50,14 @@ export function migrationFailure(
   newestRecorded: number,
 ): unknown {
   if (e instanceof MigrateError) return e;
+  // drizzle undoes a failed run itself. When that fails too, the session is gone, and the error of
+  // the `rollback` stands in the place of the first one. A cut at the very end may
+  // have come after the server's commit, so the line does not say that nothing was applied.
+  if (e instanceof Error && (e as { query?: unknown }).query === "rollback")
+    return new MigrateError(
+      `the connection was lost while the migrations ran (${failureCode(e) ?? "no code"}); all of this run's migrations were applied or none, and a new run is safe`,
+      { cause: e },
+    );
   const at = failedMigration(e, local, names, newestRecorded);
   const code = failureCode(e);
   if (at === null) return e;
