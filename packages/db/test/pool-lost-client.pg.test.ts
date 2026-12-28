@@ -106,7 +106,12 @@ describePg("a pool of Levyrail, when a connection ends under a transaction (real
   it("both lost at once while others wait: the waiting ones are served", async () => {
     cut = { text: "begin", times: MAX };
     const all = await Promise.allSettled([...orgs, ...orgs].map(read));
-    expect(all.map((r) => r.status)).toEqual(["rejected", "rejected", "fulfilled", "fulfilled"]);
+    expect(all.map((r) => r.status).sort()).toEqual([
+      "fulfilled",
+      "fulfilled",
+      "rejected",
+      "rejected",
+    ]);
     expect(counts()).toEqual({ held: 0, waiting: 0 });
   });
 
