@@ -267,15 +267,15 @@ describe("no verdict (§4 cases 7, 8)", () => {
     [refused(422, "object_required"), "rejected"],
     [refused(422, "sandbox_not_verifiable"), "rejected"],
     [refused(418, "teapot"), "rejected"],
-    [offline(), "levyrail_unavailable"],
     [refused(429, "quota_exceeded"), "quota_exceeded"],
-  ])("%s: the result comes back; only the last two pass under open", async (e, reason) => {
+    [offline(), "levyrail_unavailable"],
+  ])("%s: the result comes back; only the last passes under open", async (e, reason) => {
     for (const onNoVerdict of ["closed", "open"] as const) {
       const lr = handle(port({ A: [e] }).p, { onNoVerdict, minVerified: 0 });
       const out = await write(wrapOne(lr, pageTool().t), "A", "c1");
       expect(out.content).toMatch(/^\{"id":"p1"\}\n\n\[levyrail\] NOT CONFIRMED/);
       expect(lr.run.calls[0]?.outcome).toMatchObject({ state: "NOT_CHECKED", reason });
-      if (onNoVerdict === "open" && ["levyrail_unavailable", "quota_exceeded"].includes(reason))
+      if (onNoVerdict === "open" && reason === "levyrail_unavailable")
         expect(await lr.finish()).toMatchObject({ verified: 0, notChecked: ["create_page"] });
       else await expect(lr.finish()).rejects.toBeInstanceOf(LevyrailGateError);
     }
