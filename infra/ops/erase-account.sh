@@ -19,8 +19,9 @@
 #   the account locked: unlock it with account-lock.sh), then erases, then prints the rows per class
 #   and the id of the erasure_requests row.
 # * The e-mail address and the owner URL never go on a command line the script runs; LABEL and REASON
-#   are the operator's note (1 to 200 characters) and are stored with the request, never shown to the
-#   customer. A refusal is one line, "erase-account: refused: <code>", exit 3; the operator writes it
+#   are the operator's note (1 to 200 characters, no "@": they are kept for good, so no address in
+#   them) and are stored with the request, never shown to the customer. A refusal is one line,
+#   "erase-account: refused: <code>", exit 3; the operator writes it
 #   in the request file (the function cannot log what it rolls back).
 set -euo pipefail
 umask 077
@@ -69,6 +70,12 @@ else
   # The same limits the database function checks (1 to 200 characters); refuse early with a clear line.
   if (( ${#by} > 200 || ${#reason} > 200 )); then
     echo 'erase-account: --by and --reason are at most 200 characters.' >&2
+    exit 2
+  fi
+  # LABEL and REASON are kept for good with the request and its logs, which an erasure does not
+  # remove: an e-mail address in them would outlive it (R8-4). The line does not repeat them.
+  if [[ $by == *@* || $reason == *@* ]]; then
+    echo 'erase-account: --by and --reason must not contain an e-mail address (no "@"); write the request number instead.' >&2
     exit 2
   fi
 fi
