@@ -75,7 +75,7 @@ in the restored data. Do not type their passwords again by hand: the migration j
 
 ## 5. Look before you resume
 
-**The worker stays suspended until step 5.** An action that was approved, queued or being sent at the time of
+**The worker stays suspended until step 6.** An action that was approved, queued or being sent at the time of
 the backup, and was sent **after** it, reads in the restored database as still to send, with its job back.
 A running worker would claim that job and send the call a second time. That is the replay that hard rule 5
 forbids. So the order is: the switch, then C1's move, then the worker.
@@ -91,8 +91,13 @@ forbids. So the order is: the switch, then C1's move, then the worker.
    and says so on #5 with the count. An action that was `DISPATCHING` (the call may have gone out) moves
    to `UNKNOWN`, for read-only reconciliation or manual review. An action that was still `QUEUED` cannot
    move to `UNKNOWN` (the database refuses it): C1 cancels it (execution `NOT_STARTED`, authorization
-   `CANCELLED`, its job cancelled). A cancelled action may still have been sent after the backup, so C1
+   `CANCELLED`, its job cancelled). An approved action that is not queued yet (`AUTHORIZED`, `NOT_STARTED`;
+   mostly a delegated one) is past approval too, and its agent could ask for a new token once the switch is
+   off: it is cancelled and listed the same way. A cancelled action may still have been sent after the backup, so C1
    lists each one on #5 and checks its target by a read; one that was sent is written down for step 9.
+   Only a **managed** `DISPATCHING` action can be moved to `UNKNOWN` by hand. A delegated one leaves that
+   state by the expiry of its token or by its report, the database refuses anything else, and Levyrail sends
+   nothing for it: leave it.
    C1 writes the statements and tries them once on a copy first. Webhooks, mails, chat messages and anchor sends that were waiting at the backup are settled as step 6 says. **Do not
    continue before that line.** If C1 says the switch does not stop already queued jobs, keep the worker
    suspended until the settling is done.
@@ -107,6 +112,16 @@ forbids. So the order is: the switch, then C1's move, then the worker.
    So before this step C1 closes those rows and jobs for manual review, as for an action in `UNKNOWN`
    (hard rule 5: nothing whose outcome is unknown is sent again by itself), and says so on #5 with the
    count. An exception is decided on #5, not here.
+
+   **What was made and sent after the backup has no row in the restored database,** so nothing can be closed,
+   and the worker makes it again. Two groups: (a) an **on-chain anchor**: the build job finds a day without a
+   batch, builds it and sends a second transaction (and asks for a second timestamp where one is
+   configured); (b) the **weekly report mail**: queued again for the same week if the worker runs between
+   Monday 07:00 and Wednesday 07:00 UTC, because the key that allows one row a week went with the restore.
+   So, before this step: take `LEVYRAIL_ANCHOR_CHAINS` off `levyrail-worker` (with no chain it runs no
+   anchor pass) until the chain has been read for batches sent after the backup; and between Monday 07:00
+   and Wednesday 07:00 UTC resume the worker only when #5 has decided about the weekly mail.
+
 7. `levyrail-mcp` → **Resume Service**.
 8. When C1 has read the actions in `UNKNOWN` and the maintainer agrees on #5, C1 turns the switch off.
 9. Write on #5: the time of the backup, the time of the restore, what was lost, and every action
