@@ -375,6 +375,17 @@ describe("the gate's options and the remaining Python cases", () => {
     expect((await o.gate()).passed).toBe(true);
   });
 
+  it("open: an outage whose next attempt finds the quota spent no longer passes", async () => {
+    const quota = new LevyrailError({ status: 429, code: "quota_exceeded", title: "t" } as never);
+    const r = run(port([outage(), nf(1), quota, v("VERIFIED", 2)]).p, { onNoVerdict: "open" });
+    await write(r, "a");
+    await write(r, "b");
+    expect((await r.gate()).passed).toBe(false); // "b" was not found yet
+    const g = await r.gate();
+    expect([g.passed, g.verified, g.notChecked]).toEqual([false, 1, []]);
+    expect(g.calls[0]?.reason).toBe("quota_exceeded");
+  });
+
   it("report never sends an extra attempt", async () => {
     const { p, sent } = port([nf(), nf(2)]);
     const r = run(p, { gate: "report" });

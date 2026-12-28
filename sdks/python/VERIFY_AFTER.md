@@ -284,6 +284,6 @@ with no function of their own, cannot be wrapped: they are unmapped.
 - **`wait_ms`** only chooses `sync` or `async` for the call (0 is async). The server's sync wait is
   10 seconds and the client's own timeout bounds the call (issue #1869).
 - **Each verification counts on the org's quota**, the gate's extra attempts included.
-  **Once the quota is spent, no run passes a gate that needs a check, with `open` too,** until the
-  quota resets: an agent can use the quota up itself.
+  **A call refused because the quota is spent fails the gate, with `open` too,** until the quota
+  resets: an agent can use the quota up itself.
 - Levyrail is not affiliated with the authors of any agent framework.

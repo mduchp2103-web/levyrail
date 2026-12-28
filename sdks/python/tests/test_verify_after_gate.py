@@ -232,6 +232,19 @@ def test_7_open_never_lets_a_spent_quota_through() -> None:
     assert not run.gate().passed
 
 
+def test_7_open_an_outage_whose_next_attempt_finds_the_quota_spent_no_longer_passes() -> None:
+    down = LevyrailNetworkError(timed_out=False, outcome_unknown=True, attempts=3)
+    quota = LevyrailError(status=429, code="quota_exceeded", retryable=False, attempts=1)
+    missing, found = answer("NOT_FOUND", V1, "page_not_found"), answer("VERIFIED", V2)
+    run = run_of(Port([down, missing, quota, found]), on_no_verdict="open")
+    call(run)
+    call(run, "send_mail", "a@b.c")
+    assert not run.gate().passed  # the mail was not found yet
+    result = run.gate()
+    assert not result.passed and result.verified == 1 and result.not_checked == ()
+    assert result.calls[0].reason == "quota_exceeded"
+
+
 @pytest.mark.parametrize(
     "failure",
     [

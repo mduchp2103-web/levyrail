@@ -370,8 +370,8 @@ framework package then runs the same cases through its wrapping.
 8. **No verdict:** each of `400 validation_failed`, `401`, `403 forbidden_scope`, `404` (a wrong
    `account` from the run context), `409 idempotency_key_mismatch`, `422` (`invalid_since`,
    `object_required`, `sandbox_not_verifiable`), `429 quota_exceeded` and an unlisted status gives
-   `NOT_CHECKED` with its reason, and `rejected` never passes the gate. A reused `runId` in a new
-   process sends a new key. `after()` never throws into the tool.
+   `NOT_CHECKED` with its reason, and `rejected` and `quota_exceeded` never pass the gate. A reused
+   `runId` in a new process sends a new key. `after()` never throws into the tool.
 9. **The map:** a throwing `expected` gives `map_error` and no `POST`. A tool that threw gives no
    `POST` and `tool_failed`.
 10. **`unmapped: "block"`:** an unmapped tool is refused before it runs; a `readOnly` tool runs.
@@ -389,8 +389,7 @@ framework package then runs the same cases through its wrapping.
 17. **Streaming:** with streamed output, `required` ends with `LevyrailGateError` after the text.
 18. **A failed attempt keeps the verdict:** a stored `NOT_FOUND`, `MISMATCH`, `PENDING` or
     `UNVERIFIABLE` whose next attempt ends `NOT_CHECKED` (`levyrail_unavailable` or
-    `quota_exceeded`) still fails the gate under `onNoVerdict: open`. A `quota_exceeded` with no verdict
-    before it fails it too.
+    `quota_exceeded`) still fails the gate under `onNoVerdict: open`.
 19. **Evidence once:** the same write replayed counts once toward `minVerified`; two entries with one
     verification id count once; two different writes behind a reused call id count twice. A `GET`
     answer with another `verification_id` than the one asked for is ignored, and the call stays
@@ -439,7 +438,8 @@ put:
 2. **`minVerified`'s default:** `1` (proposed: "no done without a verified write"), or `0`, which
    lets a run with no mapped write pass.
 3. **`onNoVerdict`'s default:** `closed` (proposed: no verdict, no done), or `open`, so a Levyrail
-   outage or a spent quota never stops a customer's run.
+   outage or a spent quota never stops a customer's run (a spent quota was taken out of `open` on
+   28/12/2026, §2.3).
 4. **Python's packaging:** extras of the one `levyrail` package (proposed), or separate PyPI
    packages.
 5. **Who builds the Python packages:** C3, or the owner the coordinator names (7886360251 says
