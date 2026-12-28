@@ -515,19 +515,29 @@ export function Connectors({
 /** Where the verify calls are written: the landing's MCP, SDK, API and n8n tabs (C6's anchors). */
 const VERIFY_DOCS = "https://levyrail.com/#ctabs-h";
 
-/** "Next: check a result" (R7-12g): one live account is named; none or several, none is. */
-function NextStep({ live }: { live: readonly { readonly label: string }[] }) {
-  const only = live.length === 1 ? live[0] : undefined;
+/** The providers whose writes verify can check today (`notion.*`, `shopify.*`; C9 on R7-12g). */
+const VERIFIABLE: ReadonlySet<string> = new Set(["notion", "shopify"]);
+
+/**
+ * "Next: check a result" (R7-12g): one live account that verify can check is named; none,
+ * several or another provider's, none is. Words: C9.
+ */
+function NextStep({
+  live,
+}: {
+  live: readonly { readonly label: string; readonly provider: string }[];
+}) {
+  const only = live.length === 1 && VERIFIABLE.has(live[0]?.provider ?? "") ? live[0] : undefined;
   return (
     <section aria-labelledby="connectors-next" className="connectors-next">
       <h2 id="connectors-next">Next: check a result</h2>
       <p>
         {only === undefined
-          ? "Ask Levyrail to verify an action your agent did."
-          : `Ask Levyrail to verify an action in ${only.label}.`}
+          ? "Your agent can ask Levyrail to check what it wrote in a connected Notion or Shopify account."
+          : `Your agent can now ask Levyrail to check what it wrote in ${only.label}.`}
       </p>
       <p>
-        Call verify from where your agent runs: MCP, the Python or TypeScript SDK, the API, or n8n.{" "}
+        It calls verify from where it runs: MCP, the Python or TypeScript SDK, the API, or n8n.{" "}
         <a href={VERIFY_DOCS}>How to call verify</a>
       </p>
     </section>
