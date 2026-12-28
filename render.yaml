@@ -42,8 +42,9 @@ services:
     envVars:
       - key: LEVYRAIL_ENV
         value: production
-      # libuv's thread pool (default 4) also runs DNS lookups; slow DNS can fill it and hold up file and
-      # crypto work (F13-22). 16 raises the bound fourfold and changes no code. Read at process start.
+      # libuv runs at most half of its thread pool (default 4, so 2) as DNS lookups at once; a slow name
+      # keeps its slot after our deadline and delays every other lookup of the process (F13-22). 16 allows
+      # 8. Read at process start; typed by hand in Render (a Blueprint Sync is never run, see above).
       - key: UV_THREADPOOL_SIZE
         value: "16"
       # The runtime login role (member of levyrail_app only), created by levyrail-migrate:
@@ -239,8 +240,9 @@ services:
     envVars:
       - key: LEVYRAIL_ENV
         value: production
-      # libuv's thread pool (default 4) also runs DNS lookups; slow DNS can fill it and hold up file and
-      # crypto work (F13-22). 16 raises the bound fourfold and changes no code. Read at process start.
+      # libuv runs at most half of its thread pool (default 4, so 2) as DNS lookups at once; a slow name
+      # keeps its slot after our deadline and delays every other lookup of the process (F13-22). 16 allows
+      # 8. Read at process start; typed by hand in Render (a Blueprint Sync is never run, see above).
       - key: UV_THREADPOOL_SIZE
         value: "16"
       # The worker's own login role levyrail_worker_runtime (ADR-015 §2.4), same host and database as the API's,
