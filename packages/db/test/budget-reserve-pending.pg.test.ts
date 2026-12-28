@@ -1,17 +1,17 @@
 // REAL POSTGRES: what the reserve step (0113) counts as held once a hold is past its time (F13-7). An
 // operation that may have cost money (PENDING) keeps its whole hold until it is settled, so the next
 // reservation is refused when it does not fit beside it; a hold that never started (RESERVED) gives
-// its room back at its time. Two orgs, each with its budget.
+// its room back at its time. Each case has two orgs of its own, each with its budget.
 import { sql } from "drizzle-orm";
-import { afterAll, beforeAll, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
 import { budgets, withOrg } from "../src/index.js";
 import { tenant } from "./action-fixtures.js";
 import { type SpentTenant, spentKit } from "./budget-spent-fixtures.js";
 import { createOrg } from "./fixtures.js";
-import { type FreshPostgres, describePg, expectDbError, freshPostgres } from "./pg.js";
+import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 
 const LIMIT = 10_000n;
-type K = "A" | "B";
+type K = "A" | "B" | "C" | "D";
 
 describePg("a hold past its time and the next reservation (0113, real Postgres)", () => {
   let pgx: FreshPostgres;
@@ -20,7 +20,7 @@ describePg("a hold past its time and the next reservation (0113, real Postgres)"
 
   beforeAll(async () => {
     pgx = await freshPostgres();
-    for (const k of ["A", "B"] as const) {
+    for (const k of ["A", "B", "C", "D"] as const) {
       const org = await createOrg(pgx.admin, k);
       const t = await withOrg(pgx.app, org, (tx) => tenant(tx, k, 1, org));
       const [b] = await pgx.admin
@@ -35,13 +35,17 @@ describePg("a hold past its time and the next reservation (0113, real Postgres)"
   });
 
   /** Moves a whole hold two hours back, so its end (one hour) is past, as the wall clock would. */
-  const past = (op: string) =>
-    pgx.admin.transaction(async (tx) => {
+  const past = async (op: string) => {
+    const moved = await pgx.admin.transaction(async (tx) => {
       await tx.execute(sql`set local session_replication_role = replica`);
-      await tx.execute(
-        sql`update cost_reservations set created_at = created_at - interval '2 hours', expires_at = expires_at - interval '2 hours' where operation_id = ${op}::uuid`,
+      return queryRows<{ over: boolean }>(
+        tx,
+        sql`update cost_reservations set created_at = created_at - interval '2 hours', expires_at = expires_at - interval '2 hours'
+             where operation_id = ${op}::uuid returning expires_at < clock_timestamp() as over`,
       );
     });
+    expect(moved).toEqual([{ over: true }]);
+  };
   const refused = (k: K, cap: bigint) => expectDbError(hold(k, cap), /budget_exceeded/);
 
   it("PENDING keeps its whole hold, to the micro-unit; the other org has its own room", async () => {
@@ -52,13 +56,13 @@ describePg("a hold past its time and the next reservation (0113, real Postgres)"
     await hold("B", LIMIT);
   });
 
-  it("RESERVED gives its room back", async () => {
-    await past(await hold("A", 0n));
-    await refused("A", 1n);
-    await pgx.admin.execute(sql`update budgets set limit_micros = ${(2n * LIMIT).toString()}::bigint where id = ${ten.A.budget}::uuid`); // prettier-ignore
-    const op = await hold("A", LIMIT);
-    await refused("A", 1n);
+  it("RESERVED gives its room back, and no more than that", async () => {
+    const op = await hold("C", 6_000n);
+    await refused("C", 4_001n);
     await past(op);
-    await hold("A", LIMIT);
+    await refused("C", LIMIT + 1n);
+    await hold("C", LIMIT);
+    await refused("C", 1n);
+    await hold("D", LIMIT);
   });
 });
