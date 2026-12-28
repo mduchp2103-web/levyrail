@@ -107,6 +107,14 @@ const findKey = async (jwks: unknown, kid: string): Promise<UsableKey | null> =>
   if (matches.length !== 1) return null;
   const k = matches[0] as Record<string, unknown>;
   if (k["kty"] !== "OKP" || k["crv"] !== "Ed25519" || k["alg"] !== "EdDSA") return null;
+  // A public signing key, as published: no private member, and no other use named for it.
+  if (Object.hasOwn(k, "d") || (Object.hasOwn(k, "use") && k["use"] !== "sig")) return null;
+  const ops = k["key_ops"];
+  if (
+    Object.hasOwn(k, "key_ops") &&
+    !(Array.isArray(ops) && ops.length === 1 && ops[0] === "verify")
+  )
+    return null;
   // 43 characters before decoding, so an oversized `x` costs nothing.
   if (typeof k["x"] !== "string" || k["x"].length !== 43) return null;
   const x = fromBase64url(k["x"]);
