@@ -371,6 +371,7 @@ describePg("the queue of the evidence packs (real Postgres)", () => {
         await w.raw(sql`update evidence_pack_sign_jobs set status = ${status}, lease_until = null, claim_token = null
                          where id = ${j.job}::uuid`);
     };
+    const mine = (js: Job[]) => js.find((j) => j.audience === "private")?.job ?? "";
     for (const [t, other] of [
       [A, B],
       [B, A],
@@ -392,7 +393,7 @@ describePg("the queue of the evidence packs (real Postgres)", () => {
         const got = await claim(x);
         await end(got.filter((j) => j.audience !== "private"));
         await w.raw(sql`update evidence_pack_sign_jobs set lease_until = now() - interval '1 second', lapses = 9, claims = 12
-                         where id = ${got.find((j) => j.audience === "private")?.job ?? ""}::uuid`);
+                         where id = ${mine(got)}::uuid`);
         expect(await claim(x)).toEqual([]);
         // given up: the list from before the change is not current
         expect(await pending(t.org, kind, x)).toBe(true);
@@ -406,9 +407,20 @@ describePg("the queue of the evidence packs (real Postgres)", () => {
         expect(await pending(t.org, kind, x)).toBe(true);
         await end(next);
         expect(await pending(t.org, kind, x)).toBe(false);
-        // a job that ends without a list, but was not given up, leaves nothing pending
+        // given up once more; then a job that ends without a list, after nine lapses, leaves nothing pending
         await again(x);
-        await end(await claim(x), "cancelled");
+        const lapsed = await claim(x);
+        await w.raw(
+          sql`update evidence_pack_sign_jobs set lapses = 10, claims = 10 where id = ${mine(lapsed)}::uuid`,
+        );
+        await end(lapsed, "cancelled");
+        expect(await pending(t.org, kind, x)).toBe(true);
+        await again(x);
+        const nine = await claim(x);
+        await w.raw(
+          sql`update evidence_pack_sign_jobs set lapses = 9, claims = 9 where id = ${mine(nine)}::uuid`,
+        );
+        await end(nine, "cancelled");
         expect(await pending(t.org, kind, x)).toBe(false);
       }
   });

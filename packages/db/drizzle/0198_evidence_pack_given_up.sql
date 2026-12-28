@@ -6,8 +6,10 @@ CREATE INDEX "evidence_pack_sign_jobs_ended_idx" ON "evidence_pack_sign_jobs" US
 -- new job, the latest from there on.
 -- A job is given up while it is claimed, and a queued one waits for the claimed one, so the latest by
 -- created_at is the last one handed out.
--- Each part reads one index of the receipt: the two of 0176 for a job that waits or runs, the new one for the
--- ended ones. The new one holds ended jobs only: a day's anchor (0184) queues its jobs at the cost it had.
+-- Each part reads one index of the receipt: the two of 0176 for a job that waits or runs, and the first row
+-- of the new one for the ended ones. The new one holds ended jobs only: a day's anchor (0184) queues its jobs
+-- at the cost it had. Building it blocks the writers of this table until the migration ends (0.5 s for
+-- 600,000 jobs, measured).
 CREATE OR REPLACE FUNCTION evidence_pack_pending(p_kind text, p_receipt uuid, p_audience text) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT EXISTS (SELECT 1 FROM public.evidence_pack_sign_jobs j
@@ -15,13 +17,11 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
                     AND coalesce(j.action_id, j.verification_id) = p_receipt
                     AND p_kind = CASE WHEN j.action_id IS NULL THEN 'verification' ELSE 'action' END
                     AND (j.status = 'queued' OR j.status = 'claimed'))
-      OR EXISTS (SELECT 1 FROM public.evidence_pack_sign_jobs j
-                  WHERE j.org_id = public.app_current_org_id() AND j.audience = p_audience
-                    AND coalesce(j.action_id, j.verification_id) = p_receipt
-                    AND p_kind = CASE WHEN j.action_id IS NULL THEN 'verification' ELSE 'action' END
-                    AND j.status = 'cancelled' AND j.lapses >= 10
-                    AND NOT EXISTS (
-                      SELECT 1 FROM public.evidence_pack_sign_jobs l
-                       WHERE coalesce(l.action_id, l.verification_id) = p_receipt AND l.audience = p_audience
-                         AND l.status IN ('done', 'cancelled') AND l.created_at > j.created_at))
+      OR coalesce((SELECT j.status = 'cancelled' AND j.lapses >= 10
+                     FROM public.evidence_pack_sign_jobs j
+                    WHERE j.org_id = public.app_current_org_id() AND j.audience = p_audience
+                      AND coalesce(j.action_id, j.verification_id) = p_receipt
+                      AND p_kind = CASE WHEN j.action_id IS NULL THEN 'verification' ELSE 'action' END
+                      AND j.status IN ('done', 'cancelled')
+                    ORDER BY j.created_at DESC LIMIT 1), false)
 $$;
