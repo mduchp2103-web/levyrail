@@ -112,6 +112,8 @@ class Outcome:
     reason: str | None = None
     #: Of ``NOT_CHECKED`` / ``rejected``: the HTTP status and problem code of the refusal.
     status: int | None = None
+    #: Of ``NOT_CHECKED`` / ``rejected``: what is wrong, when the API named it by a code.
+    detail: str | None = None
 
 
 def safe_code(value: object) -> str | None:
@@ -139,7 +141,10 @@ def _reason_phrase(o: Outcome) -> str:
         status = o.status
         if isinstance(status, bool) or not isinstance(status, int) or not 100 <= status <= 599:
             return "Levyrail refused the check"
-        return f"Levyrail refused the check ({status}{' ' + code if code else ''})"
+        if not code:
+            return f"Levyrail refused the check ({status})"
+        why = safe_code(o.detail)
+        return f"Levyrail refused the check ({status} {code}{': ' + why if why else ''})"
     return _REASON_PHRASES.get(o.reason or "", "the outcome is not confirmed")
 
 

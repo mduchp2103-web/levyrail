@@ -144,7 +144,13 @@ def classify_error(exc: BaseException) -> Outcome:
             return Outcome("NOT_CHECKED", reason="quota_exceeded", status=429, code=code)
         if exc.status >= 500 or exc.status in (408, 429):
             return Outcome("NOT_CHECKED", reason="levyrail_unavailable")
-        return Outcome("NOT_CHECKED", reason="rejected", status=exc.status, code=code)
+        return Outcome(
+            "NOT_CHECKED",
+            reason="rejected",
+            status=exc.status,
+            code=code,
+            detail=text.safe_code(exc.detail),
+        )
     # a fault of the caller's own port: it never opens the gate
     return Outcome("NOT_CHECKED", reason="rejected", code="client_error")
 

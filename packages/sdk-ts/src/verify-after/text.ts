@@ -37,6 +37,8 @@ export interface Outcome {
   readonly reason?: NotCheckedReason | null;
   /** Of `NOT_CHECKED` / `rejected`: the HTTP status of the refusal. */
   readonly status?: number | null;
+  /** Of `NOT_CHECKED` / `rejected`: what is wrong with the request, when the API named it by a code. */
+  readonly detail?: string | null;
 }
 
 const SAME = "the connected account cannot see the object at the source";
@@ -115,7 +117,9 @@ function reasonPhrase(o: Outcome): string {
     const status = o.status;
     if (typeof status !== "number" || !Number.isInteger(status) || status < 100 || status > 599)
       return "Levyrail refused the check";
-    return `Levyrail refused the check (${String(status)}${code === null ? "" : ` ${code}`})`;
+    if (code === null) return `Levyrail refused the check (${String(status)})`;
+    const why = safeCode(o.detail);
+    return `Levyrail refused the check (${String(status)} ${code}${why === null ? "" : `: ${why}`})`;
   }
   return own(REASON_PHRASES, o.reason)
     ? (REASON_PHRASES[o.reason] as string)
