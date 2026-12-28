@@ -49,16 +49,26 @@ export function isSignedIn(a: unknown): a is SignedIn {
 export function Callback({
   api,
   onSignedIn,
+  // The App passes its own check, where an unknown answer counts as "may be live".
   sessionMayBeLive = () => api.hasSessionCookie?.() === true,
+  checkSession = () => api.request<unknown>("GET", "/v1/session"),
   onStay = () => {
     window.location.assign("/");
   },
+  onHolding = () => undefined,
 }: {
   api: ApiClient;
   onSignedIn: (s: SignedIn) => void;
   /** Whether a session cookie is there (the CSRF cookie that comes with it). */
   sessionMayBeLive?: () => boolean;
+  /**
+   * The session check. The App gives its raw client, so that the session guard's own answers to a
+   * 401 or a locked account do not take this page away while it asks.
+   */
+  checkSession?: () => Promise<unknown>;
   onStay?: () => void;
+  /** True while this page holds a link, so the App does not reload the session under it. */
+  onHolding?: (holding: boolean) => void;
 }) {
   const [error, setError] = useState<string | null>(null);
   // The signed-in address, or "" when a session may be live but the check could not say whose.
@@ -74,6 +84,9 @@ export function Callback({
     api.resetScope();
     api
       .request<unknown>("POST", "/v1/auth/magic-link/verify", { token: t })
+      .finally(() => {
+        onHolding(false);
+      })
       .then((answer) => {
         // The client does not check shapes; only a real session may reach the signed-in state.
         if (isSignedIn(answer)) onSignedIn(answer);
@@ -108,7 +121,7 @@ export function Callback({
                 : "Could not finish signing you in. Open the link from your e-mail again, or request a new one.",
         );
       });
-  }, [api, onSignedIn]);
+  }, [api, onSignedIn, onHolding]);
 
   useEffect(() => {
     if (started.current) return;
@@ -120,13 +133,14 @@ export function Callback({
       return;
     }
     token.current = t;
+    onHolding(true);
     if (!sessionMayBeLive()) {
       verify();
       return;
     }
     // Only a 401 says there is no session to replace. Any other answer or failure, with the cookie
     // there, asks too, without an address (C14 on F13-28).
-    api.request<unknown>("GET", "/v1/session").then(
+    checkSession().then(
       (s) => {
         setAsking(isSignedIn(s) ? s.user.email : "");
       },
@@ -135,11 +149,27 @@ export function Callback({
         else setAsking("");
       },
     );
-  }, [api, verify, sessionMayBeLive]);
+  }, [verify, sessionMayBeLive, checkSession, onHolding]);
+
+  const stay = () => {
+    token.current = null; // never posted
+    setAsking(null);
+    onHolding(false);
+    onStay();
+  };
 
   if (asking !== null)
     return (
-      <div role="alertdialog" aria-labelledby="callback-ask" className="callback-ask">
+      <div
+        role="alertdialog"
+        aria-labelledby="callback-ask"
+        className="callback-ask"
+        onKeyDown={(e) => {
+          if (e.key !== "Escape") return;
+          e.preventDefault();
+          stay();
+        }}
+      >
         <p id="callback-ask">
           {asking === "" ? (
             <>You may already be signed in on this browser.</>
@@ -155,10 +185,7 @@ export function Callback({
           <Button
             autoFocus // the safe default takes the focus
             variant="primary"
-            onClick={() => {
-              token.current = null;
-              onStay();
-            }}
+            onClick={stay}
           >
             Stay signed in
           </Button>{" "}

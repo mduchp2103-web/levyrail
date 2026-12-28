@@ -167,3 +167,128 @@ describe("the whole App, with a session cookie and a 401 (C14)", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 });
+
+/** The whole App over a scripted server, as app.test.tsx has it: anything else is no network. */
+async function app(script: Record<string, (() => Response)[]>) {
+  const { App } = await import("../src/App.js");
+  const { createApiClient } = await import("../src/api.js");
+  const keys: string[] = [];
+  const fetchImpl = (url: RequestInfo | URL, init?: RequestInit) => {
+    const key = `${init?.method ?? "GET"} ${url instanceof Request ? url.url : url.toString()}`;
+    keys.push(key);
+    const next = script[key]?.shift();
+    return next ? Promise.resolve(next()) : Promise.reject(new TypeError("network"));
+  };
+  const client = createApiClient(fetchImpl, () => "__Host-levyrail_csrf=csrf-a");
+  render(<App client={client} humanCheck={() => Promise.reject(new Error("not used"))} />);
+  const auth = () => keys.filter((k) => /\/v1\/(session|auth\/)/.test(k));
+  return { auth };
+}
+const reply = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+describe("the whole App with a live session (the independent review of #2755)", () => {
+  it.each([
+    ["a", "anna@a.example"],
+    ["b", "ben@b.example"],
+  ])(
+    "workspace %s: a refocus keeps the question, and Stay keeps the session",
+    async (org, email) => {
+      window.history.replaceState(null, "", "/auth/callback#token=tok-live");
+      const live = { ...session(email, org), locked: false };
+      const { auth } = await app({
+        "GET /v1/session": [() => reply(200, live), () => reply(200, live), () => reply(200, live)],
+      });
+      const ask = await screen.findByRole("alertdialog");
+      expect(ask.textContent).toContain(`You are signed in as ${email}.`);
+      // Looking at the mail tab and back: the App must not reload the session under the question.
+      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("visibilitychange"));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(screen.getByRole("alertdialog")).toBe(ask);
+      fireEvent.click(screen.getByRole("button", { name: "Stay signed in" }));
+      await screen.findByText(`Signed in as ${email} · Client ${org}`);
+      expect(window.location.pathname).toBe("/overview");
+      expect(auth()).not.toContain("POST /v1/auth/magic-link/verify");
+    },
+  );
+
+  it("a locked session's 403 asks without an address, and the link can still sign in", async () => {
+    window.history.replaceState(null, "", "/auth/callback#token=tok-locked");
+    const { auth } = await app({
+      "GET /v1/session": [() => reply(403, { code: "account_locked" })],
+      "POST /v1/auth/magic-link/verify": [
+        () => reply(200, { ...session("anna@a.example", "a"), csrf_token: "c" }),
+      ],
+    });
+    const ask = await screen.findByRole("alertdialog");
+    expect(ask.textContent).toContain("You may already be signed in on this browser.");
+    expect(screen.queryByText("This account is locked. Contact support.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Sign in with the link" }));
+    await screen.findByText("Signed in as anna@a.example · Client a");
+    expect(auth()).toEqual(["GET /v1/session", "POST /v1/auth/magic-link/verify"]);
+  });
+});
+
+describe("the question's other ways out (the independent review of #2755)", () => {
+  it("after Stay, nothing is left to post", async () => {
+    const { api, calls } = apiWith(session("anna@a.example", "a"));
+    render(
+      <Callback
+        api={api}
+        onSignedIn={() => undefined}
+        sessionMayBeLive={() => true}
+        onStay={() => undefined}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Stay signed in" }));
+    expect(screen.queryByRole("button", { name: "Sign in with the link" })).toBeNull();
+    expect(calls).toEqual(["GET /v1/session"]);
+  });
+
+  it("Escape is Stay", async () => {
+    const { api, calls } = apiWith(session("anna@a.example", "a"));
+    let stayed = 0;
+    render(
+      <Callback
+        api={api}
+        onSignedIn={() => undefined}
+        sessionMayBeLive={() => true}
+        onStay={() => (stayed += 1)}
+      />,
+    );
+    fireEvent.keyDown(await screen.findByRole("alertdialog"), { key: "Escape" });
+    expect(stayed).toBe(1);
+    expect(calls).toEqual(["GET /v1/session"]);
+  });
+
+  it("a 200 that is not a session asks, without an address", async () => {
+    const calls: string[] = [];
+    const api: ApiClient = {
+      resetScope() {},
+      request<T>(method: string, path: string): Promise<T> {
+        calls.push(`${method} ${path}`);
+        return Promise.resolve((path === "/v1/session" ? { user: {} } : LINKED) as T);
+      },
+    };
+    render(<Callback api={api} onSignedIn={() => undefined} sessionMayBeLive={() => true} />);
+    const ask = await screen.findByRole("alertdialog");
+    expect(ask.textContent).toContain("You may already be signed in on this browser.");
+    expect(calls).toEqual(["GET /v1/session"]);
+  });
+
+  it("under StrictMode: one check and one post", async () => {
+    const { StrictMode } = await import("react");
+    const { api, calls } = apiWith(null);
+    const seen: SignedIn[] = [];
+    render(
+      <StrictMode>
+        <Callback api={api} onSignedIn={(s) => seen.push(s)} sessionMayBeLive={() => true} />
+      </StrictMode>,
+    );
+    await waitFor(() => {
+      expect(seen).toEqual([LINKED]);
+    });
+    expect(calls).toEqual(["GET /v1/session", "POST /v1/auth/magic-link/verify"]);
+  });
+});
