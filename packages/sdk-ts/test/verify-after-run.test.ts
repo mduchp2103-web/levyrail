@@ -197,7 +197,7 @@ describe("refusals classified (ADR-033 §2.3)", () => {
     [401, "unauthorized", "unauthorized"],
     [403, "forbidden_scope", "unauthorized"],
     [429, "quota_exceeded", "quota_exceeded"],
-    [429, "rate_limited", "levyrail_unavailable"],
+    [429, "rate_limited", "rate_limited"],
     [503, "service_unavailable", "levyrail_unavailable"],
     [408, "request_timeout", "levyrail_unavailable"],
     [422, "invalid_since", "rejected"],

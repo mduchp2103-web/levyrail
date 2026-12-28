@@ -174,7 +174,16 @@ function useBarHeight(): (el: HTMLDivElement | null) => void {
   }, []);
 }
 
-export function ActionDetail({ api, id }: { api: Api; id: string }) {
+export function ActionDetail({
+  api,
+  id,
+  clientSwitch = false,
+}: {
+  api: Api;
+  id: string;
+  /** The page has the Clients switch at the top (the signed-in app): not found names it (R10-F11). */
+  clientSwitch?: boolean;
+}) {
   const cache = useReadCache();
   const [state, setState] = useState<State>(() => {
     const kept = cache.peek(keyOf(id));
@@ -397,7 +406,11 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       <>
         <h1>Action</h1>
         <p role="alert">
-          Not found. The action does not exist or is not visible to you.{" "}
+          {/* R10-F11, words C9 8147136500: another client's action reads as "not found", so say
+              where else it may be, and how to look there. */}
+          {clientSwitch
+            ? "Not found. This action does not exist, or it belongs to another client or workspace. To look there, switch with Clients at the top."
+            : "Not found. This action does not exist, or it belongs to a workspace you are not in."}{" "}
           <Link className="go" to={APPROVALS_PATH}>
             Back to approvals
           </Link>
@@ -639,7 +652,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
                   Offer ends
                 </dt>
                 <dd>
-                  <Time at={authorization.expires_at} />
+                  <Time at={authorization.expires_at} exact />
                 </dd>
               </>
             )}

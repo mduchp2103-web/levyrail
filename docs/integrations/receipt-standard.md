@@ -131,8 +131,7 @@ Levyrail members:
   member (`d`) is ever listed.
 - Retired and revoked keys stay listed permanently. Only a JWK with `kty` `OKP`, `crv` `Ed25519`,
   `alg` `EdDSA` and a 32-byte `x` is used; any other is treated as absent, and so is one that lists
-  a private member `d`, a `use` other than `sig`, or `key_ops` other than exactly `["verify"]` (the Python library checks this first; the
-  TypeScript one does not yet). A `status` a
+  a private member `d`, a `use` other than `sig`, or `key_ops` other than exactly `["verify"]`. A `status` a
   verifier does not know counts as `revoked`.
 - Staging and production never share a key: each key belongs to one issuer.
 

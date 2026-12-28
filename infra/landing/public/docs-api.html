@@ -24,7 +24,7 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-title" content="Levyrail" />
     <meta name="application-name" content="Levyrail" />
-    <link rel="stylesheet" href="/styles.css?v=42a9409050" />
+    <link rel="stylesheet" href="/styles.css?v=5729ae188e" />
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
@@ -146,9 +146,10 @@
           </p>
           <h2 id="approve">Approve it</h2>
           <p>
-            With <code>REQUIRE_APPROVAL</code>, a person approves it. From a script, a person&#x27;s
-            key approves the <code>snapshot_hash</code> the proposal returned. An agent key cannot
-            approve.
+            With <code>REQUIRE_APPROVAL</code>, a person approves it. A person approves in the
+            dashboard or, if you turn it on, in a linked chat account. From a script, a
+            person&#x27;s key approves the <code>snapshot_hash</code> the proposal returned. An
+            agent key cannot approve.
           </p>
           <div class="code" tabindex="0" role="group" aria-labelledby="approve">
             <pre><code>curl -sS -X POST &quot;https://api.levyrail.com/v1/approvals/$ACTION_ID/decision&quot; \
