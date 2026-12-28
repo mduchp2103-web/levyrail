@@ -1,4 +1,4 @@
-// The functions of a check of a public page without an account (ADR-038, migration 0196), as the app
+// The functions of a check of a public page without an account (ADR-038, migration 0198), as the app
 // and the worker call them, with two customer orgs beside it.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
