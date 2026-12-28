@@ -79,6 +79,11 @@ export function readTotals(body: unknown): OwnerTotals | null {
   // The figures count back from the last day, so the days must run oldest first, one day apart,
   // with none missing (C7 on #2719): a gap would make "+7 in 7 days" read +8 with nothing to show.
   const at = (d: unknown) => Date.parse(`${(d as { day: string }).day}T00:00:00Z`);
+  // A date that is not on the calendar ("2026-02-29") rolls over in Date.parse: read it back.
+  const real = (d: unknown) =>
+    !Number.isNaN(at(d)) &&
+    new Date(at(d)).toISOString().slice(0, 10) === (d as { day: string }).day;
+  if (!days.every(real)) return null;
   for (let i = 1; i < days.length; i++)
     if (at(days[i]) - at(days[i - 1]) !== 86_400_000) return null;
   const nowKeys = ["accounts", "new_today", "active_7d", "active_prev_7d", "anchor_waiting"];

@@ -1009,7 +1009,9 @@ A document that fails any of this is `422 invalid_policy` on publish. Only the c
   rule and it matches a `DENY` or `REQUIRE_APPROVAL` rule. For `url_prefixes` that is a target URL
   whose path contains an encoded `.`, `/`, `\` or `%`, a backslash, a `;`, a `%` not followed by two
   hex digits, an escaped control character (`%00` to `%1f`, `%7f`), escapes that are not valid
-  UTF-8 (an overlong `%c0%ae` is `.` to a broken decoder) or an empty segment (`//`): a server may
+  UTF-8 (an overlong `%c0%ae` is `.` to a broken decoder), an escaped `?`, `#` or `;`, a path
+  segment that starts or ends with a space or ends with a dot (`/admin%20` and `/admin.` are
+  `/admin` to a server that trims), or an empty segment (`//`): a server may
   read such a path as another one, so no prefix is trusted to have matched it (a `DENY` prefix
   still holds). A stored prefix whose path holds one of these forms can match no target by prefix,
   and its plain text says so. Host entries are evaluated anyway.
@@ -1034,11 +1036,12 @@ exactly as a publish checks it (§4.5), before anything is read: a bad draft is 
 `200`: `{ "data": [Row], "totals": [{ "then", "draft", "count" }], "require_approval_net", "more" }`.
 Each `Row` is `action_id`, `type`, `created_at`, `decision_then` (what the active policy decided at
 the time), `decision_draft` (`ALLOW`, `REQUIRE_APPROVAL`, `DENY`, or `unreadable` when the stored
-action cannot be evaluated) and `matched_rule_ids` (the draft's rule ids, never payload text). Sandbox
-actions are listed too, and each row carries `sandbox` (§4.16). Newest
-first, at most 500; `more` says rows exist beyond them. `totals` holds only the pairs whose count is
-above 0. `require_approval_net` is the number of actions the draft would send to a person minus the
-number the active policy did, so it may be negative. The replay evaluates each action as of its own
+action cannot be evaluated; an undo is never `ALLOW`: it always needs a person, §4.1b) and
+`matched_rule_ids` (the draft's rule ids, never payload text). Sandbox actions are listed too,
+and each row carries `sandbox` (§4.16). Newest first, at most 500; `more` says rows exist
+beyond them. `totals` holds only the pairs whose count is above 0. `require_approval_net` is the
+number of actions the draft would send to a person minus the number the active policy did, so it
+may be negative. The replay evaluates each action as of its own
 `created_at`; a difference of a few milliseconds at the edge of a time window is possible and is
 stated on the screen.
 
@@ -1564,7 +1567,8 @@ binds an agent that asks first, and a key used outside Levyrail is outside it. T
 and verification stays `NOT_CHECKED` (hard rule 6).
 
 **Atomic amounts.** An amount of a token in its smallest unit is a decimal string matching
-`^(0|[1-9][0-9]{0,77})$` (an unsigned 256-bit integer), never a JSON number. It is **not** a cost
+`^(0|[1-9][0-9]{0,77})$` (an unsigned 256-bit integer; a reported amount above 2^256 - 1 is
+`400 validation_failed`), never a JSON number. It is **not** a cost
 micro-amount: it is never added to a cost, never converted to a currency, and two atomic amounts
 compare only within one asset.
 
@@ -1601,8 +1605,11 @@ no hold, no event. It is a `409`, and never shows another wallet's or tenant's f
 The limit is checked again at the approval and at the token, against the row as it is then: a
 recipient removed, a lower per-payment limit or a closed wallet (every limit zero) invalidates the
 action, with the closed reason `wallet_limit_changed`, and releases the hold. **Once a token is
-issued the agent may pay, and a limit lowered after that moment cannot recall it.** What each
-caller gets:
+issued the agent may pay, and a limit lowered after that moment cannot recall it.** The day and month
+totals are **not** compared again. So amounts proposed on several days can all be paid on one day, each
+within the limit of its own day, and a day or month limit that is lowered, but not to zero, stops new
+proposals only, not the amounts already held. To stop those, lower the per-payment limit, close the
+wallet or use the kill switch. What each caller gets:
 
 - _At the token_ (`POST /v1/actions/{id}/execution-token`, §4.2): `409 action_not_executable` with
   `detail` `wallet_limit_changed`. The `INVALIDATED` status and the `RELEASED` hold are **committed**
@@ -3498,9 +3505,9 @@ another tenant's: the **same generic `404`**. The body `PublicVerificationV1` is
 | `published_at`                                         | The `occurred_at` of the publishing row that stands (never `since`)                                                          |
 
 Never: `external`, `expected`, the object's id or URL, the account, or any tenant, client, user,
-agent, key or site id. Not in this version: `anchors` (none before January 2027), `confirmations`
-and a public evidence pack. The JWS shows its whole signed payload (ADR-032 §3.6a lists what that
-adds), and the publish dialog says so before the person confirms.
+agent, key or site id. Not in this version: `anchors` (none while anchoring is off, until January
+2027), `confirmations` and a public evidence pack. The JWS shows its whole signed payload
+(ADR-032 §3.6a lists what that adds), and the publish dialog says so before the person confirms.
 
 ### 6.7 Problem codes of ADR-005
 
