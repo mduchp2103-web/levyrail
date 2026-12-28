@@ -623,11 +623,21 @@ async function actionLine(
   const estimated = knownAmount(rational(op.costCapMicros), "customer_estimate");
   const reconciled = na("no_billing_source");
   const done = (costed: Costed) => ({ costed, currency: op.currency as string });
+  // One metered entry per reported item (none for an empty report: 0 was metered), or the one
+  // entry of an operator's decision. An overage entry is the excess of the same money: not added.
+  const used = entries.filter((e) => e.kind === "metered");
+  const sum = used.reduce((s, e) => add(s, rational(e.amountNum, e.amountDen)), ZERO);
+  const byOperator = used.some((e) => e.sourceRef.startsWith("operator:"));
+  const basis = byOperator ? "operator_decision" : "customer_reported";
   if (status === "RELEASED") {
     const none = na("hold_released");
+    // R6-M1: a hold released by an operator's `not_charged` after some items of the report were
+    // metered (the others were held by another operation, 0196) spent what was metered: the
+    // budget counts it, so the line says it. With no metered entry it spent nothing, as before.
+    const amount = used.length === 0 ? none : knownAmount(sum, basis);
     return done({
-      line: { ...line, amount: none, estimated, reserved: none, metered: none, reconciled: none },
-      exact: null,
+      line: { ...line, amount, estimated, reserved: none, metered: none, reconciled: none },
+      exact: used.length === 0 ? null : sum,
     });
   }
   if (status === "RESERVED" || status === "PENDING") {
@@ -641,12 +651,7 @@ async function actionLine(
     });
   }
   if (status !== "METERED") throw new Error(`an action operation is never ${status}`);
-  // One metered entry per reported item (none for an empty report: 0 was metered), or the one
-  // entry of an operator's decision. An overage entry is the excess of the same money: not added.
-  const used = entries.filter((e) => e.kind === "metered");
-  const sum = used.reduce((s, e) => add(s, rational(e.amountNum, e.amountDen)), ZERO);
-  const byOperator = used.some((e) => e.sourceRef.startsWith("operator:"));
-  const metered = knownAmount(sum, byOperator ? "operator_decision" : "customer_reported");
+  const metered = knownAmount(sum, basis);
   return done({
     line: {
       ...line,
