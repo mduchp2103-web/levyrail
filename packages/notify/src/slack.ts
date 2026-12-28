@@ -20,6 +20,18 @@ export interface SlackMessage {
   unfurl_media: false;
 }
 
+/**
+ * Slack's own question before a decision counts: a slip of the finger on a phone decides nothing. Slack
+ * sends the press only after the second button. Fixed words, never the agent's.
+ */
+const confirm = (decision: "Approve" | "Reject", text: string) => ({
+  title: { type: "plain_text", text: `${decision} this action?` },
+  text: { type: "plain_text", text },
+  confirm: { type: "plain_text", text: decision },
+  deny: { type: "plain_text", text: "Go back" },
+  style: decision === "Approve" ? "primary" : "danger",
+});
+
 export function renderSlack(m: ApprovalMessage): SlackMessage {
   const body = m.fields
     .map((f) => `*${esc(f.label)}:* ${f.code ? code(f.value) : esc(f.value)}`)
@@ -47,6 +59,10 @@ export function renderSlack(m: ApprovalMessage): SlackMessage {
           value: m.promptId,
           style: "primary",
           text: { type: "plain_text", text: "Approve" },
+          confirm: confirm(
+            "Approve",
+            "It can be carried out as soon as you approve it. Check the details in the message first.",
+          ),
         },
         {
           type: "button",
@@ -54,6 +70,7 @@ export function renderSlack(m: ApprovalMessage): SlackMessage {
           value: m.promptId,
           style: "danger",
           text: { type: "plain_text", text: "Reject" },
+          confirm: confirm("Reject", "It will not be carried out. This decision is final."),
         },
       );
     } else
