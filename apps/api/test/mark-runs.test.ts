@@ -1,12 +1,14 @@
 // ADR-001 §7, ADR-006 §2.8: a proposal with more than 64 combining marks in a row is refused at
 // once, on every route that takes a long text, and writes nothing. Two tenants.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { actions } from "@levyrail/db";
+import { actions, budgets } from "@levyrail/db";
 import { HOUR, T0, call, setupActions } from "./actions-harness.js";
 
 let t: Awaited<ReturnType<typeof setupActions>>;
 beforeAll(async () => {
   t = await setupActions();
+  for (const o of [t.A, t.B])
+    await t.db.insert(budgets).values({ orgId: o.org, currency: "USD", limitMicros: 5_000_000n });
 });
 afterAll(async () => {
   await t.client.close();

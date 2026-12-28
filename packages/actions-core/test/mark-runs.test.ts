@@ -18,14 +18,14 @@ describe("a payload with a long run of combining marks", () => {
     ["marks that NFC makes more of", { a: `a${"\u0344".repeat(40)}` }, "$.a"],
   ])("%s is string_invalid", async (_name, payload, path) => {
     await quick(() => {
-      expect(() => canonicalPayload(payload)).toThrowError(
+      expect(() => canonicalPayload(payload)).toThrow(
         expect.objectContaining({ code: "string_invalid", path }) as Error,
       );
     });
   });
 
   it("a key is string_invalid", () => {
-    expect(() => canonicalPayload({ [marks(66)]: 1 })).toThrowError(
+    expect(() => canonicalPayload({ [marks(66)]: 1 })).toThrow(
       expect.objectContaining({ code: "string_invalid" }) as Error,
     );
   });
