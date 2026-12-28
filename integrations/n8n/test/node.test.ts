@@ -294,6 +294,15 @@ describe("(a) each operation sends the request of the sample workflow and the Op
     expect(sent(from).map((r) => r.path)).toEqual(["/v1/budget", "/v1/actions"]);
   });
 
+  it("a filter named like a member of every object is no filter: nothing of it is sent", async () => {
+    const from = mock.requests.length;
+    const filters = JSON.parse(
+      '{"constructor":"a","__proto__":"b","toString":"c","hasOwnProperty":"d","limit":10}',
+    ) as Record<string, string>;
+    await one({ operation: "list", filters });
+    expect(sent(from).map((r) => r.path)).toEqual(["/v1/actions?limit=10"]);
+  });
+
   it("accepts the payload as JSON text, and refuses one that is not an object", async () => {
     const reply = await one(
       propose("as text", { payload: '{"method":"GET","url":"https://a.example","summary":"t"}' }),

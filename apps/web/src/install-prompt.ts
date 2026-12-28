@@ -48,6 +48,7 @@ export function installPrompt(o: { endpoint: string; key: string; dashboardUrl: 
   const key = literal("key", o.key, "none");
   const dashboard = literal("dashboardUrl", o.dashboardUrl, "https-or-local");
   const connections = new URL(CONNECTIONS_PATH, dashboard).href;
+  const receipt = new URL("/v/ID", dashboard).href;
   return [
     "Levyrail checks at the source that what an AI agent wrote is really there, and gives a receipt.",
     "It can also hold an agent's action until a policy allows it or a person approves it.",
@@ -66,8 +67,8 @@ export function installPrompt(o: { endpoint: string; key: string; dashboardUrl: 
     "",
     "3. The first check, with no policy and no approval. You need three things: the tool verify, a tool",
     `   of yours that makes Notion pages, and Notion connected on my Connections page: ${connections}`,
-    "   Ask me whether Notion is connected and under which page to make a test page, one that this connection",
-    "   can read, and wait for my answer.",
+    "   Ask me whether Notion is connected and under which page to make a test page, one that Levyrail's Notion",
+    "   connection can read, and wait for my answer.",
     '   Make one page there with the title "Levyrail test". Then call verify once with:',
     "   - type notion.create_page, and the id of the new page as object_id",
     '   - expected {"parent":{"page_id":"the id of my page"},"title":"Levyrail test"}, the id in lower',
@@ -75,7 +76,7 @@ export function installPrompt(o: { endpoint: string; key: string; dashboardUrl: 
     "   - since: the time one minute before you made the page",
     "   Tell me the verdict. Only VERIFIED means the page is there as asked. If it is still reading, ask",
     "   get_verification a little later. Whatever it says, do not make the page again.",
-    `   Then give me the link to my receipt, with the verification's id in place of ID: ${dashboard}v/ID`,
+    `   Then give me the link to my receipt, with the verification's id in place of ID: ${receipt}`,
     "   Stop here.",
     "",
     "4. Only if you could not do step 3, try a proposal instead.",
