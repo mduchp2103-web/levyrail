@@ -329,7 +329,6 @@ const WHOLE_TARGET =
   "the target is missing or cannot be read: no target, a URL that does not parse, a user name " +
   "or password in the URL, a scheme other than http or https, a target host that is not the " +
   "URL's host and port, or a host name that ends with a dot";
-/** Fresh parts on each call: a line never shares a part object with another line. */
 /** An escaped control character (`%00` to `%1f`, `%7f`), as the evaluator reads it (L1-2). */
 const CONTROL_ESCAPE = /%(?:[01][0-9a-f]|7f)/i;
 /** Whether every escape of a path decodes as UTF-8 (the evaluator's `decodeURIComponent` test). */
@@ -342,6 +341,7 @@ const validUtf8Escapes = (path: string): boolean => {
   }
 };
 
+/** Fresh parts on each call: a line never shares a part object with another line. */
 const uncomparablePath = (): PolicyTextPart[] => [
   text("the target's URL before "),
   code("?"),

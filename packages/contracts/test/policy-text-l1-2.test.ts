@@ -47,6 +47,10 @@ describe("#2612: the two forms #2613 added are named", () => {
     ["https://a.test/%c0%ae", "escapes that are not valid UTF-8"],
     ["https://a.test/a%00", "an escaped control character"],
     ["https://a.test/a%7F", "an escaped control character"],
+    ["https://a.test/a%1F", "an escaped control character"],
+    ["https://a.test/a%1f", "an escaped control character"],
+    ["https://a.test/a;b%00", "`;` and an escaped control character"],
+    ["https://a.test/a%00%e9", "an escaped control character and escapes that are not valid UTF-8"],
   ])("a stored prefix %s can match no target by prefix: %s", (prefix, form) => {
     const [sentence] = notesOf("DENY", [prefix]);
     expect(sentence).toContain(
