@@ -631,7 +631,8 @@ dd {
 /* What the page says about the state of a request. */
 [role="alert"] {
   border-left: 4px solid var(--accent);
-  background: #fbeee8;
+  /* A token, so dark mode gets its own (R6-12j: a fixed light tint was 1.03:1 under light text). */
+  background: var(--lr-color-danger-soft);
   padding: 10px 14px;
   border-radius: 8px;
 }
@@ -2261,6 +2262,13 @@ dl.approval-facts > div.approval-fact:last-child {
 }
 .decision-bar > p {
   margin: 0;
+}
+/* R6-12f: a control tabbed to stops above the bar (and the phone's tab bar), never under it. The
+   bar's height is measured by the page (ActionDetail.tsx) while the bar shows. */
+html:has(.decision-bar) {
+  scroll-padding-block-end: calc(
+    var(--lr-bottombar-height, 0px) + var(--lr-decision-bar-height, 0px) + var(--lr-space-2)
+  );
 }
 /* The version left, the buttons right (coordinator 8113982825, 8). */
 .decision-bar > .decision-buttons {
