@@ -1,5 +1,4 @@
-// F13-22 (C13): libuv runs at most half of its thread pool (4) as DNS lookups, and a slow name holds
-// a slot past our deadline. The API and the worker are declared with a pool of 16 (8 lookups).
+// F13-22: the API and the worker are declared with a thread pool of 16.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
