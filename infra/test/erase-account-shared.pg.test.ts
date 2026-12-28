@@ -50,8 +50,8 @@ const WHY = "customer request 4712, internal note";
 
 // S: one account org with a workspace, an owner and a second person (the shared case).
 // T: one account org with a workspace and its one owner (not shared).
-const org = {} as Record<"S" | "Sw" | "T" | "Tw", string>;
-const person = {} as Record<"owner" | "member" | "solo", string>;
+const org = {} as Record<"S" | "Sw" | "T" | "Tw" | "U" | "Uw", string>;
+const person = {} as Record<"owner" | "member" | "solo" | "uOwner" | "uMember", string>;
 
 const lockedCount = async () =>
   Number(
@@ -110,6 +110,13 @@ describe.skipIf(adminUrl === undefined)("erase-account.sh on a shared account (R
     await newUser(org.S, "Owner S", person.owner);
     await newUser(org.S, "Member S", person.member);
     await newUser(org.T, "Owner T", person.solo);
+    // U: the second person is only in the workspace, a child of the root (the parent branch of the set).
+    org.U = await newOrg("account U", "platform", null);
+    org.Uw = await newOrg("workspace U", "seller", org.U);
+    person.uOwner = await newPerson("owner-u");
+    person.uMember = await newPerson("member-u");
+    await newUser(org.U, "Owner U", person.uOwner);
+    await newUser(org.Uw, "Member U", person.uMember);
   }, 180_000);
 
   afterAll(async () => {
@@ -137,6 +144,14 @@ describe.skipIf(adminUrl === undefined)("erase-account.sh on a shared account (R
     expect(await lockedCount()).toBe(0);
     expect(await erased(person.owner)).toBe(false);
     expect(await erased(person.member)).toBe(false);
+  });
+
+  it("a second person only in a child workspace also makes the account shared: refused, nothing locked", async () => {
+    const r = run(["--person", person.uOwner, "--by", BY, "--reason", WHY, "--execute"]);
+    expect(r.code, r.out).toBe(3);
+    expect(r.stderr).toContain("refused: refused_shared_account");
+    expect(await lockedCount()).toBe(0);
+    expect(await erased(person.uOwner)).toBe(false);
   });
 
   it("the unshared account is still erased in one step (it is locked first, then erased)", async () => {

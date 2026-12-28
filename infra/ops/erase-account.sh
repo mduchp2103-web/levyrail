@@ -150,7 +150,7 @@ label=dry
 (( execute == 1 )) && label=execute
 
 # R6PD-1: a shared account is refused before anything is locked. The set and the test are the ones
-# erase_account() uses after its locks (0068, 0108): the roots and their children, and a user there
+# erase_account() uses after its locks (0108; its latest definition is in 0115): the roots and their children, and a user there
 # of another person. Locking first would lock the org for every person in it, only to learn that
 # refusal. Read only; the function checks again after its own locks, so a person who joins in
 # between is still refused (the account then stays locked, as before).
