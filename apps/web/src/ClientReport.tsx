@@ -146,7 +146,7 @@ const ACTION_COLUMNS: readonly Column<Row>[] = [
         )}
         {/* ADR-027 §7.2 item 2: a success whose own independent read failed says so beside it. */}
         {r.outcome === "SUCCEEDED" && r.verification === "FAILED" && (
-          <span className="client-sub"> but the independent read did not match</span>
+          <span className="client-sub"> but the check did not find what was declared</span>
         )}
       </>
     ),
@@ -445,7 +445,9 @@ function ClientBody({
           <div className="client-tile">
             <p className="client-tile-label">Read did not match</p>
             <p className="client-tile-value">{totals.verification_failed}</p>
-            <p className="client-tile-note">successes whose independent read did not match</p>
+            <p className="client-tile-note">
+              successes where the check did not find what was declared
+            </p>
           </div>
         )}
         <div className="client-tile">
