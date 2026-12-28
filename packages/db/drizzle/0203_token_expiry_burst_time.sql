@@ -1,10 +1,13 @@
 -- F16-39 (low). failure_burst counted a bad end by when it was recorded. A delegated token that
--- expired while the worker was suspended is ended (DISPATCHING -> UNKNOWN, reason token_expired)
--- only when the worker is back, so tokens of one key that expired far apart were all recorded in
--- the same minute and switched the key off. A token_expired end now counts at its token's
--- expires_at, the time it became a bad end; every other end counts as before, at recorded_at.
--- The windows still bound recorded_at too (never earlier than that time), so the scan reads the
--- same rows. execution_tokens.action_id is unique: the join adds no row.
+-- expires while the worker is suspended is ended (DISPATCHING -> UNKNOWN, source token_expiry) only
+-- when the worker is back, so tokens of one key that expired far apart were all recorded in the
+-- same minute and switched the key off. An end of the token_expiry job now counts at the earlier of
+-- its token's expires_at and recorded_at, whatever its reason: token_expired, or token_revoked when
+-- a switch turned on during the suspension revoked tokens that had already expired (0052). A token
+-- revoked while live is ended before it expires and counts at recorded_at, as before. Every other
+-- end counts at recorded_at. The windows still bound recorded_at too, so the scan reads the same
+-- rows. execution_tokens.action_id is unique: the join adds no row. Known and accepted: ends whose
+-- tokens all expired more than 15 minutes before the worker came back raise no alert.
 -- scan_org_anomalies: the body of 0092 with the lines marked 0203.
 CREATE OR REPLACE FUNCTION scan_org_anomalies(p_org uuid) RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
@@ -36,7 +39,7 @@ BEGIN
                 LEFT JOIN public.execution_tokens x ON x.action_id = e.action_id  -- 0203
               WHERE e.org_id = p_org AND e.axis = 'execution' AND e.to_status IN ('FAILED', 'UNKNOWN')
                 AND e.recorded_at > t - interval '15 minutes' AND a.api_key_id IS NOT NULL
-                AND (CASE WHEN e.source = 'token_expiry' AND e.reason = 'token_expired' AND x.expires_at < e.recorded_at
+                AND (CASE WHEN e.source = 'token_expiry' AND x.expires_at < e.recorded_at
                      THEN x.expires_at ELSE e.recorded_at END) > t - interval '15 minutes'  -- 0203
                 AND NOT a.sandbox  -- 0092
               ORDER BY 1 LOOP
@@ -48,7 +51,7 @@ BEGIN
                 LEFT JOIN public.execution_tokens x ON x.action_id = e.action_id  -- 0203
        WHERE e.org_id = p_org AND e.axis = 'execution' AND e.to_status IN ('FAILED', 'UNKNOWN')
          AND e.recorded_at > w0 AND e.recorded_at <= t
-         AND (CASE WHEN e.source = 'token_expiry' AND e.reason = 'token_expired' AND x.expires_at < e.recorded_at
+         AND (CASE WHEN e.source = 'token_expiry' AND x.expires_at < e.recorded_at
                      THEN x.expires_at ELSE e.recorded_at END) > w0  -- 0203
          AND a.api_key_id = k AND a.execution_status IN ('FAILED', 'UNKNOWN');
       IF cnt >= st.failure_burst_threshold THEN

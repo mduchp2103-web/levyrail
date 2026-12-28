@@ -24,7 +24,12 @@ describePg(
     });
 
     /** Five delegated actions of `key` whose tokens expired `ago` before now, ended by the job's function. */
-    const expiredFive = async (t: DelegatedTenant, key: string, ago: string) => {
+    const expiredFive = async (
+      t: DelegatedTenant,
+      key: string,
+      ago: string,
+      revokedNow = false,
+    ) => {
       for (let i = 0; i < 5; i++) {
         const s = await startDelegated(app, t, key);
         // The token's expiry is in the past, as after a suspension (the guard forbids the update).
@@ -33,11 +38,17 @@ describePg(
           await tx.execute(
             sql`update execution_tokens set issued_at = now() - ${ago}::interval - interval '5 minutes', expires_at = date_trunc('second', now() - ${ago}::interval) where action_id = ${s.action}::uuid`,
           );
+          // A switch turned on during the suspension revokes unredeemed tokens, expired ones too
+          // (0052): the end is then recorded as token_revoked.
+          if (revokedNow)
+            await tx.execute(
+              sql`update execution_tokens set revoked_at = now() where action_id = ${s.action}::uuid`,
+            );
         });
         const [r] = await withOrg(app, t.org, (tx) =>
           queryRows<{ r: string }>(tx, sql`select expire_execution_token(${s.action}::uuid) as r`),
         );
-        expect(r?.r).toBe("expired");
+        expect(r?.r).toBe(revokedNow ? "revoked" : "expired");
       }
     };
     const seen = (t: DelegatedTenant) =>
@@ -51,10 +62,11 @@ describePg(
         sql`select api_key_id, reason from kill_switches where org_id = ${t.org} and scope = 'api_key'`,
       );
 
-    it("five tokens of one key that expired an hour ago, ended now, give no alert and no switch; five that expired a minute ago still do", async () => {
+    it("five tokens of one key that expired an hour ago, ended now (expired, or revoked after expiry), give no alert and no switch; five that expired a minute ago still do", async () => {
       const a = await delegatedTenant(pgx, "F1639A", 1_000_000n);
       const b = await delegatedTenant(pgx, "F1639B", 1_000_000n);
       await expiredFive(a, a.keys[0], "1 hour");
+      await expiredFive(a, a.keys[1], "1 hour", true);
       await expiredFive(b, b.keys[0], "1 minute");
       await scanAnomalies(app);
       expect(await seen(a)).toEqual([]);
