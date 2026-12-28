@@ -106,6 +106,8 @@ makes Notion pages. (`verify` also reads Shopify products, articles and refunds.
    which page.
 2. The answer should start with `VERIFIED` and give a verification ID. Any other verdict means the
    page is not confirmed. `still reading` means: ask for the verification again later.
+3. Open the receipt in your dashboard: its address, then `/v/` and the verification ID. From there you
+   can make a public link or download the evidence pack.
 
 ### Or: a proposal that you approve
 
