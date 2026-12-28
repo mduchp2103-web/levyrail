@@ -1,8 +1,8 @@
 # ADR-038 — A check of a public page without an account
 
-- Status: **Proposed** on 28/12/2026. The maintainer approved the direction and asked for it to be
-  built (levyrail-ops #5, 8137571719). The choices of meaning in §7 wait for his answer; the code is
-  built the proposed way meanwhile, so each can still change.
+- Status: **Accepted** on 28/12/2026. The maintainer approved the direction and asked for it to be
+  built (levyrail-ops #5, 8137571719), then accepted the four choices of §7 as proposed
+  (8146392239). The switch stays off until the maintainer turns it on.
 - Date: 2026-12-28
 - Ticket: the check without an account (levyrail-ops #5, 8137543053 way 1, 8137571719) · hard rules
   2, 3, 5, 6, 8, 10 and 16
@@ -146,8 +146,8 @@ The reader is the existing `boundedGet` (`packages/bounded-http`); there is no s
   `text/plain`. Both sides are in NFC, white space folded, soft hyphens and zero-width breaks left
   out. Style sheets and scripts are not run: text that a style sheet hides counts, text that a
   script adds does not. What the page's own markup hides does not count as shown: `hidden`,
-  `display:none` in a `style` attribute, a closed dialog, the fallback of a video. Such text is
-  `not_in_page_text`. A closed `<details>` counts as shown: a reader opens it with one click.
+  `display:none` in a `style` attribute, a closed dialog, the fallback of a video, words the page crosses out (`s`, `del`). Such
+  text is `not_in_page_text`. A closed `<details>` counts as shown: a reader opens it with one click.
 - **Verdicts.** Each check has exactly one entry in `checks`:
   `{ "check": "page_text", "result", "checked_at" }`. `result` is `pass` for `VERIFIED`, `fail` for
   `MISMATCH` and `unknown` otherwise. A check that ends without a read (`switched_off`,
@@ -192,7 +192,8 @@ The reader is the existing `boundedGet` (`packages/bounded-http`); there is no s
     page, so the asker would be quoting themselves.
   - **`differs_in_form`:** the text is there in other case, accents, quotes, dashes or spacing (a
     style sheet may set it in capitals), or only as part of a longer word or number (`100` of
-    `100 000` or `100-200`).
+    `100 000` or `100-200`), or something the reader cannot read, such as a picture, stands inside
+    it.
   - **`not_in_page_text`:** the text is only in a script's data, an attribute, a comment or what the
     page's own markup hides.
   - **`charset`:** the page names no usable character set, or names one while its letters are
@@ -290,7 +291,7 @@ agent asked. The receipt and the page do not identify the asker: no address, no 
   body, never in the address. It answers the same `state`, `verdict` and `code` for every verdict,
   without the salt or the secret. With a wrong secret, or for a withdrawn, expired or unknown
   check, the answer is the same generic `404` as for a page that is not public.
-- **What is kept, and for how long (proposed; §7 question 1):**
+- **What is kept, and for how long (§7 question 1):**
   - the row, the evidence and the public page for **90 days**;
   - after that, the page ends, the address is cleared, and the row keeps only the verdict, the
     times and the hashes;
@@ -407,16 +408,16 @@ Each item of C14's lists 8137569597 and 8137607035 is a test, among them:
 
 Each step stands alone, and nothing turns it on.
 
-## 7. Questions for the maintainer (each with a proposal; built the proposed way)
+## 7. Choices of meaning (accepted by the maintainer as proposed, levyrail-ops #5, 8146392239)
 
-1. **How long it is kept.** Proposal: 90 days for the row and the page; after that only the
+1. **How long it is kept.** Accepted: 90 days for the row and the page; after that only the
    hashes, and the signature and anchor stay for good.
-2. **Who can withdraw it.** Proposal: the asker with the secret, at once. The site's owner writes
+2. **Who can withdraw it.** Accepted: the asker with the secret, at once. The site's owner writes
    to us; a person checks it and adds the host to the list of refused hosts, which also ends its
    pages. That holds until a self-service way exists.
-3. **What is public.** Proposal: only `VERIFIED` gets a public page. `MISMATCH`, `NOT_FOUND` and
+3. **What is public.** Accepted: only `VERIFIED` gets a public page. `MISMATCH`, `NOT_FOUND` and
    `UNVERIFIABLE` are answered to the asker and kept, but never shown publicly, so the page cannot
    be used against a site. If all of them were public, the page would have to say "a text chosen
    by the asker was not in the page as sent; this says nothing about the site".
-4. **What the receipt says about who asked.** Proposal: nothing. No address, no account, no
+4. **What the receipt says about who asked.** Accepted: nothing. No address, no account, no
    "agent". The words are "this address showed this text to Levyrail's reader at this time".
