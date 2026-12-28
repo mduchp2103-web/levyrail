@@ -8,6 +8,7 @@ import {
   actions,
   anomalyAlerts,
   budgets,
+  chatIdentities,
   claimChatDeliveries,
   contentErasedAt,
   finishChatDelivery,
@@ -139,9 +140,30 @@ type AlertSource =
     }
   | { kind: "kill_switch_on"; row: NonNullable<Awaited<ReturnType<typeof readChatAlertSwitch>>> };
 
-/** The source row of an alert delivery, or null (no such row in the org, or the org is erased). */
-function readAlertSource(deps: ChatSendDeps, d: ClaimedChatDelivery): Promise<AlertSource | null> {
-  return withOrg(deps.db, d.orgId, async (tx): Promise<AlertSource | null> => {
+/**
+ * The source row of an alert delivery, or null (no such row in the org, or the org is erased).
+ * `gone`: no live link of this org leads to that chat. A destination is the chat of a live link when
+ * it is chosen (0075), so it is that again when it is used: asked here, in the read before the send.
+ */
+function readAlertSource(
+  deps: ChatSendDeps,
+  d: ClaimedChatDelivery,
+): Promise<AlertSource | "gone" | null> {
+  return withOrg(deps.db, d.orgId, async (tx): Promise<AlertSource | "gone" | null> => {
+    const i = chatIdentities;
+    const [live] = await tx
+      .select({ id: i.id })
+      .from(i)
+      .where(
+        and(
+          eq(i.orgId, d.orgId),
+          eq(i.provider, d.channel),
+          eq(i.destination, d.destination),
+          eq(i.state, "live"),
+        ),
+      )
+      .limit(1);
+    if (live === undefined) return "gone";
     // ADR-010 §2.4: nothing of an erased org is read to act on, so no alert is built.
     if ((await contentErasedAt(tx, d.orgId)) !== null) return null;
     if (d.kind === "anomaly_alert") {
@@ -278,12 +300,13 @@ async function verdictOf(deps: ChatSendDeps, d: ClaimedChatDelivery): Promise<Ch
       return { result: "retry", reason: "not_attempted" };
     }
   } else if (ALERT_KINDS.has(d.kind) && d.promptId === null && d.actionId === null) {
-    let src: AlertSource | null;
+    let src: AlertSource | "gone" | null;
     try {
       src = await readAlertSource(deps, d);
     } catch {
       return { result: "retry", reason: "not_attempted" };
     }
+    if (src === "gone") return { result: "failed", reason: "destination_gone" };
     // No row, an erased org, or a row the builders refuse: never sent, and not tried again.
     try {
       body = src === null ? null : alertBody(deps.dashboardOrigin, src);
