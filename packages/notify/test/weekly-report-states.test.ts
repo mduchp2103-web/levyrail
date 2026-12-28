@@ -52,7 +52,7 @@ describe("the weekly e-mail: approval and verification states (ADR-027 §7.2 ite
 
   it("a zero adds no line, so a quiet week reads as before", () => {
     const text = buildWeeklyReportEmail(input()).text;
-    expect(text).not.toContain("did not match");
+    expect(text).not.toContain("did not find what was declared");
     expect(text).not.toContain("Did not run, because it changed");
     expect(text).not.toContain("Did not run in time");
   });
@@ -71,7 +71,7 @@ describe("the weekly e-mail: approval and verification states (ADR-027 §7.2 ite
       }),
     ).text;
     expect(text).toContain("No actions this week.");
-    expect(text).not.toContain("did not match");
+    expect(text).not.toContain("did not find what was declared");
   });
 
   it("the limits are legitimate: every success read wrongly, every proposal not held", () => {

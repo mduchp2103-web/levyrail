@@ -18,6 +18,7 @@ import {
 } from "@levyrail/db";
 import { and, eq, sql } from "drizzle-orm";
 import {
+  CONNECTOR_CHECK,
   CONNECTOR_READ_PORT,
   type ConnectorRead,
   type ConnectorReadRequest,
@@ -113,11 +114,21 @@ export async function runObserve(deps: ObserveDeps, job: ClaimedJob) {
       },
       checkedAt: deps.now(),
     });
+  // A connector read passes only after the same address checks as `http_check` (bounded-http), which
+  // do not hand their class on. With no private host allowed (every environment but development)
+  // that class is `public`; where one is allowed, the read is not shown as public.
+  const addressClass =
+    done.addressClass ??
+    (done.check === CONNECTOR_CHECK && done.result === "pass"
+      ? options.devPrivateHosts.size === 0
+        ? "public"
+        : "dev_allowed"
+      : undefined);
   return record({
     check: done.check,
     // `present` only when the stored read itself passed.
     result: seen.kind === "present" && done.result !== "pass" ? "inconclusive" : seen.kind,
-    ...(done.addressClass === undefined ? {} : { addressClass: done.addressClass }),
+    ...(addressClass === undefined ? {} : { addressClass }),
     evidence: done.evidence,
     checkedAt: done.checkedAt,
   });

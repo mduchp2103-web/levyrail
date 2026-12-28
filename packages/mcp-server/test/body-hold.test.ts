@@ -3,6 +3,7 @@
 // much all of them may. Two tenants, several addresses; the real process over raw sockets last.
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { Agent, request as httpRequest } from "node:http";
 import { type Socket, connect, createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -263,6 +264,88 @@ describe("the real process", () => {
     expect(h.ms).toBeLessThan(20_000);
     expect((await fetch(`http://127.0.0.1:${String(port)}/healthz`)).status).toBe(200);
   }, 40_000);
+
+  it("a refused body is read away: the answer arrives, and the kept connection serves the next call", async () => {
+    // one connection for all calls, as a client's pool keeps it; the second of each pair is an ordinary call
+    const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+    const send = (key: string | null, bytes: number, declared = true) =>
+      new Promise<number | string>((resolve) => {
+        const r = httpRequest(
+          {
+            port,
+            host: "127.0.0.1",
+            path: "/mcp",
+            method: "POST",
+            agent,
+            headers: {
+              "content-type": "application/json",
+              ...(declared ? { "content-length": bytes } : { "transfer-encoding": "chunked" }),
+              ...(key === null ? {} : { authorization: `Bearer ${key}` }),
+            },
+          },
+          (answer) => {
+            answer.resume();
+            answer.on("end", () => {
+              resolve(answer.statusCode ?? 0);
+            });
+          },
+        );
+        r.on("error", (e: NodeJS.ErrnoException) => {
+          resolve(e.code ?? "error");
+        });
+        r.end(bytes === PING.length ? PING : " ".repeat(bytes));
+      });
+    const got: (number | string)[] = [];
+    for (let i = 0; i < 4; i++) {
+      got.push(await send(KEY_A, MAX_BODY_BYTES + 100_000), await send(KEY_B, PING.length));
+      got.push(await send(null, 900_000), await send(KEY_B, PING.length));
+      got.push(await send(KEY_A, 3_000_000, false), await send(KEY_B, PING.length));
+    }
+    agent.destroy();
+    expect(got).toEqual(Array.from({ length: 4 }, () => [413, 200, 401, 200, 413, 200]).flat());
+  }, 40_000);
+
+  it("no more than a fixed amount of a refused body is read away", async () => {
+    const socket = connect(port, "127.0.0.1");
+    socket.on("error", () => undefined); // the reset at the end is expected
+    const closed = new Promise<void>((resolve) =>
+      socket.on("close", () => {
+        resolve();
+      }),
+    );
+    let answer = "";
+    socket.on("data", (d: Buffer) => (answer += d.toString("latin1")));
+    socket.write("POST /mcp HTTP/1.1\r\nHost: x\r\nContent-Length: 1000000000\r\n\r\n");
+    const piece = Buffer.alloc(65_536, 32);
+    const began = Date.now();
+    const feed = setInterval(() => {
+      while (!socket.destroyed && socket.writableLength < 1_000_000) socket.write(piece);
+    }, 5);
+    await closed;
+    clearInterval(feed);
+    expect(answer).toMatch(/^HTTP\/1\.1 401 /);
+    expect(Date.now() - began).toBeLessThan(8_000); // by its size, long before the 15 s of a request
+    expect(socket.bytesWritten).toBeLessThan(40_000_000);
+  }, 30_000);
+
+  it("a refused body in very small pieces is ended by their number, long before its size", async () => {
+    const socket = connect(port, "127.0.0.1");
+    socket.on("error", () => undefined); // the reset at the end is expected
+    const closed = new Promise<string>((resolve) =>
+      socket.on("close", () => {
+        resolve("closed");
+      }),
+    );
+    let answer = "";
+    socket.on("data", (d: Buffer) => (answer += d.toString("latin1")));
+    socket.write("POST /mcp HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n");
+    // 4,000 pieces of one byte, then silence: only the count of pieces can end it this early
+    socket.write("1\r\n \r\n".repeat(4_000));
+    const left = new Promise<string>((resolve) => setTimeout(resolve, 5_000, "open"));
+    expect(await Promise.race([closed, left])).toBe("closed");
+    socket.destroy();
+    expect(answer).toMatch(/^HTTP\/1\.1 401 /);
+  }, 20_000);
 
   /** The most memory, in MiB, that any process of the entry has had so far (Linux's `VmHWM`). */
   const peak = () => {

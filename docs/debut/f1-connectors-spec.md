@@ -113,7 +113,9 @@ that exists nowhere:
    amount, currency and status match too (Stripe `succeeded`).
 3. **Used once.** One provider object id verifies at most one action per org: the evidence record
    carries a unique key `(org_id, provider, object_id)` (C1's migration, §5). A second action naming
-   the same object ends `mismatch` / `object_reused`.
+   the same object ends `mismatch` / `object_reused`. The read that lets an action leave `UNKNOWN`
+   (§3, LEV-013 §5c) keeps the same rule, and also passes over an object that another action has
+   observed or reported and not verified yet.
 4. **Notion values.** Properties that already held the proposed values prove nothing without check
    1. Equality is exact: string with string, boolean with boolean, number with number compared as
       its canonical decimal string (no float); any other value type is `invalid_properties` at prepare.
@@ -161,7 +163,10 @@ text_sha256, posted_at}`: it hashes the text and discards it. Checks, in order: 
   (`C…`, `G…` or `D…`, never a name), `text_sha256` as above, `summary` 1 to 200 characters on one
   line, optional `account`. Closed codes: `unknown_field`, `missing_field`, `invalid_channel`,
   `invalid_text_hash`, `invalid_summary`, `invalid_account`. Target `slack.com`. The evidence holds
-  the message id and time, never the text or its hash.
+  the message id and time, never the text or its hash. The hash of the empty text is refused
+  (`invalid_text_hash`): a message of blocks or files only has it, so it would say nothing. Blocks,
+  files and attachments are not in the payload and are not checked: a message that carries any of
+  them still verifies on its `text`, as for Discord and Teams.
 
 ## 5. Where the credential lives (needs C1's migration)
 

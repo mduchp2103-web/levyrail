@@ -220,7 +220,7 @@ const signatureOf = (
   // With signatures, only `null` says that the content shown is the signed one (ADR-018 §4).
   return receipt.unsigned_reason === null
     ? { current: version, revoked: gone !== null, line: [{ text: "Signed by Levyrail · key" }, kid, ...(only === null ? [{ text: `· Version ${String(version)}` }] : []), ...note] } // prettier-ignore
-    : { current: null, line: [{ text: `${why}${why.includes(":") ? ". This" : ": this"} receipt changed after Levyrail signed version ${String(version)} (key` }, kid, { text: ").", close: true }] }; // prettier-ignore
+    : { current: null, revoked: gone !== null, line: [{ text: `${why}${why.includes(":") ? ". This" : ": this"} receipt changed after Levyrail signed version ${String(version)} (key` }, kid, { text: ").", close: true }] }; // prettier-ignore
 };
 
 const joined = (parts: readonly string[]): string =>
@@ -266,7 +266,7 @@ const summaryOf = (
     readonly checks: readonly { check: string; result: string; checked_at: string }[];
     /** The version a confirmation is held to; null when the current content has none. */
     readonly current: number | null;
-    /** The signature shown is by a revoked key: no proof that a verifier accepts. */
+    /** The signature named is by a revoked key: no proof that a verifier accepts. */
     readonly revoked: boolean;
   },
 ): PackSummary => {
@@ -286,12 +286,18 @@ const summaryOf = (
       : [`the receipt's place in a daily fingerprint on ${name}`, ...(tsa == null ? [] : [`a time stamp on that fingerprint from ${authorityName(tsa)}`])]; // prettier-ignore
   });
   const { checks, current, revoked, ...shown } = own;
+  // What a verifier accepts, and whether it is of the receipt as it is shown (F8-4).
+  const accepted = has(/^confirmations\//)
+    ? facts.confirmations.filter((x) => x.signatures.length > 0 && !onlyRevoked(x, c))
+    : [];
+  const stands = accepted.some((x) => x.state === "active" && x.withdraws === null && x.receiptVersion === current); // prettier-ignore
   const proofs = [
-    ...(has(/^receipt\.jws$/) && !revoked ? ["Levyrail's signature on the receipt"] : []),
-    ...(has(/^confirmations\//) &&
-    facts.confirmations.some((x) => x.signatures.length > 0 && !onlyRevoked(x, c))
-      ? ["the signed confirmations"]
+    ...(has(/^receipt\.jws$/) && !revoked
+      ? [`Levyrail's signature on ${current === null ? "an earlier version of " : ""}the receipt`]
       : []),
+    ...(accepted.length === 0
+      ? []
+      : [`the signed confirmations${stands ? "" : " (withdrawn or of an earlier version)"}`]),
     // The summary is only ever drawn for a list that is signed next.
     "the signed list of files",
     ...held,
