@@ -10,6 +10,8 @@ import { type FreshPostgres, describePg, freshPostgres } from "../../../packages
 import { H, type Org, verificationWorld } from "../../../packages/db/test/verification-fixtures.js";
 import {
   PUBLIC_CHECK_EXPIRE_MS,
+  PUBLIC_CHECK_LEASE_SECONDS,
+  PUBLIC_CHECK_LIMITS,
   PUBLIC_CHECK_SWEEP_MS,
   publicCheckOn,
   publicCheckPass,
@@ -143,6 +145,31 @@ describePg("the lane of the public checks (real Postgres)", () => {
     expect(await result(m)).toMatchObject({ verdict: "UNVERIFIABLE", code: "read_interrupted" });
   });
 
+  it("a store that fails once keeps the verdict: the page is read once, its answer stored again", async () => {
+    const m = await make();
+    let reads = 0;
+    let fails = 1;
+    const run = pass(() => {
+      reads += 1;
+      return Promise.resolve(page(`${TEXT}. ${filler}`));
+    });
+    const db = new Proxy(pgx.worker, {
+      get: (target, key) =>
+        key !== "execute"
+          ? (Reflect.get(target, key) as unknown)
+          : (q: Parameters<typeof target.execute>[0]) => {
+              const record = JSON.stringify(q).includes("record_public_check");
+              if (record && fails-- > 0)
+                return Promise.reject(Object.assign(new Error("gone"), { code: "57P01" }));
+              return target.execute(q);
+            },
+    });
+    expect(await run(db, go)).toBe(1);
+    expect(reads).toBe(1);
+    expect(log).toEqual(["public check: stored at the second try answer=page class=VerificationDbError 57P01"]); // prettier-ignore
+    expect(await result(m)).toMatchObject({ verdict: "VERIFIED" });
+  });
+
   it("a check whose lease is over is left to the next claim", async () => {
     const m = await make();
     const run = pass(async () => {
@@ -200,6 +227,17 @@ describePg("the lane of the public checks (real Postgres)", () => {
     expect(await url(one.id)).toBeNull();
     expect(await url(two.id)).toBe(two.url);
   });
+});
+
+it("a redirect the rules refuse is no host whose owner refused us", () => {
+  const read: PublicPageRead = { ...trace, kind: "unread", code: "blocked_host", status: 302 };
+  const record = publicCheckRecord(read, { address: "https://www.example.org/a", expected: TEXT }, new Date()); // prettier-ignore
+  expect(record).toMatchObject({ verdict: "UNVERIFIABLE", code: "address_refused" });
+});
+
+it("a claim outlasts the read, the comparison and the store", () => {
+  expect(PUBLIC_CHECK_LIMITS).toEqual({ timeoutMs: 10_000, maxBytes: 2_000_000 });
+  expect(PUBLIC_CHECK_LEASE_SECONDS * 1000).toBeGreaterThanOrEqual(PUBLIC_CHECK_LIMITS.timeoutMs + 15_000); // prettier-ignore
 });
 
 it("stores no address, host or text of the page", () => {

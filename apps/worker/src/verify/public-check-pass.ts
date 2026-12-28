@@ -13,6 +13,7 @@ import {
   type Db,
   type PublicCheckJob,
   type PublicCheckRecord,
+  VerificationDbError,
   claimPublicCheck,
   expirePublicChecks,
   recordPublicCheck,
@@ -63,7 +64,9 @@ export function publicCheckRecord(
     code:
       verdict !== "UNVERIFIABLE"
         ? codes[verdict]
-        : code?.startsWith("address_") === true
+        : // Of the reader, `blocked_host` is a redirect the rules refuse (§2.4 step 2). A host whose
+          // owner refused us is the database's to say, before any read.
+          code === "blocked_host" || code?.startsWith("address_") === true
           ? "address_refused"
           : code,
     evidence: {
@@ -89,10 +92,22 @@ export function publicCheckPass(deps: PublicCheckPassDeps) {
   const one = async (db: Db, job: PublicCheckJob): Promise<boolean> => {
     const asked = { address: job.url, expected: job.contains };
     let answer = "none";
+    const store = async (record: PublicCheckRecord) => {
+      try {
+        await recordPublicCheck(db, job, record);
+      } catch (e) {
+        // The claim is over, or the answer has a form the database does not take: no second try helps.
+        if (e instanceof VerificationDbError && /^(?:55P03|2)/.test(e.code ?? "")) throw e;
+        await recordPublicCheck(db, job, record);
+        deps.log?.(
+          `public check: stored at the second try answer=${answer} class=${errorLabel(e)}`,
+        );
+      }
+    };
     try {
       const page = await read(job.url);
       answer = page.kind === "unread" ? page.code : page.kind;
-      await recordPublicCheck(db, job, publicCheckRecord(page, asked, new Date(now())));
+      await store(publicCheckRecord(page, asked, new Date(now())));
       return true;
     } catch (e) {
       // The lane is freed and the text goes now, not when the lease is over. If this is not stored

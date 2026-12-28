@@ -90,7 +90,7 @@ describePg("each answer of a site, read and stored (real reader, real Postgres)"
     ["/410", "NOT_FOUND", "page_not_found"],
     ...["/503", "/403", "/204", "/999", "/600", "/099", "/000"].map((p) => [p, "UNVERIFIABLE", "http_status"] as const), // prettier-ignore
     ["/r0", "UNVERIFIABLE", "redirect_limit"],
-    ["/away", "UNVERIFIABLE", "blocked_host"],
+    ["/away", "UNVERIFIABLE", "address_refused"],
     ["/picture", "UNVERIFIABLE", "content_type"],
     ["/letters", "UNVERIFIABLE", "charset"],
     ["/packed", "UNVERIFIABLE", "compressed"],

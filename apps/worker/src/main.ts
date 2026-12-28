@@ -231,14 +231,7 @@ export async function main(
         // the API stored a verification; each read uses the org's own pinned account.
         verify: verifyLoopSettings(db, publicCheck, connector, config.leaseSeconds),
         // ...and the checks of public pages (ADR-038): with the switch off it only ends what waits.
-        publicChecks: {
-          run: publicCheckPass({
-            on: publicCheckOn(env),
-            log: (l) => {
-              console.error(l);
-            },
-          }),
-        },
+        publicChecks: publicCheckLane(env),
       },
       stop.signal,
     );
@@ -248,6 +241,18 @@ export async function main(
     await pool.end();
   }
 }
+
+/** The checks of public pages (ADR-038 §2.7): off, unless the switch holds exactly `on`. */
+export const publicCheckLane = (
+  env: Readonly<Record<string, string | undefined>>,
+): VerifyLoopSettings => ({
+  run: publicCheckPass({
+    on: publicCheckOn(env),
+    log: (l) => {
+      console.error(l);
+    },
+  }),
+});
 
 /** The verify-only pass (ADR-032 §3.4) over the process's connector readers and the registry. */
 export function verifyLoopSettings(
