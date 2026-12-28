@@ -198,3 +198,35 @@ def test_a_public_page_that_shows_no_checks_at_all_is_a_mismatch_on_the_checks()
     assert compare_receipt(SUCCEEDED, bare) == Comparison(
         "payload_mismatch", ("verification.status", "verification.checks")
     )
+
+
+def _mixed_failed() -> dict[str, Any]:
+    """Signed FAILED execution and verification, one passing and one failing check."""
+    p = copy.deepcopy(FAILED)
+    p["verification"]["checks"] = [
+        {"check": "page_exists", "result": "pass", "checked_at": CHECKED},
+        {"check": "title", "result": "fail", "checked_at": CHECKED},
+    ]
+    return p
+
+
+def test_a_page_that_hides_every_status_of_a_signed_failed_is_a_mismatch() -> None:
+    # R6PY-1: no provider, no level, no status, no execution, and only the passing check listed.
+    # What decides whether a status must be shown is the signed one, not what the page shows.
+    signed = _mixed_failed()
+    page = _page(signed, verification={"checks": [signed["verification"]["checks"][0]]})
+    assert compare_receipt(signed, page) == Comparison("payload_mismatch", ("verification.status",))
+    assert compare_receipt(signed, page, fixed_only=True).fields == ()
+
+
+def test_a_page_that_hides_the_status_of_a_signed_observed_is_a_mismatch() -> None:
+    page = _page(OBSERVED, verification={"checks": PASS})
+    assert compare_receipt(OBSERVED, page) == Comparison(
+        "payload_mismatch", ("verification.status",)
+    )
+
+
+def test_a_page_that_hides_the_statuses_of_a_signed_success_still_matches() -> None:
+    # a good signed status may be left out: leaving it out claims nothing
+    page = _page(SUCCEEDED, verification={"checks": PASS})
+    assert compare_receipt(SUCCEEDED, page) == Comparison("match", ())
