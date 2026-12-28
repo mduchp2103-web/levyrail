@@ -1422,6 +1422,13 @@
       "when": 1798460948838,
       "tag": "0202_client_holder",
       "breakpoints": true
+    },
+    {
+      "idx": 203,
+      "version": "7",
+      "when": 1798494262910,
+      "tag": "0203_wallet_lock_order",
+      "breakpoints": true
     }
   ]
 }
