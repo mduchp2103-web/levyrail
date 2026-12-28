@@ -155,6 +155,23 @@ export function CheckName({ check }: { check: string }) {
   );
 }
 
+/**
+ * R7-C6-3 (C6, C12 8162460237): the time of a read, its date and its hour each kept whole, so on a
+ * narrow screen it wraps after the comma ("24 Dec 2026," / "12:00 UTC") rather than pushing the
+ * table past the screen.
+ */
+function CheckedAt({ at }: { at: string }) {
+  const text = absoluteUtc(at);
+  const comma = text.indexOf(", ");
+  if (comma < 0) return <>{text}</>;
+  return (
+    <>
+      <span className="checked-at-part">{text.slice(0, comma + 1)}</span>{" "}
+      <span className="checked-at-part">{text.slice(comma + 2)}</span>
+    </>
+  );
+}
+
 export function PublicVerificationFrame({ children }: { children: ReactNode }) {
   return (
     <main>
@@ -332,7 +349,9 @@ export function PublicVerificationPage({
                   <CheckName check={c.check} />
                 </td>
                 <td>{CHECK_WORDS[c.result]}</td>
-                <td>{absoluteUtc(c.checked_at)}</td>
+                <td>
+                  <CheckedAt at={c.checked_at} />
+                </td>
               </tr>
             ))}
           </tbody>
