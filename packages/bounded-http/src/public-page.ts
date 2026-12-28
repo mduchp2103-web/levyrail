@@ -61,22 +61,26 @@ export function publicPageAddress(
   return { url, host };
 }
 
+/** A name as registries give it, in the form a URL has it: letters, digits, inner hyphens. */
+const NAME = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
+
 /**
- * The refused hosts of a configuration value: names separated by commas, each in the form a URL gives
- * it. Each stands for everything under it too, so an owner who writes about `www.example.com` is
- * entered as `example.com`. Throws `refused_host_invalid` on an entry that is no public name: one
- * that refuses nothing must not pass in silence.
+ * The refused hosts of a configuration value: names separated by commas, in any spelling. Each stands
+ * for everything under it too, and `www.example.com` is taken as `example.com`: its owner means the
+ * site. Throws `refused_host_invalid` on an entry that is no public name: one that refuses nothing
+ * must not pass in silence.
  */
 export function refusedHostList(value: string | undefined): ReadonlySet<string> {
   const hosts = new Set<string>();
-  for (const entry of (value ?? "").split(",").map((e) => e.trim().replace(/\.$/, ""))) {
+  for (const entry of (value ?? "").split(",").map((e) => e.trim())) {
     if (entry === "") continue;
-    const read = /[:/?#@*%]/.test(entry)
+    const plain = entry.replace(/^www\./i, "").replace(/\.$/, "");
+    const read = /[:/?#@*%]/.test(plain)
       ? { refused: "address_invalid" as const }
-      : publicPageAddress(`https://${entry}/`, { refusedHosts: hosts });
-    if ("refused" in read && read.refused !== "address_host_refused")
+      : publicPageAddress(`https://${plain}/`, { refusedHosts: hosts });
+    if ("host" in read && NAME.test(read.host)) hosts.add(read.host);
+    else if (!("refused" in read) || read.refused !== "address_host_refused")
       throw new Error("refused_host_invalid");
-    if ("host" in read) hosts.add(read.host);
   }
   return hosts;
 }
@@ -111,6 +115,8 @@ export type PublicPageRead = {
       readonly finalUrl: string;
       readonly type: "text/html" | "text/plain";
       readonly text: string;
+      /** The name of the character set the text was read in. */
+      readonly characterSet: string;
       readonly bytes: number;
       /** Of the body's bytes, in hex. */
       readonly sha256: string;
@@ -135,9 +141,15 @@ const ownCharset = (body: Buffer) =>
       .replace(/<!--[^]*?(?:-->|$)/g, ""),
   )?.[1];
 
-function decodeAs(label: string, body: Buffer): string | null {
+interface Decoded {
+  readonly text: string;
+  readonly characterSet: string;
+}
+
+function decodeAs(label: string, body: Buffer): Decoded | null {
   try {
-    return new TextDecoder(label, { fatal: true }).decode(body);
+    const decoder = new TextDecoder(label, { fatal: true });
+    return { text: decoder.decode(body), characterSet: decoder.encoding };
   } catch {
     return null; // an unknown name, or bytes that are not in it
   }
@@ -148,7 +160,7 @@ function decodeAs(label: string, body: Buffer): string | null {
  * Null when the character set is unknown or the bytes are not in it, and when the page's own word is
  * another one but its letters are good UTF-8: then either could be meant, and this never guesses.
  */
-function decoded(body: Buffer, named: string | undefined, html: boolean): string | null {
+function decoded(body: Buffer, named: string | undefined, html: boolean): Decoded | null {
   const start = body.subarray(0, 3).toString("hex");
   if (start === "efbbbf") return decodeAs("utf-8", body);
   if (start.startsWith("fffe")) return decodeAs("utf-16le", body);
@@ -244,15 +256,15 @@ export async function readPublicPage(
     const named = params
       .map((p) => /^charset\s*=\s*"?([^"]*)"?$/i.exec(p)?.[1])
       .find((label) => label !== undefined);
-    const text = decoded(read.body, named, kind === "text/html");
-    if (text === null) return unread("charset", 200);
+    const letters = decoded(read.body, named, kind === "text/html");
+    if (letters === null) return unread("charset", 200);
     return {
       ...trace,
       kind: "page",
       status: 200,
       finalUrl: read.finalUrl,
       type: kind,
-      text,
+      ...letters,
       bytes: read.body.length,
       sha256: createHash("sha256").update(read.body).digest("hex"),
       wholeBody: read.facts?.endKnown === true,
