@@ -10,6 +10,11 @@ export interface WorkerConfig {
   readonly leaseSeconds: number;
   readonly pollMs: number;
   readonly batch: number;
+  /**
+   * L2-3: how many orgs' jobs of a claimed batch run at once (`LEVYRAIL_WORKER_CONCURRENCY`,
+   * default 1, at most 16 and below `poolMax`, which keeps a connection for the loop's passes).
+   */
+  readonly concurrency: number;
   /** The most connections the worker's pool opens (`LEVYRAIL_DB_POOL_MAX`, 2–100, default 10). */
   readonly poolMax: number;
   readonly cmsTimeoutMs: number;
@@ -211,6 +216,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     leaseSeconds: int(env, "LEVYRAIL_WORKER_LEASE_SECONDS", 60),
     pollMs: int(env, "LEVYRAIL_WORKER_POLL_MS", 1000),
     batch: int(env, "LEVYRAIL_WORKER_BATCH", 10),
+    concurrency: int(env, "LEVYRAIL_WORKER_CONCURRENCY", 1),
     poolMax: poolMax(env),
     cmsTimeoutMs: int(env, "LEVYRAIL_CMS_TIMEOUT_MS", 15_000),
     cmsDeadlineMs: 0,
@@ -220,6 +226,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     emailSender: emailSender(env),
     appOrigin: appOrigin(env),
   };
+  if (config.concurrency < 1 || config.concurrency > 16 || config.concurrency >= config.poolMax)
+    throw new ConfigError(
+      "LEVYRAIL_WORKER_CONCURRENCY must be between 1 and 16 and below LEVYRAIL_DB_POOL_MAX",
+    );
   // The public-page check runs with the configured timeout; the adapter with its own deadline.
   // A dispatch makes two CMS calls (read, write) and a verify job two requests (read-back,
   // public page): three of the longest deadline leave room for both plus the database phases.
