@@ -2391,3 +2391,27 @@ article.is-sending > :not(.decision-bar) {
   white-space: normal;
   max-inline-size: 100%;
 }
+
+/* R6-12e (C12 8148813015; WCAG 1.4.10): on a screen at most 480 px high, a laptop at 200% zoom
+   or more or a phone on its side, the decision bar and the phone's bottom bar stay in the page
+   flow. Fixed and sticky, with the top bar, they covered 62% of the action page at 640×360 and
+   87% at 320×180. Nothing keeps room for them then: their height, the page's padding and the
+   scroll padding drop back. */
+@media (max-height: 480px) {
+  .decision-bar {
+    position: static;
+  }
+  .lr-bottombar {
+    position: static;
+  }
+  :root:root {
+    --lr-bottombar-height: 0px;
+  }
+  .lr-app-page {
+    padding-bottom: var(--lr-space-4);
+  }
+  html,
+  html:has(.decision-bar) {
+    scroll-padding-block-end: var(--lr-space-2);
+  }
+}

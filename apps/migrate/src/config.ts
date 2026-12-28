@@ -30,6 +30,13 @@ export interface MigrateConfig {
   readonly workerRuntimeRole?: string | undefined;
   /** Absent → the worker login role is not created or changed, only checked. */
   readonly workerRuntimePassword?: string | undefined;
+  /**
+   * ADR-005 §18: the login of the owner's page (`LEVYRAIL_OWNER_DATABASE_URL` of `levyrail-api`), a
+   * member of `levyrail_owner_read` only. Opt-in everywhere: without its password the page is off.
+   */
+  readonly ownerReadRuntimeRole?: string | undefined;
+  /** Absent → that login role is not created or changed, only checked. */
+  readonly ownerReadRuntimePassword?: string | undefined;
   /** `LEVYRAIL_ENV=development`: the worker password may then stay unset. */
   readonly development?: boolean | undefined;
 }
@@ -42,6 +49,9 @@ export const AUTH_ROLE = "levyrail_auth";
 
 /** The third group role (ADR-015): the only one that may run `record_verification`. */
 export const WORKER_ROLE = "levyrail_worker";
+
+/** The group role of the owner's page (ADR-005 §18): the only one that may run `owner_totals`. */
+export const OWNER_READ_ROLE = "levyrail_owner_read";
 
 const ROLE_NAME = /^[a-z_][a-z0-9_]{0,62}$/;
 // Printable ASCII only: the SCRAM verifier is computed here without SASLprep.
@@ -73,7 +83,8 @@ export function loadMigrateConfig(env: Env): MigrateConfig {
     !ROLE_NAME.test(runtimeRole) ||
     runtimeRole === APP_ROLE ||
     runtimeRole === AUTH_ROLE ||
-    runtimeRole === WORKER_ROLE
+    runtimeRole === WORKER_ROLE ||
+    runtimeRole === OWNER_READ_ROLE
   )
     throw new MigrateError("LEVYRAIL_RUNTIME_ROLE is not a valid role name");
   const runtimePassword = env.LEVYRAIL_RUNTIME_ROLE_PASSWORD;
@@ -101,12 +112,25 @@ export function loadMigrateConfig(env: Env): MigrateConfig {
   ] as const)
     if (workerPassword !== undefined && workerPassword === other)
       throw new MigrateError(`LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD must differ from ${name}`);
-  // Nor may either login share the owner's password (the URL is only read here, never printed).
+  const ownerReadPassword = env.LEVYRAIL_OWNER_READ_RUNTIME_ROLE_PASSWORD;
+  if (ownerReadPassword !== undefined && !PASSWORD_RULE.test(ownerReadPassword))
+    throw new MigrateError(
+      "LEVYRAIL_OWNER_READ_RUNTIME_ROLE_PASSWORD must be 24 to 256 printable ASCII characters without spaces",
+    );
+  for (const [name, other] of [
+    ["LEVYRAIL_RUNTIME_ROLE_PASSWORD", runtimePassword],
+    ["LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD", authPassword],
+    ["LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD", workerPassword],
+  ] as const)
+    if (ownerReadPassword !== undefined && ownerReadPassword === other)
+      throw new MigrateError(`LEVYRAIL_OWNER_READ_RUNTIME_ROLE_PASSWORD must differ from ${name}`);
+  // Nor may any login share the owner's password (the URL is only read here, never printed).
   const ownerPassword = urlPassword(migrationUrl);
   for (const [name, value] of [
     ["LEVYRAIL_RUNTIME_ROLE_PASSWORD", runtimePassword],
     ["LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD", authPassword],
     ["LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD", workerPassword],
+    ["LEVYRAIL_OWNER_READ_RUNTIME_ROLE_PASSWORD", ownerReadPassword],
   ] as const)
     if (value !== undefined && ownerPassword !== undefined && value === ownerPassword)
       throw new MigrateError(`${name} must differ from the password of MIGRATION_DATABASE_URL`);
@@ -134,6 +158,23 @@ export function loadMigrateConfig(env: Env): MigrateConfig {
       workerRuntimeRole === authRuntimeRole)
   )
     throw new MigrateError("LEVYRAIL_WORKER_RUNTIME_ROLE is not a valid role name");
+  const ownerReadRuntimeRole =
+    env.LEVYRAIL_OWNER_READ_RUNTIME_ROLE ??
+    (ownerReadPassword === undefined ? undefined : "levyrail_owner_read_runtime");
+  const taken: readonly (string | undefined)[] = [
+    APP_ROLE,
+    AUTH_ROLE,
+    WORKER_ROLE,
+    OWNER_READ_ROLE,
+    runtimeRole,
+    authRuntimeRole,
+    workerRuntimeRole,
+  ];
+  if (
+    ownerReadRuntimeRole !== undefined &&
+    (!ROLE_NAME.test(ownerReadRuntimeRole) || taken.includes(ownerReadRuntimeRole))
+  )
+    throw new MigrateError("LEVYRAIL_OWNER_READ_RUNTIME_ROLE is not a valid role name");
   return {
     migrationUrl,
     runtimeRole,
@@ -142,6 +183,8 @@ export function loadMigrateConfig(env: Env): MigrateConfig {
     authRuntimePassword: authPassword,
     workerRuntimeRole,
     workerRuntimePassword: workerPassword,
+    ownerReadRuntimeRole,
+    ownerReadRuntimePassword: ownerReadPassword,
     development: env.LEVYRAIL_ENV === "development",
   };
 }
@@ -264,6 +307,11 @@ export function roleProblems(role: string, login: RoleFacts, app: RoleFacts): st
 /** The group role `levyrail_auth` alone: checked on every run, whatever the job was given. */
 export function authGroupProblems(group: RoleFacts): string[] {
   return groupProblems(AUTH_ROLE, group);
+}
+
+/** The group role `levyrail_owner_read` alone (ADR-005 §18): the plain group, member of nothing. */
+export function ownerReadGroupProblems(group: RoleFacts): string[] {
+  return groupProblems(OWNER_READ_ROLE, group);
 }
 
 /** The same rules for the auth pool's login role and `levyrail_auth` (ADR-005a §2.4, §2.5). */
