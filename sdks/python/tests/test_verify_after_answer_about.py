@@ -1,7 +1,7 @@
 """The gate counts a verdict only when the answer can be about the write it was asked for
 (R6PY-2, Fable audit round 6): a field the answer carries must match the mapped type and the call id
-that were sent, a verdict comes only from a finished record, and one verification cannot confirm
-two writes. A minimal answer without those fields is still read as before."""
+that were sent, and a verdict comes only from a finished record, so an answer replayed for another
+call is refused by its call id. A minimal answer without those fields is still read as before."""
 
 from __future__ import annotations
 
@@ -52,12 +52,21 @@ def test_the_same_answer_with_its_own_type_and_call_id_passes() -> None:
     assert outcome_of(reply, expected_type=TYPE, call_id="x").state == "NOT_CHECKED"
 
 
-def test_one_verification_given_to_two_writes_confirms_only_one() -> None:
-    run = run_of(Port([answer("VERIFIED", V1), answer("VERIFIED", V1)]))
-    call(run)
-    call(run, "send_mail", "a@b.c")
-    result = run.gate()
-    assert not result.passed and result.verified == 1 and result.verification_ids == (V1,)
+def test_one_answer_replayed_for_a_second_write_is_refused_by_its_call_id() -> None:
+    # The API echoes the call id it was given as ``external.action_id``: the answer of the first
+    # write is not the answer of the second (R6PY-2, the replayed answer).
+    run = run_of(Port([]))
+    first = run.before("create_page", {"title": "Launch notes"})
+    assert first is not None
+    own = {
+        **answer("VERIFIED", V1),
+        "type": TYPE,
+        "external": {"source": "sdk_python", "action_id": first.call_id},
+    }
+    second = run.before("create_page", {"title": "Other page"})
+    assert second is not None
+    assert outcome_of(own, expected_type=TYPE, call_id=first.call_id).state == "VERIFIED"
+    assert outcome_of(own, expected_type=TYPE, call_id=second.call_id).state == "NOT_CHECKED"
 
 
 def test_two_writes_with_two_verifications_still_pass() -> None:

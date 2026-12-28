@@ -42,3 +42,8 @@ def test_through_the_tools_a_reply_for_another_verification_or_type_is_no_verdic
     asked_type = tools.run_tool(c, "verify", ARGS)
     assert got.content.startswith("[levyrail] No verdict")
     assert asked_type.content.startswith("[levyrail] No verdict for notion.create_page")
+
+
+def test_a_verdict_of_a_record_that_is_not_finished_is_no_verdict() -> None:
+    queued = {**done("VERIFIED"), "state": "queued"}
+    assert tools.verification_line(queued, "notion.create_page").startswith("[levyrail] No verdict")

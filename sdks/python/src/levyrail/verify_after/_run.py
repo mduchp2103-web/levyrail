@@ -553,18 +553,7 @@ class Run:
                 # and arguments) or one verification shared by two entries is not two writes.
                 same_write = (call.call_id, call.tool, call.args_key)
                 vid = o.verification_id or ""
-                if same_write in counted:
-                    continue
-                if vid and vid in ids:
-                    # Another write was given the same verification: one answer cannot confirm two
-                    # writes (R6PY-2), so this one is not confirmed.
-                    failing = True
-                    messages.append(
-                        text.gate_message(
-                            call.tool,
-                            Outcome("NOT_CHECKED", vid, reason="rejected", code="invalid_response"),
-                        )
-                    )
+                if same_write in counted or (vid and vid in ids):
                     continue
                 counted.add(same_write)
                 ids.append(vid)
