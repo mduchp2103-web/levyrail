@@ -15,6 +15,7 @@ const page = (html: string, more: Partial<Page> = {}): Page => ({
   redirects: 0,
   finalUrl: "https://example.com/hours",
   type: "text/html",
+  characterSet: "utf-8",
   text: `<!doctype html><title>Hours</title><body>${FILL}${html}</body>`,
   bytes: 1,
   sha256: "0".repeat(64),
@@ -76,6 +77,11 @@ describe("publicPageVerdict: found", () => {
     for (const nothing of ["", " ", "\u200b"]) expect(says(page(""), nothing)).not.toBe("VERIFIED");
   });
 
+  it("never for half a character, which cannot be stored", () => {
+    const text = "The library is open today \ud83d";
+    expect(says(page("<p>The library is open today \ud83d\ude00</p>"), text)).not.toBe("VERIFIED");
+  });
+
   it("in a page whose end is not known: what came, came", () => {
     expect(says(page(`<p>${TEXT}</p>`, { wholeBody: false }))).toBe("VERIFIED");
   });
@@ -102,6 +108,7 @@ describe("publicPageVerdict: not found", () => {
     ["only in old fallbacks", `<noembed>${TEXT}</noembed>`],
     ["only in a hidden element", `<div hidden><p>${TEXT}</p></div>`],
     ["only where a style says so", `<p style="color:red; Display : none">${TEXT}</p>`],
+    ["only where a style hides it", `<p style="visibility:hidden">${TEXT}</p>`],
     ["only in a closed dialog", `<dialog>${TEXT}</dialog>`],
     ["only in a canvas", `<canvas>${TEXT}</canvas>`],
     ["only in a video's fallback", `<video>${TEXT}</video>`],
@@ -137,11 +144,23 @@ describe("publicPageVerdict: not found", () => {
       ["<p>Unavailable in all of our shops today</p>", "available in all of our shops today"],
     ] as const)
       expect(says(page(html), expected), expected).toBe("UNVERIFIABLE differs_in_form");
+    // Numbers in groups, in a range, and with other signs between their digits.
+    for (const shown of ["100 000 zł", "100&nbsp;000", "100'000", "100’000", "100-200", "100–200", "100٬000", "100/2", "100:30"])
+      expect(says(page(`<p>A ticket to the museum costs ${shown}</p>`), "A ticket to the museum costs 100"), shown).toBe("UNVERIFIABLE differs_in_form"); // prettier-ignore
+    for (const before of ["1 ", "1.", "2-", "1'"])
+      expect(says(page(`<p>${before}250,00 zł for one visit today</p>`), "250,00 zł for one visit today"), before).toBe("UNVERIFIABLE differs_in_form"); // prettier-ignore
+    for (const after of [" 5 rooms", " 1000 people", "- and more", " EUR"])
+      expect(says(page(`<p>A ticket to the museum costs 100${after}</p>`), "A ticket to the museum costs 100"), after).toBe("VERIFIED"); // prettier-ignore
+    expect(says(page("<p>In 2026 250 people came to the museum</p>"), "250 people came to the museum")).toBe("VERIFIED"); // prettier-ignore
+    // A mark belongs to its letter: the first letter alone is another one.
+    expect(says(page("<p>We all went to the cafe\u0332 today</p>"), "We all went to the cafe")).toBe("UNVERIFIABLE differs_in_form"); // prettier-ignore
     // A later place where it stands on its own counts, and so does the end of a sentence.
     expect(says(page("<p>The museum ticket costs 1000. The museum ticket costs 100.</p>"), "The museum ticket costs 100")).toBe("VERIFIED"); // prettier-ignore
     // Writing without spaces has no such edge.
     const zh = "图书馆星期五开放到晚上八点整请大家准时入场";
     expect(says(page(`<p>通知${zh}谢谢</p>`), zh)).toBe("VERIFIED");
+    const th = "ห้องสมุดเปิดถึงสองทุ่มในวันศุกร์";
+    expect(says(page(`<p>วันนี้${th}นี้</p>`), th)).toBe("VERIFIED");
   });
 
   it("counts the characters of a page that a script may fill: 199 and 200", () => {
@@ -179,6 +198,26 @@ describe("publicPageVerdict: not found", () => {
       expect(says(page(`<div>The lib<${tag}>rary</${tag}> is open until 20:00 on Friday</div>`)), tag).not.toBe("VERIFIED"); // prettier-ignore
   });
 
+  it("nor when a style sheet writes capitals, or the marks are left out", () => {
+    for (const [html, expected] of [
+      ["<h2>Große Führung durch das Schlossmuseum</h2>", "GROSSE FÜHRUNG DURCH DAS SCHLOSSMUSEUM"],
+      ["<h2>Ώρες λειτουργίας της βιβλιοθήκης</h2>", "ΩΡΕΣ ΛΕΙΤΟΥΡΓΙΑΣ ΤΗΣ ΒΙΒΛΙΟΘΗΚΗΣ"],
+      ["<h2>İstanbul ışıkları sergisi açıldı</h2>", "İSTANBUL IŞIKLARI SERGİSİ AÇILDI"],
+      ["<p>المَكْتَبَة مَفْتُوحَة حَتَّى الثّامِنَة</p>", "المكتبة مفتوحة حتى الثامنة"],
+      ["<p>المكتـــبة مفتوحة حتى الثامنة</p>", "المكتبة مفتوحة حتى الثامنة"],
+    ] as const)
+      expect(says(page(html), expected), expected).toBe("UNVERIFIABLE differs_in_form");
+  });
+
+  it("nor when a link stands inside a hidden text, or a reading is copied with its sign", () => {
+    const html = `<div hidden id="S:0"><p>The library is <a href="/x" class="y">open</a> until 20:00 on Friday</p></div>`;
+    expect(says(page(html))).toBe("UNVERIFIABLE not_in_page_text");
+    const ruby =
+      "<p>金曜日の<ruby>図書館<rp>(</rp><rt>としょかん</rt><rp>)</rp></ruby>は二十時まで開いています</p>";
+    expect(says(page(ruby), "金曜日の図書館としょかんは二十時まで開いています")).toBe("UNVERIFIABLE not_in_page_text"); // prettier-ignore
+    expect(says(page(ruby), "金曜日の図書館は二十時まで開いています")).toBe("VERIFIED");
+  });
+
   it("is no MISMATCH when the end of the page is not known", () => {
     expect(says(page("", { wholeBody: false }))).toBe("UNVERIFIABLE body_end_unknown");
   });
@@ -193,6 +232,11 @@ describe("publicPageVerdict: not found", () => {
 });
 
 describe("publicPageVerdict: a page that repeats its address proves nothing", () => {
+  const encoded = (text: string, times: number) => {
+    let out = encodeURIComponent(text);
+    for (let i = 1; i < times; i++) out = out.replaceAll("%", "%25");
+    return out;
+  };
   const repeated = page(`<p>${TEXT}</p>`);
   it.each([
     "https://example.com/search/The%20library%20is%20open%20until%2020%3A00%20on%20Friday",
@@ -202,9 +246,28 @@ describe("publicPageVerdict: a page that repeats its address proves nothing", ()
     "https://example.com/The_library_is_open_until_20:00_on_Friday",
     // One escape that is no UTF-8 does not hide the rest.
     "https://example.com/search/The%20library%20is%20open%20until%2020%3A00%20on%20Friday%FF",
-    `https://example.com/${encodeURIComponent(encodeURIComponent(encodeURIComponent(encodeURIComponent(TEXT))))}`,
+    `https://example.com/${encoded(TEXT, 4)}`,
+    `https://example.com/${encoded(TEXT, 9)}`,
+    `https://example.com/${encoded(TEXT, 60)}`, // more than this reader follows
+    "https://example.com/The%u0020library%u0020is%u0020open%u0020until%u002020:00%u0020on%u0020Friday",
+    "https://example.com/The%20lib%00rary%20is%20op%00en%20until%2020%3A0%000%20on%20Fri%00day",
+    // In pieces, with the site's own signs between them.
+    "https://example.com/The%20library%20is/open%20until/20:00%20on%20Friday",
   ])("%s", (address) => {
     expect(says(repeated, TEXT, address)).toBe("UNVERIFIABLE text_in_address");
+  });
+  it("nor when the site puts words of its own around it", () => {
+    for (const [html, expected] of [
+      ["<p>No results for The library is closed for good</p>", "for The library is closed for good"],
+      ["<p>No results for: The library is closed for good. Try again.</p>", "results for: The library is closed for good. Try"],
+      ["<p>A.Σ hello, the library is closed for good</p>", "Σ hello, the library is closed for good"],
+      ["<p>The library is closed for good``</p>", "The library is closed for good`"],
+    ] as const)
+      expect(says(page(html), expected, "https://example.com/search/A.%CE%A3%20hello,%20The%20library%20is%20closed%20for%20good%60%60"), expected).toBe("UNVERIFIABLE text_in_address"); // prettier-ignore
+  });
+  it("a page about what its address names is not that", () => {
+    const text = "The Statue of Liberty is a colossal sculpture on an island in New York Harbor";
+    expect(says(page(`<p>${text}</p>`), text, "https://example.com/wiki/Statue_of_Liberty")).toBe("VERIFIED"); // prettier-ignore
   });
   it("nor when a redirect led to such an address", () => {
     const finalUrl = "https://example.com/The%20library%20is%20open%20until%2020:00%20on%20Friday";
@@ -213,6 +276,12 @@ describe("publicPageVerdict: a page that repeats its address proves nothing", ()
   it("also in the older character set of many sites", () => {
     const text = "Café is closed all day today";
     expect(says(page(`<p>${text}</p>`), text, "https://example.com/search/Caf%E9%20is%20closed%20all%20day%20today")).toBe("UNVERIFIABLE text_in_address"); // prettier-ignore
+  });
+  it.each([
+    ["windows-1250", "Główna próbna sala zamknięta", "G%B3%F3wna%20pr%F3bna%20sala%20zamkni%EAta"],
+    ["windows-1251", "Музей закрыт", "%CC%F3%E7%E5%E9%20%E7%E0%EA%F0%FB%F2"],
+  ])("also in the page's own character set, %s", (characterSet, text, path) => {
+    expect(says(page(`<p>${text}</p>`, { characterSet }), text, `https://example.com/${path}`)).toBe("UNVERIFIABLE text_in_address"); // prettier-ignore
   });
   it("a path that cannot be decoded and holds something else is no obstacle", () => {
     expect(says(repeated, TEXT, "https://example.com/%E0%A4%A")).toBe("VERIFIED");
@@ -255,6 +324,15 @@ describe("publicPageVerdict: no page", () => {
     const html = `<p>a${`${"\u0300\u0316".repeat(30)}&#8203;`.repeat(3_000)}</p>`;
     expect(says(page(html))).toBe("UNVERIFIABLE page_unreadable");
     expect(Date.now() - start).toBeLessThan(2_000);
+  });
+
+  it("one whose letters grow under normalisation is read, or refused, within a small memory", () => {
+    const start = Date.now();
+    expect(says(page(`<!--${"\ufdfa".repeat(699_000)}-->`))).toBe("UNVERIFIABLE page_unreadable");
+    expect(Date.now() - start).toBeLessThan(2_000);
+    // One of them in ordinary writing is nothing.
+    expect(says(page(`<p>${TEXT} \ufdfa</p>`))).toBe("VERIFIED");
+    expect(says(page(`<p>${"도서관".repeat(200_000)}</p>`))).toBe("MISMATCH");
   });
 
   it("an asked text or an address made that way is no VERIFIED, and as quick", () => {

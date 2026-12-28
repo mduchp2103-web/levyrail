@@ -1,13 +1,15 @@
 import type { DefaultTreeAdapterTypes } from "parse5";
 import { foldTitle, parsePage } from "./public.js";
 
-/** No writing puts more marks on one letter; Unicode's stream-safe form (UAX #15) stops at 30. */
+/** The longest run of marks taken. Unicode's stream-safe form (UAX #15) stops at 30. */
 const MAX_MARKS = 64;
+/** One sign can become 18 letters (U+FDFA). A page of ordinary writing stays well under this. */
+const MAX_LOOSE = 4_000_000;
 /** Half-width kana marks are no `\p{M}`, but NFKC turns them into marks. */
 const MARK = /^[\p{M}\uff9e\uff9f]$/u;
 
 /**
- * Throws for a text with a longer run of marks. `normalize` puts the marks of a letter in order in the
+ * Throws for a text with a run of more than `MAX_MARKS` marks. `normalize` puts the marks of a letter in order in the
  * square of their number, so a page made of them would hold the process for minutes.
  */
 function refuseMarkRuns(text: string): string {
@@ -30,17 +32,23 @@ export const pageText = (text: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-/** Without what typography, a style sheet or copying changes: case, spacing, quotes, unseen characters. */
-export const looseText = (text: string) =>
-  foldTitle(refuseMarkRuns(text.replace(/\p{Default_Ignorable_Code_Point}/gu, "")))
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/\s+/g, "");
+/**
+ * The letters alone, in one form: without what typography, a style sheet, a keyboard or copying
+ * changes, which is case, spacing, quotes, accents and unseen characters. Too coarse to say that two
+ * texts are the same; it only shows where that may be. Throws past `MAX_LOOSE`.
+ */
+export function looseText(text: string): string {
+  const seen = text.replace(/[\p{Default_Ignorable_Code_Point}\0\u0640]/gu, ""); // U+0640 stretches a word
+  const plain = foldTitle(refuseMarkRuns(seen)).normalize("NFKD");
+  if (plain.length > MAX_LOOSE) throw new Error("the text grows too large");
+  // Upper case, as a style sheet writes it: `ß` is `SS` there, and both forms of a sigma are one.
+  return plain.replace(/[\p{M}\s"`]+/gu, "").toUpperCase();
+}
 
 const words = (list: string) => new Set(list.split(" "));
-/** Elements whose content a browser does not show as text of the page. */
+/** Elements whose content is not text of the page, or is the reading beside a sign (`rt`). */
 const NOT_SHOWN = words(
-  "script style template noscript iframe noembed noframes object canvas video audio datalist rp rt",
+  "script style noscript iframe noembed noframes object canvas video audio datalist rp rt",
 );
 /** The same, for elements of a drawing or a formula: an HTML `title` is shown, as the tab's name. */
 const NOT_SHOWN_FOREIGN = words("script style desc title metadata annotation annotation-xml");
@@ -68,36 +76,52 @@ export interface PageText {
   readonly shown: string;
   /** All else that was sent and holds words: hidden elements, scripts, attributes, comments. */
   readonly rest: string;
+  /** `shown` with the readings beside its signs, as some browsers copy it; "" when it has none. */
+  readonly withReadings: string;
 }
 
 /** Throws past the bounds of `parsePage`. */
 export function textOfPage(html: string): PageText {
   const shown: string[] = [];
-  const rest: string[] = [];
-  const stack: { node: Node | string; hidden: boolean }[] = [];
-  const push = (nodes: readonly Node[], hidden: boolean) => {
+  const hiddenText: string[] = [];
+  // By themselves: between the pieces of a hidden text they would cut it apart.
+  const besides: string[] = [];
+  const all: string[] = [];
+  let readings = false;
+  type Kind = "shown" | "reading" | "hidden";
+  const stack: { node: Node | string; kind: Kind }[] = [];
+  const push = (nodes: readonly Node[], kind: Kind) => {
     for (let i = nodes.length - 1; i >= 0; i--) {
       const node = nodes[i];
-      if (node !== undefined) stack.push({ node, hidden });
+      if (node !== undefined) stack.push({ node, kind });
     }
   };
-  push(parsePage(html).childNodes, false);
+  push(parsePage(html).childNodes, "shown");
+  const write = (text: string, kind: Kind) => {
+    (kind === "shown" ? shown : hiddenText).push(text);
+    if (kind !== "hidden") all.push(text);
+  };
   for (let top = stack.pop(); top !== undefined; top = stack.pop()) {
-    const { node, hidden } = top;
-    const out = hidden ? rest : shown;
-    if (typeof node === "string") out.push(node);
+    const { node, kind } = top;
+    if (typeof node === "string") write(node, kind);
     else if (isElement(node)) {
-      for (const a of node.attrs) rest.push(" ", a.value, " ");
-      const inside = hidden || isHidden(node);
+      for (const a of node.attrs) besides.push(" ", a.value, " ");
+      const reading = node.tagName === "rt";
+      readings ||= reading;
+      const inside = kind === "hidden" || !isHidden(node) ? kind : reading ? "reading" : "hidden";
       const edge = INLINE.has(node.tagName) ? "" : " ";
-      out.push(edge);
-      stack.push({ node: edge, hidden });
+      write(edge, kind);
+      stack.push({ node: edge, kind });
       push(node.childNodes, inside);
-      if ("content" in node) push(node.content.childNodes, true);
-    } else if (node.nodeName === "#text" && "value" in node) out.push(node.value);
-    else if (node.nodeName === "#comment" && "data" in node) rest.push(" ", node.data, " ");
+      if ("content" in node) push(node.content.childNodes, "hidden");
+    } else if (node.nodeName === "#text" && "value" in node) write(node.value, kind);
+    else if (node.nodeName === "#comment" && "data" in node) besides.push(" ", node.data, " ");
   }
-  return { shown: shown.join(""), rest: rest.join("") };
+  return {
+    shown: shown.join(""),
+    rest: [...hiddenText, " ", ...besides].join(""),
+    withReadings: readings ? all.join("") : "",
+  };
 }
 
 /** One level of a script's string escapes read: `\u00e9`, `\"`, `\n`. */
