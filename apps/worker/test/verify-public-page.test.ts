@@ -195,6 +195,14 @@ describe("publicPageVerdict: not found", () => {
     ["ราคาของห้องสมุดลดลงแล้วก|ี่บาท"],
     ["三|百円の切符は今日の夜まで図書館で買えます"],
     ["ก|ี่บาทลดลงแล้ววันนี้ในห้องสมุด"],
+    ["Balance -|$5 at the bank on the first day of this month"],
+    ["Balance \u2212|€5 at the bank on the first day of this month"],
+    ["The change -|.5 percent in this whole year of our work"],
+    ["Tickets for the large museum cost $5| – $10"],
+    ["Tickets for the large museum cost 5€| – 10€"],
+    ["Tickets for the large museum cost 5 €|-10 €"],
+    ["From $5 – |$10 for every visitor of the large museum"],
+    ["From 5€ – |10€ for every visitor of the large museum"],
     ["Tonight ≤|5 degrees in the whole of Warsaw"],
     ["All of our prices are lower by 10|% today"],
     ["All of our prices are lower by 10| % today"],
@@ -216,7 +224,9 @@ describe("publicPageVerdict: not found", () => {
     [`The library is open until late today|${"!".repeat(30)}${"!)".repeat(20)}`],
   ])("a word or number that goes on is not VERIFIED: %s", (shown) => {
     const [a = "", b = ""] = shown.split("|");
-    const expected = (/^[\p{L}\p{N}\u0e35]/u.test(b) && b.length > a.length ? b : a).trim();
+    const expected = (
+      /^(?:[\p{L}\p{N}\p{Sc}.]|\u0e35)/u.test(b) && b.length > a.length ? b : a
+    ).trim();
     expect(says(page(`<p>${shown.replace("|", "")}</p>`), expected)).toBe("UNVERIFIABLE differs_in_form"); // prettier-ignore
   });
 
@@ -228,6 +238,8 @@ describe("publicPageVerdict: not found", () => {
     ["Yes—|the library is open until late today|—and tomorrow"],
     ["Well…|the library is open until late today|…"],
     ["- |5 degrees in the whole of Warsaw today|!"],
+    ["Now: |$5 for every visitor of the large museum|, and children free"],
+    ["(|Tickets for the large museum cost 5€|)"],
     ["通知|The library is open until late today|谢谢"],
     ["open|图书馆星期五开放到晚上八点整请大家准时入场|(open)"],
   ])("and signs around it that change nothing leave it as it is: %s", (shown) => {
