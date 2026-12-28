@@ -58,8 +58,7 @@ it("the production bundle contains the screens, none of the fakes and no secret"
 
   // It is the production build, and it is the real app.
   expect(text).not.toContain("jsxDEV");
-  for (const shown of ["Approve this version", "Pause all agents"])
-    expect(text).toContain(shown);
+  for (const shown of ["Approve this version", "Pause one key"]) expect(text).toContain(shown);
   expect(modules.some((id) => id.endsWith("/src/ActionDetail.tsx"))).toBe(true);
 
   // No module of a fake is in any chunk, even with the development switch set in the environment.
