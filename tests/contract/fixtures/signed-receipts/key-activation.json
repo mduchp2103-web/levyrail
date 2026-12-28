@@ -1,0 +1,86 @@
+{
+  "_about": "ADR-018 §6 \"Keys\": a listed key counts only from its `activated_at`. Each case sets `set` on the first key of `jwks.main` in jws.json and verifies its case \"valid: an active key\": `valid` when `usable`, else `unknown_kid`. Shared by the TypeScript and the Python verifier.",
+  "cases": [
+    {
+      "name": "in the past",
+      "set": {
+        "activated_at": "2026-12-02T00:00:00.000Z"
+      },
+      "usable": true
+    },
+    {
+      "name": "far in the future",
+      "set": {
+        "activated_at": "9999-12-31T23:59:59.999Z"
+      },
+      "usable": false
+    },
+    {
+      "name": "in the past, with an offset",
+      "set": {
+        "activated_at": "2026-12-02T01:00:00+01:00"
+      },
+      "usable": true
+    },
+    {
+      "name": "in the future, for a retired key",
+      "set": {
+        "activated_at": "9999-12-31T23:59:59.999Z",
+        "status": "retired",
+        "retired_at": "2026-12-03T00:00:00.000Z"
+      },
+      "usable": false
+    },
+    {
+      "name": "in the future, for a revoked key",
+      "set": {
+        "activated_at": "9999-12-31T23:59:59.999Z",
+        "status": "revoked",
+        "revoked_at": "2026-12-03T00:00:00.000Z"
+      },
+      "usable": false
+    },
+    {
+      "name": "null, as in a set that does not say",
+      "set": {
+        "activated_at": null
+      },
+      "usable": true
+    },
+    {
+      "name": "not a time",
+      "set": {
+        "activated_at": "soon"
+      },
+      "usable": false
+    },
+    {
+      "name": "a day that does not exist",
+      "set": {
+        "activated_at": "2026-02-30T00:00:00.000Z"
+      },
+      "usable": false
+    },
+    {
+      "name": "without a zone",
+      "set": {
+        "activated_at": "2026-12-02T00:00:00.000"
+      },
+      "usable": false
+    },
+    {
+      "name": "a number",
+      "set": {
+        "activated_at": 0
+      },
+      "usable": false
+    },
+    {
+      "name": "an empty text",
+      "set": {
+        "activated_at": ""
+      },
+      "usable": false
+    }
+  ]
+}
