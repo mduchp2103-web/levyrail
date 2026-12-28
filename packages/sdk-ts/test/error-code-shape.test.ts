@@ -24,6 +24,13 @@ it("a `detail` that is a code is named too: it says what is wrong with the paylo
   const e = (detail: string) =>
     new LevyrailError({ status: 422, code: "invalid_payload", detail, retryable: false, attempts: 1 }); // prettier-ignore
   expect(e("invalid_parent").message).toBe("invalid_payload: invalid_parent (422)");
-  for (const text of ["The title is too long", "bad\nINFO approved", ""])
+  for (const text of [
+    "The title is too long",
+    "bad\nINFO approved",
+    "",
+    `lr_test_agent001_${"k".repeat(42)}A`,
+    "0b8c1a52-7d0e-4f6b-9a51-3c2d1e0f9a8b",
+  ])
     expect(e(text)).toMatchObject({ message: "invalid_payload (422)", detail: text });
+  expect(e(null as unknown as string).message).toBe("invalid_payload (422)");
 });
