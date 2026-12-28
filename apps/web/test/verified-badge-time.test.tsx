@@ -12,9 +12,7 @@ describe("the Verified badge's time", () => {
   it("reads as a UTC date and time, the instant kept in <time dateTime>", () => {
     render(
       <VerifiedBadge
-        publicId="pub_t"
         checks={[{ checked_at: "2026-12-01T00:00:02Z" }, { checked_at: "2026-12-03T10:00:00Z" }]}
-        copy={() => Promise.resolve()}
       />,
     );
     const badge = screen.getByRole("region", { name: "Verified by Levyrail" });

@@ -299,7 +299,9 @@ export function Connectors({
           </span>
         ) : (
           <span className="connector-state">
-            <Badge tone="success">Live</Badge>{" "}
+            {/* Neutral, not green: the API cannot tell whether the provider still accepts the
+                access, only that it was not revoked here (F16-22). */}
+            <Badge>Live</Badge>{" "}
             <button
               type="button"
               className={buttonClass("secondary", "sm")}
@@ -325,7 +327,10 @@ export function Connectors({
       <p className="connectors-lede">
         A connector lets Levyrail read what an agent did in another service, so it can check the
         result. Connecting goes through that service&apos;s own page; Levyrail asks for read-only
-        access.
+        access{api.connectMailchimp === undefined ? "." : " where the service offers it."}
+        {/* F16-23: Mailchimp issues no read-only key; its card says what the key can do. */}
+        {api.connectMailchimp !== undefined &&
+          " Mailchimp does not: its card says what its key can do."}
       </p>
       {v.result !== null &&
         (v.result.kind === "error" ? (
