@@ -35,6 +35,8 @@ export interface ChatEditDeps {
   readonly db: Db;
   /** Absent: no bot token is configured and every Telegram edit ends `channel_not_available`. */
   readonly telegram?: TelegramEdit | undefined;
+  /** The clock of the edit (tests); defaults to now. */
+  readonly now?: () => Date;
 }
 
 export interface ChatEditReport {
@@ -54,13 +56,25 @@ const WORDS: Readonly<Record<string, string>> = {
   CANCELLED: ENDED_TEXT.cancelled,
   INVALIDATED: ENDED_TEXT.invalidated,
 };
+/**
+ * F8-9: an edit is made once per message (0103), so an approved prompt is never edited again when
+ * the action is cancelled, expires or is invalidated before it runs. It says so.
+ */
+const AFTER_APPROVAL =
+  "It can still be cancelled, expire or be invalidated before it runs. The dashboard shows its current state.";
 const TYPE = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){0,3}$/;
 const MESSAGE_ID = /^[1-9][0-9]{0,14}$/;
 const html = (s: string): string =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/** The edited message: the action's type and status, fixed words, no payload, no buttons. */
-export function renderPromptEdit(type: string, status: string): TelegramMessage | null {
+/** `2026-12-28 18:31 UTC`: the minute the status was read. */
+const minuteUtc = (at: Date): string => `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+
+/**
+ * The edited message: the action's type and status, when that status was read, fixed words, no
+ * payload, no buttons. `at` is the time of the read (the edit is made once, F8-9).
+ */
+export function renderPromptEdit(type: string, status: string, at: Date): TelegramMessage | null {
   const words = WORDS[status];
   if (words === undefined) return null;
   return {
@@ -68,8 +82,10 @@ export function renderPromptEdit(type: string, status: string): TelegramMessage 
       "<b>Approval closed</b>",
       `Action: <code>${html(TYPE.test(type) ? type : "(unknown type)")}</code>`,
       `Status: <code>${html(status)}</code>`,
+      `Status as of ${minuteUtc(at)}`,
       "",
       html(words),
+      ...(status === "AUTHORIZED" ? [html(AFTER_APPROVAL)] : []),
     ].join("\n"),
     parse_mode: "HTML",
     link_preview_options: { is_disabled: true },
@@ -115,7 +131,10 @@ async function verdictOf(
     return { result: "retry", reason: "not_attempted" };
   }
   if (action === "erased") return { result: "failed", reason: "content_erased" };
-  const body = action === null ? null : renderPromptEdit(action.type, action.status);
+  const body =
+    action === null
+      ? null
+      : renderPromptEdit(action.type, action.status, (deps.now ?? (() => new Date()))());
   if (body === null) return { result: "failed", reason: "unrenderable" };
   let attempt: DeliveryAttempt;
   try {
