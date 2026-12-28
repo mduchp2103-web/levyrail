@@ -20,7 +20,12 @@ import {
 } from "../../../packages/db/test/pg.js";
 import { fakeHumanCheck } from "../src/auth/human-check.js";
 import { createApp } from "../src/index.js";
-import { CHECK_ASK_PER_HOUR, secretHash } from "../src/routes/public-checks.js";
+import {
+  CHECK_ASK_PER_HOUR,
+  CHECK_READ_PER_HOUR,
+  CHECK_WITHDRAW_PER_HOUR,
+  secretHash,
+} from "../src/routes/public-checks.js";
 import { PEPPER } from "./actions-harness.js";
 
 const HASH_KEY = "k".repeat(40);
@@ -121,7 +126,10 @@ describePg("a check of a public page, the routes (ADR-038, real Postgres)", () =
     const refused = await off.ask();
     expect(refused.status).toBe(unknown.status);
     expect(refused.body).toEqual({ ...unknown.body, instance: "/public/checks" });
-    expect(refused.headers.get("Cache-Control")).toBe("no-store");
+    // The same headers too, before the body is read (a body that is not JSON changes nothing).
+    expect([...refused.headers].sort()).toEqual([...unknown.headers].sort());
+    const junk = await off.app.request("/public/checks", { method: "POST", body: "not json" });
+    expect(junk.status).toBe(404);
     const before = await checksIn(PUBLIC_CHECK_ORG);
     await off.ask();
     expect(await checksIn(PUBLIC_CHECK_ORG)).toBe(before);
@@ -250,12 +258,18 @@ describePg("a check of a public page, the routes (ADR-038, real Postgres)", () =
     expect((await w.call(`/public/checks/${id}/withdrawal`, { check_secret: secret })).status).toBe(204); // prettier-ignore
     const after = await w.call(`/public/checks/${id}/result`, { check_secret: secret });
     expect({ status: after.status, title: after.body["title"], code: after.body["code"] }).toEqual(shapes[0]); // prettier-ignore
-    // Counted per address: after 30 tries in the hour the next one is 429, even with a right secret.
+    // Counted per address, the read and the withdrawal each by their own count: after the hour's tries
+    // the next one is 429, even with a right secret.
     const ip = "192.0.2.77";
-    for (let i = 0; i < 30; i += 1)
+    for (let i = 0; i < CHECK_READ_PER_HOUR; i += 1)
       await w.call(`/public/checks/${id}/result`, { check_secret: other }, ip);
-    const limited = await w.call(`/public/checks/${id}/result`, { check_secret: secret }, ip);
-    expect(limited.status).toBe(429);
+    expect((await w.call(`/public/checks/${id}/result`, { check_secret: secret }, ip)).status).toBe(429); // prettier-ignore
+    const ip2 = "192.0.2.78";
+    for (let i = 0; i < CHECK_WITHDRAW_PER_HOUR; i += 1)
+      await w.call(`/public/checks/${id}/withdrawal`, { check_secret: other }, ip2);
+    expect((await w.call(`/public/checks/${id}/withdrawal`, { check_secret: secret }, ip2)).status).toBe(429); // prettier-ignore
+    // The reads of the first address did not use the second's withdrawals, and the reverse.
+    expect((await w.call(`/public/checks/${id}/withdrawal`, { check_secret: other }, ip)).status).toBe(404); // prettier-ignore
   });
 
   it("a refused host: 422 with no row; Turnstile failing stores nothing; the sixth ask of an address is 429", async () => {
@@ -278,7 +292,7 @@ describePg("a check of a public page, the routes (ADR-038, real Postgres)", () =
     expect(results[CHECK_ASK_PER_HOUR]).toBe(429);
   });
 
-  it("the form of the request: a bad address, a short text, a body of another type, a credential", async () => {
+  it("the form of the request: a bad address, a short text, a body of another type; a credential changes nothing", async () => {
     const w = await world();
     const before = await checksIn(PUBLIC_CHECK_ORG);
     for (const over of [
@@ -304,8 +318,11 @@ describePg("a check of a public page, the routes (ADR-038, real Postgres)", () =
       },
       body: JSON.stringify({ url: URL_OK, contains: TEXT, turnstile_token: TOKEN }),
     });
-    expect(withKey.status).toBe(400);
-    expect(await checksIn(PUBLIC_CHECK_ORG)).toBe(before);
+    // A credential changes nothing: the check is made as for anyone, in the system organization.
+    expect(withKey.status).toBe(202);
+    expect(await checksIn(PUBLIC_CHECK_ORG)).toBe(before + 1);
+    const orgs = await rows(sql`select distinct org_id from verifications where id = ${((await withKey.json()) as { verification_id: string }).verification_id}::uuid`); // prettier-ignore
+    expect(orgs).toEqual([{ org_id: PUBLIC_CHECK_ORG }]);
     // Nothing the request held reaches a log line.
     expect(w.logs.join("\n")).not.toContain("example.org");
   });

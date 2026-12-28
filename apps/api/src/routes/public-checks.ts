@@ -43,8 +43,10 @@ export const PUBLIC_CHECK_HUMAN_CHECK_ACTION = "public_check";
 /** Per address (IPv6 by /64): asking a check, spent before Turnstile and by a refused host too. */
 export const CHECK_ASK_PER_HOUR = 5;
 export const CHECK_ASK_PER_DAY = 20;
-/** Per address: the asker's read and the withdrawal share these, so a secret cannot be tried. */
-export const CHECK_READ_PER_HOUR = 30;
+/** Per address: the asker's read (load, not guessing: the secret has 32 random bytes; §2.7). */
+export const CHECK_READ_PER_HOUR = 120;
+/** Per address: the withdrawal, apart from the read (the asker's page asks again after a `202`). */
+export const CHECK_WITHDRAW_PER_HOUR = 30;
 /** At most this many calls wait for a verdict at the same time; the next one gets its `202` at once. */
 export const MAX_WAITING = 5;
 /** How long a call waits for its verdict (ADR-038 §2.6). */
@@ -134,6 +136,7 @@ export function registerPublicCheckRoutes(app: Hono<Env>, deps: PublicChecksDeps
   const askHour = counter(HOUR, CHECK_ASK_PER_HOUR);
   const askDay = counter(DAY, CHECK_ASK_PER_DAY);
   const readHour = counter(HOUR, CHECK_READ_PER_HOUR);
+  const withdrawHour = counter(HOUR, CHECK_WITHDRAW_PER_HOUR);
   let waiting = 0;
 
   /** Every answer is `no-store` and names the web origin only; no wildcard. */
@@ -169,8 +172,6 @@ export function registerPublicCheckRoutes(app: Hono<Env>, deps: PublicChecksDeps
 
   /** The body, bounded and parsed; a `Response` when it cannot be. */
   const readJson = async (c: Context<Env>): Promise<unknown> => {
-    if (c.req.header("Authorization") !== undefined)
-      return invalid(c, "this route takes no credential");
     if (!/^application\/json\s*(;|$)/i.test(c.req.header("Content-Type") ?? ""))
       return invalid(c, "Content-Type must be application/json");
     if (Number(c.req.header("Content-Length") ?? "0") > MAX_BODY)
@@ -206,7 +207,7 @@ export function registerPublicCheckRoutes(app: Hono<Env>, deps: PublicChecksDeps
 
   app.post("/public/checks", async (c) => {
     // 1. The brake (§2.1): off, this is the router's own 404 and nothing is read or written.
-    if (!deps.enabled) return notFound(c);
+    if (!deps.enabled) return problemResponse(c, "not_found");
     const humanCheck = deps.humanCheck;
     if (humanCheck === null) return unavailable(300);
     const json = await readJson(c);
@@ -294,7 +295,7 @@ export function registerPublicCheckRoutes(app: Hono<Env>, deps: PublicChecksDeps
       waiting += 1;
       try {
         const until = Date.now() + waitMs;
-        while (latest.state !== "done" && Date.now() < until) {
+        while (latest.state !== "done" && Date.now() < until && !c.req.raw.signal.aborted) {
           await sleep(pollMs);
           latest = (await read()) ?? latest;
         }
@@ -320,6 +321,9 @@ export function registerPublicCheckRoutes(app: Hono<Env>, deps: PublicChecksDeps
    * expired or unknown check, both counted per address (§2.6, §2.7).
    */
   const withSecret = (
+    count: (bucket: string) => ReturnType<typeof readHour>,
+    kind: string,
+    window: number,
     run: (c: Context<Env>, publicId: string, secretSha256: string) => Promise<Response>,
   ) => {
     return async (c: Context<Env>): Promise<Response> => {
@@ -331,12 +335,12 @@ export function registerPublicCheckRoutes(app: Hono<Env>, deps: PublicChecksDeps
         deps.logger?.error("public check: client address unavailable");
         return unavailable(30);
       }
-      const counted = await readHour(bucketOf("check_read_h", ip));
+      const counted = await count(bucketOf(kind, ip));
       if (counted === "error" || counted === "late") {
         deps.logger?.error("public check: rate-limit counter unavailable");
         return unavailable(30);
       }
-      if (!counted.allowed) return answer(tooMany(counted, clock(), HOUR));
+      if (!counted.allowed) return answer(tooMany(counted, clock(), window));
       const body = PublicCheckSecretRequest.safeParse(json);
       // A body of another form, or an identifier of another form, is the same 404 as a wrong secret.
       if (!publicId.success || !body.success) return notFound(c);
@@ -346,7 +350,7 @@ export function registerPublicCheckRoutes(app: Hono<Env>, deps: PublicChecksDeps
 
   app.post(
     "/public/checks/:id/result",
-    withSecret(async (c, publicId, secretSha256) => {
+    withSecret(readHour, "check_read_h", HOUR, async (c, publicId, secretSha256) => {
       let stored: StoredResult | null;
       try {
         stored = await publicCheckResult(deps.db, publicId, secretSha256);
@@ -366,7 +370,7 @@ export function registerPublicCheckRoutes(app: Hono<Env>, deps: PublicChecksDeps
 
   app.post(
     "/public/checks/:id/withdrawal",
-    withSecret(async (c, publicId, secretSha256) => {
+    withSecret(withdrawHour, "check_withdraw_h", HOUR, async (c, publicId, secretSha256) => {
       let done: boolean;
       try {
         done = await withdrawPublicCheck(deps.db, publicId, secretSha256);
