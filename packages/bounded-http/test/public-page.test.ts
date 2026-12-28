@@ -97,6 +97,9 @@ describe("publicPageAddress", () => {
       "shop.example.org",
       "xn--bcher-kva.example.net",
     ]);
+    // An owner writes about the site, so its `www.` name stands for all of it.
+    expect([...refusedHostList("www.example.com")]).toEqual(["example.com"]);
+    expect([...refusedHostList("example.com,shop.example.com")]).toEqual(["example.com"]);
     expect(refusedHostList(undefined).size).toBe(0);
     expect(refusedHostList(" ").size).toBe(0);
     for (const bad of [
@@ -108,6 +111,12 @@ describe("publicPageAddress", () => {
       "user@example.com",
       "example.com:443",
       "10.0.0.1",
+      "example.com;other.com",
+      "example.com!",
+      "-.com",
+      "a..b",
+      "\uff0a.example.com",
+      "www.com",
     ])
       // prettier-ignore
       expect(() => refusedHostList(bad), bad).toThrow("refused_host_invalid");
@@ -329,7 +338,7 @@ describe("readPublicPage", () => {
     }
   });
 
-  it("decodes by the header, then the mark at the start, then the page's own word, then UTF-8", async () => {
+  it("decodes by the mark at the start, then the header, then the page's own word, then UTF-8", async () => {
     const bytes = (type: string, body: Buffer) =>
       Buffer.concat([
         Buffer.from(`HTTP/1.1 200 OK\r\nContent-Type: ${type}\r\nContent-Length: ${String(body.length)}\r\n\r\n`), // prettier-ignore
@@ -359,12 +368,24 @@ describe("readPublicPage", () => {
       ["meta in plain text", bytes("text/plain", meta("<meta charset=iso-8859-1>")), null],
       ["UTF-16 mark, little end first", bytes("text/html", Buffer.from("\ufeff<p>café</p>", "utf16le")), "café"], // prettier-ignore
       ["UTF-16 mark, big end first", bytes("text/html", Buffer.from("\ufeff<p>café</p>", "utf16le").swap16()), "café"], // prettier-ignore
+      ["meta on plain letters", bytes("text/html", Buffer.from("<meta charset=iso-8859-1><p>tea</p>")), "tea"], // prettier-ignore
+      ["after another word", bytes("text/html; version=1;  Charset = ISO-8859-1", latin), "café"],
       ["unknown", bytes("text/html; charset=klingon", latin), null],
     ] as const) {
       answers["/c"] = answer;
       const r = await read("/c");
       if (expected === null) expect(code(r), name).toBe("charset");
       else expect(r.kind === "page" ? r.text : r, name).toContain(expected);
+    }
+  });
+
+  it("says in which character set it read the page", async () => {
+    for (const [type, said] of [
+      ["text/html; charset=windows-1250", "windows-1250"],
+      ["text/html", "utf-8"],
+    ] as const) {
+      answers["/s"] = whole("<p>tea</p>", `Content-Type: ${type}\r\n`);
+      expect(await read("/s")).toMatchObject({ kind: "page", characterSet: said });
     }
   });
 
