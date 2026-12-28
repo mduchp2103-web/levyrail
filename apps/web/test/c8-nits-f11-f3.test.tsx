@@ -43,7 +43,7 @@ describe.each(["a", "b"] as const)("#2798 nit, session %s: the route names the s
       () => "__Host-levyrail_csrf=csrf",
     );
     render(<App client={client} humanCheck={() => Promise.reject(new Error("not used"))} />);
-    await screen.findByText(/To look there, switch with Clients at the top\./);
+    await screen.findByText(/To look there, switch with Clients in the menu\./);
   });
 });
 
