@@ -284,7 +284,9 @@ As built (A4.3 first part, amendment of 4/12):
 - The verify job of a `generic` action reads the type, the stored plan and the snapshot of
   its own action under its org, resolves the adapter in the registry and runs the adapter's
   `verification_plan` for that snapshot. It records nothing (`skipped`, verification stays
-  `NOT_CHECKED`) when the plan is empty or is not exactly `actions.planned_checks`. A planned
+  `NOT_CHECKED`) when the plan is empty or is not exactly `actions.planned_checks`, or when the
+  action's type resolves to no adapter in this build. Such a job is left claimed for 5 claims (a
+  rolling deploy's span, another build may still run it) and then ends (F16-52, R7API-3). A planned
   check this worker cannot run is stored as `unknown` with `error: "unsupported_check"`.
 - `conclude` (`packages/db/src/verify/record.ts`) takes the plan: the stored one, or the two
   WordPress checks for a `cms_post` action that stores none (0034). The database rule of §5a

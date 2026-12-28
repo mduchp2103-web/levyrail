@@ -1,5 +1,5 @@
 /**
- * The public receipt of a verified action (docs/api-spec-v1.md §6.6, issue #666). Whoever holds the
+ * The public receipt of a verified action (docs/api-spec-v1.md §6.6). Whoever holds the
  * link reads it: no client and no key, and the request carries no credential at all. The id is
  * checked before anything is sent; the answer is the API's, unchanged (amounts stay decimal strings,
  * a pending cost stays pending). A `404` is the API's generic `not_found`, never retried: the SDK

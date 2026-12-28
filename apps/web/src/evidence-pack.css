@@ -18,3 +18,10 @@
 .evidence-pack-status {
   max-inline-size: 40ch;
 }
+/* What a private pack carries (R10-F12): a quiet hint under the button, as wide as its line. */
+.evidence-pack-private {
+  max-inline-size: 40ch;
+  margin-block: var(--lr-space-2) 0;
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-sm);
+}

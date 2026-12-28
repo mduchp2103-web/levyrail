@@ -2,6 +2,7 @@ import { actionTypeWords, hasTypeWords } from "./action-type-words.js";
 import type { ActionStatus } from "./levyrail-api.js";
 import { noAccessState, LoadFailed, NoAccess } from "./PageState.js";
 import type { PlannedApi } from "./planned.js";
+import { rateLimitedLine } from "./rate-limited.js";
 import { useRead } from "./read-cache.js";
 import { Link } from "./router.js";
 import { StatusBadge } from "./ui/Badge.js";
@@ -121,7 +122,9 @@ export function OverviewActions({
       {rows === "no-role" || rows === "no-scope" ? (
         <NoAccess what="the actions" reason={rows === "no-role" ? "role" : "scope"} />
       ) : rows === "failed" ? (
-        <LoadFailed onRetry={read}>Could not load the actions.</LoadFailed>
+        <LoadFailed onRetry={read}>
+          {(r.kind === "failed" && rateLimitedLine(r.error)) || "Could not load the actions."}
+        </LoadFailed>
       ) : (
         <Table
           caption={title}
