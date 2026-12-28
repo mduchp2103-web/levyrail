@@ -76,6 +76,8 @@ function open(id: string, body: unknown, check: VerificationCheck) {
 const OTHERS = "Other people may be able to publish on this host.";
 const HASH =
   "The signature covers a hash of the full address. This page shows only its host; whoever has the full address can check that they belong together.";
+const CLEARED =
+  "The signature covers a hash of the full address. The address was removed after 90 days; whoever still has it can check that it belongs.";
 const MEANS =
   "This says the page showed this text to Levyrail at that time. It does not say the text is true, or who wrote it.";
 
@@ -92,6 +94,7 @@ describe.each([
     expect(screen.getByText(OTHERS)).toBeTruthy();
     expect(screen.getByText(HASH)).toBeTruthy();
     expect(screen.getByText(MEANS)).toBeTruthy();
+    expect(screen.queryByText(CLEARED)).toBeNull();
     expect(screen.queryByText("Checked since")).toBeNull();
     expect(document.body.textContent).not.toContain("Could not load");
   });
@@ -104,11 +107,18 @@ describe("/rv, a host where none may be", () => {
     expect(document.body.textContent).not.toContain("a.example");
   });
 
-  it("a page check without a host: the sentences, no Site row", async () => {
-    open("pub_a", answer({}), checkAs("web.page_contains"));
-    await screen.findByText(OTHERS);
-    expect(screen.queryByText("Site")).toBeNull();
-  });
+  // C9 8160007561: after 90 days the host is cleared, so no line may speak of "this host".
+  it.each(["pub_a", "pub_b"])(
+    "%s, a page check whose host was cleared: no Site row, no line of a host",
+    async (id) => {
+      open(id, answer({}), checkAs("web.page_contains"));
+      await screen.findByText(CLEARED);
+      expect(screen.getByText(MEANS)).toBeTruthy();
+      expect(screen.queryByText("Site")).toBeNull();
+      expect(document.body.textContent).not.toContain("this host");
+      expect(document.body.textContent).not.toContain("only its host");
+    },
+  );
 
   it.each([
     ["another signed type", "a.example", null],
