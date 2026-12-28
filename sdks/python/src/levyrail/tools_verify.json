@@ -1,22 +1,22 @@
 [
   {
     "name": "verify",
-    "description": "Ask Levyrail to check at the source that a write you made with another tool really happened. Call it after a tool created, changed, published, sent or paid for something Levyrail can read (a Notion page, a Slack message, a Shopify product, a refund), and before you tell the user it is done. Do not call it for a write you proposed to Levyrail with propose_action and reported with report_result: Levyrail checks those already.\nGive `since`: the time just before you made the write. Use the time your host gives you; if you have none, use the time shown in your write tool's result, minus one minute.\nThe answer is a verdict. Only VERIFIED means it is done. MISMATCH, NOT_FOUND, PENDING, UNVERIFIABLE, \"still reading\" or an error all mean it is not confirmed: tell the user so, and do not repeat the write. The signed receipt follows; read it with get_verification.",
+    "description": "Ask Levyrail to check at the source that a write you made with another tool really happened. Call it after a tool created, changed, published, sent or paid for something Levyrail can read (a Notion page, a Shopify product or article, a Shopify refund), and before you tell the user it is done. Do not call it for a write you proposed to Levyrail with propose_action and reported with report_result: Levyrail checks those already.\nGive `since`: the time just before you made the write. Use the time your host gives you; if you have none, use the time shown in your write tool's result, minus one minute.\nThe answer is a verdict. Only VERIFIED means it is done. MISMATCH, NOT_FOUND, PENDING, UNVERIFIABLE, \"still reading\" or an error all mean it is not confirmed: tell the user so, and do not repeat the write. The signed receipt follows; read it with get_verification.",
     "input_schema": {
       "type": "object",
       "properties": {
         "type": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]{0,31}\\.[a-z][a-z0-9_]{0,63}$",
-          "description": "The action type of the write you made, e.g. notion.create_page."
+          "description": "The action type of the write you made. These can be checked: notion.create_page, notion.update_page, shopify.publish_product, shopify.publish_article, shopify.refund_order."
         },
         "expected": {
-          "description": "What the write should have left at the source, as the type defines it.",
+          "description": "What the write should have left at the source: exactly the fields of the example for its type, with your values. For notion.create_page: {\"parent\":{\"page_id\":\"<uuid>\"},\"title\":\"Launch notes\"} (\"database_id\" when the parent is a database). For notion.update_page: {\"page_id\":\"<uuid>\",\"properties\":{\"Status\":\"Done\"}}, only the properties you changed. For shopify.publish_product: {\"shop\":\"<shop>.myshopify.com\",\"handle\":\"blue-mug\",\"title\":\"Blue mug\"}. For shopify.publish_article: {\"shop\":\"<shop>.myshopify.com\",\"blog_id\":\"123\",\"handle\":\"blue-mugs\",\"title\":\"Blue mugs\"}. For shopify.refund_order: {\"shop\":\"<shop>.myshopify.com\",\"order_id\":\"123\",\"amount\":{\"amount_micros\":\"50000000\",\"currency\":\"USD\"},\"reason\":\"damaged\"} (50.00 USD).",
           "type": "object",
           "additionalProperties": true
         },
         "object_id": {
-          "description": "The id of the object your write tool returned, when it returned one.",
+          "description": "The id your write tool returned. Required for notion.create_page (the page's id) and shopify.refund_order (the refund's id, digits only). Leave it out for shopify.publish_product and shopify.publish_article: they are found by handle.",
           "type": "string",
           "pattern": "^[\\x21-\\x7E]{1,255}$"
         },

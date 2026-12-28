@@ -96,6 +96,25 @@ user name, query or fragment.
 `client.verify(body)` (spec §4.20) asks Levyrail to read the source after your agent wrote there with its
 own tools, and `client.getVerification(id)` reads the answer again.
 
+```ts
+const since = new Date(Date.now() - 5_000).toISOString(); // just before the write
+const page = await notion.pages.create({ parent: { page_id: parentId }, properties }); // your own call
+
+const v = await client.verify({
+  type: "notion.create_page",
+  expected: { parent: { page_id: parentId }, title: "Launch notes" }, // what should be there now
+  object: { id: page.id },
+  since,
+});
+console.log(v.verdict, v.failed); // VERIFIED null, or MISMATCH title: the place that differs
+```
+
+- **Before the first call,** connect the source in the dashboard under Connections, with read-only access.
+  You need no policy, approval or budget for this.
+- **What can be checked today, and what `expected` holds for each type,** is in the description of `verify` in
+  [`tool-inputs.ts`](src/tool-inputs.ts). A type that is not there is `type_not_verifiable`. An `expected` that
+  does not fit its type is `invalid_payload`, and `error.detail` names what is wrong, such as `invalid_parent`.
+
 - **Only `verdict: "VERIFIED"` means it happened as claimed.** After any other answer, do not repeat the
   write: `MISMATCH`, `NOT_FOUND`, `PENDING` and `UNVERIFIABLE` are answers, not errors.
 - **`state: "reading"` (a `202`) has no verdict yet:** read it again with `getVerification`.

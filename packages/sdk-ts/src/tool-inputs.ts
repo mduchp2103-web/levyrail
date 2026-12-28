@@ -249,23 +249,34 @@ export const TOOL_INPUTS = {
       },
     },
   },
+  // held to the API's own adapters by test/tool-inputs-verify-expected.test.ts
   verify: {
     type: "object",
     fields: {
       type: {
         type: "string",
         pattern: /^[a-z][a-z0-9_]{0,31}\.[a-z][a-z0-9_]{0,63}$/,
-        description: "The action type of the write you made, e.g. notion.create_page.",
+        description:
+          "The action type of the write you made. These can be checked: " +
+          "notion.create_page, notion.update_page, shopify.publish_product, shopify.publish_article, shopify.refund_order.",
       },
       expected: {
         type: "payload",
-        description: "What the write should have left at the source, as the type defines it.",
+        description:
+          "What the write should have left at the source: exactly the fields of the example for its type, with your values. " +
+          'For notion.create_page: {"parent":{"page_id":"<uuid>"},"title":"Launch notes"} ("database_id" when the parent is a database). ' +
+          'For notion.update_page: {"page_id":"<uuid>","properties":{"Status":"Done"}}, only the properties you changed. ' +
+          'For shopify.publish_product: {"shop":"<shop>.myshopify.com","handle":"blue-mug","title":"Blue mug"}. ' +
+          'For shopify.publish_article: {"shop":"<shop>.myshopify.com","blog_id":"123","handle":"blue-mugs","title":"Blue mugs"}. ' +
+          'For shopify.refund_order: {"shop":"<shop>.myshopify.com","order_id":"123","amount":{"amount_micros":"50000000","currency":"USD"},"reason":"damaged"} (50.00 USD).',
       },
       object_id: {
         type: "string",
         pattern: /^[\x21-\x7E]{1,255}$/,
         optional: true,
-        description: "The id of the object your write tool returned, when it returned one.",
+        description:
+          "The id your write tool returned. Required for notion.create_page (the page's id) and shopify.refund_order " +
+          "(the refund's id, digits only). Leave it out for shopify.publish_product and shopify.publish_article: they are found by handle.",
       },
       since: {
         type: "string",
