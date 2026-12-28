@@ -348,6 +348,77 @@ export function createServer(client: LevyrailClient, options: ServerOptions): Mc
     { name: "levyrail", version: "0.1.0" },
     options.verify === true ? { instructions: INSTRUCTIONS } : {},
   );
+  // `verify` and `get_verification`: offered only with `options.verify` (see `ServerOptions`),
+  // and first, since a client shows the tools in this order
+  if (options.verify === true) {
+    server.registerTool(
+      "verify",
+      {
+        description:
+          "Ask Levyrail to check at the source that a write you made with another tool really " +
+          "happened. Call it after a tool created, changed, published or refunded something " +
+          "Levyrail can read (a Notion page, a Shopify product or article, a Shopify refund), and " +
+          "before you tell the user it is done. Do not call it for a write you proposed to Levyrail " +
+          "with propose_action and reported with report_result: Levyrail checks those already.\n" +
+          "Give `since`: the time just before you made the write. Use the time your host gives you; " +
+          "if you have none, use the time shown in your write tool's result, minus one minute.\n" +
+          "The answer is a verdict. Only VERIFIED means it is done. MISMATCH, NOT_FOUND, PENDING, " +
+          'UNVERIFIABLE, "still reading" or an error all mean it is not confirmed: tell the user so, ' +
+          "and do not repeat the write. The signed receipt follows; read it with get_verification.",
+        inputSchema: verifyInput,
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+      },
+      async ({ type, expected, object_id, since, account, idempotency_key }) => {
+        // one key per call, made here so an unknown outcome can name it
+        const key = idempotency_key ?? crypto.randomUUID();
+        // tier, wait and the source are the server's, never the model's (agent-discovery §3.1)
+        const body = {
+          type,
+          expected,
+          since,
+          tier: "lite" as const,
+          wait: "sync" as const,
+          external: { source: "mcp" as const },
+          ...(object_id === undefined ? {} : { object: { id: object_id } }),
+          ...(account === undefined ? {} : { account }),
+        };
+        try {
+          const reply = await client.verify(body, { idempotencyKey: key });
+          return {
+            content: [text(verificationLine(reply, type)), text(asJson(reply))],
+          };
+        } catch (e) {
+          return {
+            isError: true,
+            content: [text(verifyFailureLine(e, key)), text(JSON.stringify(failure(e, key)))],
+          };
+        }
+      },
+    );
+    server.registerTool(
+      "get_verification",
+      {
+        description:
+          "Read a verification by its id (GET /v1/verifications/{id}): its verdict, and its signed " +
+          "receipt once signed. Only VERIFIED means the write is done.",
+        inputSchema: getVerificationInput,
+        annotations: { readOnlyHint: true, openWorldHint: true },
+      },
+      async ({ verification_id }) => {
+        try {
+          const reply = await client.getVerification(verification_id);
+          return {
+            content: [
+              text(verificationLine(reply, "the write", verification_id)),
+              text(asJson(reply)),
+            ],
+          };
+        } catch (e) {
+          return { isError: true, content: [text(JSON.stringify(failure(e, null)))] };
+        }
+      },
+    );
+  }
   server.registerTool(
     "propose_action",
     {
@@ -552,76 +623,6 @@ export function createServer(client: LevyrailClient, options: ServerOptions): Mc
       );
     },
   );
-  // `verify` and `get_verification`: offered only with `options.verify` (see `ServerOptions`)
-  if (options.verify === true) {
-    server.registerTool(
-      "verify",
-      {
-        description:
-          "Ask Levyrail to check at the source that a write you made with another tool really " +
-          "happened. Call it after a tool created, changed, published, sent or paid for something " +
-          "Levyrail can read (a Notion page, a Slack message, a Shopify product, a refund), and " +
-          "before you tell the user it is done. Do not call it for a write you proposed to Levyrail " +
-          "with propose_action and reported with report_result: Levyrail checks those already.\n" +
-          "Give `since`: the time just before you made the write. Use the time your host gives you; " +
-          "if you have none, use the time shown in your write tool's result, minus one minute.\n" +
-          "The answer is a verdict. Only VERIFIED means it is done. MISMATCH, NOT_FOUND, PENDING, " +
-          'UNVERIFIABLE, "still reading" or an error all mean it is not confirmed: tell the user so, ' +
-          "and do not repeat the write. The signed receipt follows; read it with get_verification.",
-        inputSchema: verifyInput,
-        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
-      },
-      async ({ type, expected, object_id, since, account, idempotency_key }) => {
-        // one key per call, made here so an unknown outcome can name it
-        const key = idempotency_key ?? crypto.randomUUID();
-        // tier, wait and the source are the server's, never the model's (agent-discovery §3.1)
-        const body = {
-          type,
-          expected,
-          since,
-          tier: "lite" as const,
-          wait: "sync" as const,
-          external: { source: "mcp" as const },
-          ...(object_id === undefined ? {} : { object: { id: object_id } }),
-          ...(account === undefined ? {} : { account }),
-        };
-        try {
-          const reply = await client.verify(body, { idempotencyKey: key });
-          return {
-            content: [text(verificationLine(reply, type)), text(asJson(reply))],
-          };
-        } catch (e) {
-          return {
-            isError: true,
-            content: [text(verifyFailureLine(e, key)), text(JSON.stringify(failure(e, key)))],
-          };
-        }
-      },
-    );
-    server.registerTool(
-      "get_verification",
-      {
-        description:
-          "Read a verification by its id (GET /v1/verifications/{id}): its verdict, and its signed " +
-          "receipt once signed. Only VERIFIED means the write is done.",
-        inputSchema: getVerificationInput,
-        annotations: { readOnlyHint: true, openWorldHint: true },
-      },
-      async ({ verification_id }) => {
-        try {
-          const reply = await client.getVerification(verification_id);
-          return {
-            content: [
-              text(verificationLine(reply, "the write", verification_id)),
-              text(asJson(reply)),
-            ],
-          };
-        } catch (e) {
-          return { isError: true, content: [text(JSON.stringify(failure(e, null)))] };
-        }
-      },
-    );
-  }
   // offered only with `options.confirmations` (see `ServerOptions`)
   if (options.confirmations === true)
     server.registerTool(
