@@ -48,7 +48,13 @@ export function ActivityVerdicts({ api, now }: { api: VerifiedRateApi; now: () =
   return (
     <div className="activity-verdicts">
       {days === null ? (
-        <div className="activity-verdicts-wait" aria-hidden="true" />
+        // A skeleton in the chart's place, and a line for screen readers (L3-F5: a white box).
+        <>
+          <div className="activity-verdicts-wait lr-skeleton" aria-hidden="true" />
+          <p role="status" className="lr-visually-hidden">
+            Loading the last 7 days.
+          </p>
+        </>
       ) : (
         <VerdictBars
           title="Finished actions a day, 7 days"
