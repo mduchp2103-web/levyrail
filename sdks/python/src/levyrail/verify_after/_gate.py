@@ -1,7 +1,7 @@
 """The completion gate's result and error (docs/adr/ADR-033 §2.4).
 
 The gate passes on stored reads only: every mapped call of the run is ``VERIFIED`` (or, under
-``on_no_verdict="open"``, not checked because Levyrail could not be reached), and at least
+``on_no_verdict="open"``, not checked because Levyrail gave no answer), and at least
 ``min_verified`` calls are ``VERIFIED`` (rule 6). Nothing here holds customer content.
 """
 

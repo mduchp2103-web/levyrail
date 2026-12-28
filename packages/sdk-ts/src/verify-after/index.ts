@@ -48,7 +48,8 @@ export interface VerifyAfterOptions {
   readonly minVerified?: number;
   /**
    * `closed` (default): a call that was not checked fails the gate. `open`: it does not when Levyrail
-   * could not be reached. A spent quota fails the gate in both modes.
+   * could not be reached or gave no answer after the retries (a rate limit included). A spent quota
+   * fails the gate in both modes.
    */
   readonly onNoVerdict?: OnNoVerdict;
   readonly maxGateRounds?: number;

@@ -3,7 +3,7 @@
  * `levyrail.verify_after._gate`.
  *
  * The gate passes on stored reads only: every mapped call of the run is `VERIFIED` (or, under
- * `onNoVerdict: "open"`, not checked because Levyrail could not be reached), and at least `minVerified`
+ * `onNoVerdict: "open"`, not checked because Levyrail gave no answer), and at least `minVerified`
  * calls are `VERIFIED` (rule 6). Nothing here holds customer content.
  */
 export const GATES = ["required", "report", "off"] as const;

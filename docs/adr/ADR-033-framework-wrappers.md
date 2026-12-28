@@ -189,9 +189,10 @@ shown as a server verdict.
 
 - `closed`: a `NOT_CHECKED` call fails the gate. A Levyrail outage or a spent quota stops runs that
   need the gate.
-- `open`: a `NOT_CHECKED` call with reason `levyrail_unavailable` does not fail the gate. The gate's
-  result still lists it, and the run's output carries "not checked". Every other reason fails the
-  gate in both modes.
+- `open`: a `NOT_CHECKED` call with reason `levyrail_unavailable` (Levyrail could not be reached, or
+  gave no answer after the retries, a rate limit included) does not fail the gate. The gate's result
+  still lists it, and the run's output carries "not checked". Every other reason fails the gate in
+  both modes.
 - **A spent quota (`quota_exceeded`) fails the gate in both modes: an agent can cause it.** An agent, or
   another agent of the same org, can use up the day's verifications itself, and would then finish
   unchecked. So a customer who chose `open` is also stopped once their quota is used up, until it
