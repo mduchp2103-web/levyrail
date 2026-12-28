@@ -227,6 +227,10 @@ evidence is ids, statuses, amounts and times only: no card, no customer name, no
 not read from Stripe and is not in the evidence: a refund made with another reason is still
 `verified`, and the receipt cannot show the difference.
 
+**The receipt does not say whether the refund was made in test mode.** Stripe keeps test and live
+data apart by the key. With a test key connected, a `verified` refund is a test refund and no money
+moved. Connect a live read-only key for real refunds.
+
 If your agent never reported an id (it crashed after the call), Levyrail looks for one refund of the
 payment, with the same amount and currency, made after the token: the evidence then says
 `matched_by: "search"` (a person may have made it by hand). Two such refunds are `ambiguous` and
@@ -553,12 +557,12 @@ Google's review of the read scope.
 }
 ```
 
-| Field         | Rule                                                                               |
-| ------------- | ---------------------------------------------------------------------------------- |
-| `channel`     | A Slack conversation id (`C…`, `G…`, `D…`), never a name such as `#general`.       |
-| `text_sha256` | 64 lower-case hex characters: the hash of the text, which Levyrail never receives. |
-| `summary`     | What the approver reads: 1 to 200 characters on one line.                          |
-| `account`     | Optional. Your connected Slack account (UUID); the only one if absent.             |
+| Field         | Rule                                                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `channel`     | A Slack conversation id (`C…`, `G…`, `D…`), never a name such as `#general`.                                             |
+| `text_sha256` | 64 lower-case hex characters: the hash of the text, which Levyrail never receives. The hash of an empty text is refused. |
+| `summary`     | What the approver reads: 1 to 200 characters on one line.                                                                |
+| `account`     | Optional. Your connected Slack account (UUID); the only one if absent.                                                   |
 
 A refused payload is `422 invalid_payload` with one of `unknown_field`, `missing_field`,
 `invalid_channel`, `invalid_text_hash`, `invalid_summary`, `invalid_account`. The estimate is `0`.
@@ -578,6 +582,11 @@ Two things to know about the hash:
 - **A short or guessable text can be recovered from its hash.** "ok" or "done" has a known SHA-256, so
   for such texts the hash hides nothing. Levyrail stores the hash and never the text; do not rely on
   the hash as a secret for text that can be guessed.
+
+**Only the `text` is compared.** Blocks, files and attachments of the message are not compared and are
+not in the evidence: a message that carries your approved text and something else as well is still
+`verified`. When a message has blocks, Slack shows them in place of the `text`, so send what must be
+checked as `text`, without blocks.
 
 ## `discord.post_message` (planned)
 

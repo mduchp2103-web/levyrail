@@ -48,6 +48,7 @@ import { requireRole } from "../auth/member-role.js";
 import { problemResponse } from "../problems.js";
 import { isGenericProposal, proposeDelegated } from "./delegated.js";
 import { agentPrincipal } from "./agent-principal.js";
+import { busyAnswer, databaseBusy } from "./database-busy.js";
 
 /**
  * The role a person decides or cancels with (R7-12a): the stored role of the credential's user in
@@ -196,6 +197,12 @@ export async function parseBody<T>(
 const fail = (c: Context<Env>, code: ProblemCode, detail?: string) =>
   problemResponse(c, code, detail === undefined ? {} : { detail });
 
+/** A wait or an order the database ended (F14-9): the route answers `busyAnswer`. */
+const orBusy = (e: unknown): { outcome: "busy" } => {
+  if (databaseBusy(e)) return { outcome: "busy" };
+  throw e;
+};
+
 export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
   const now = () => (deps.now ?? (() => new Date()))();
   const dailyActionLimit = deps.dailyActionLimit ?? DEFAULT_DAILY_ACTIONS;
@@ -339,6 +346,7 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
       if (e instanceof KillSwitchActive)
         return problemResponse(c, "kill_switch_active", { scope: e.scope });
       if (hasConstraint(e, "actions_one_open_per_post")) return fail(c, "action_already_open");
+      if (databaseBusy(e)) return busyAnswer(c);
       if (!(e instanceof ActionError)) throw e;
       if (e.code === "not_found" || e.code === "forbidden") return notFound();
       if (e.code === "idempotency_conflict") return fail(c, "idempotency_key_mismatch");
@@ -401,7 +409,8 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
           // After NFC, as the contract counts it (spec §4.7).
           body.reason == null ? null : normalizeText(body.reason),
         ),
-      );
+      ).catch(orBusy);
+      if (r.outcome === "busy") return busyAnswer(c);
       if (r.outcome === "not_found") return notFound();
       if (r.outcome === "too_late") return fail(c, "too_late", `the action is ${r.state}`);
       const out: CancelActionResponse = {
@@ -441,7 +450,8 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
           { decision: body.decision, snapshotHash: body.snapshot_hash },
           now(),
         ),
-      );
+      ).catch(orBusy);
+      if (r.outcome === "busy") return busyAnswer(c);
       if (r.outcome === "not_found") return notFound();
       // A role lowered after the read above meets the approvals trigger: the same 403.
       if (r.outcome === "role_refused")

@@ -1387,6 +1387,13 @@
       "when": 1798418353233,
       "tag": "0197_anchor_revert_cap",
       "breakpoints": true
+    },
+    {
+      "idx": 198,
+      "version": "7",
+      "when": 1798445789622,
+      "tag": "0198_public_checks",
+      "breakpoints": true
     }
   ]
 }
