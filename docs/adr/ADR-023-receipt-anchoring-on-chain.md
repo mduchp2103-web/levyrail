@@ -604,7 +604,9 @@ Sending a transaction is a mutating external call. **Rule 5 applies in full:**
      - While a Base anchor is `unknown`, later Base sends wait (item 7). Their batches stay
        `pending` on Base, and Solana is not affected.
    - **Base, included but reverted** (`status` `0x0`, e.g. out of gas): `failed`, a known outcome.
-     A new attempt with a new nonce is allowed.
+     A new attempt with a new nonce is allowed: at once while the (batch, chain) has fewer than 3
+     reverted attempts recorded in 24 hours, this one included; from the third, 24 hours later, so
+     a batch that keeps reverting costs at most one fee a day (F14-7, migration 0197).
    - **Solana, included with an error** (`meta.err` set on both sources; a well-formed memo never
      fails): `failed`, a known outcome, with an alert. The transaction can no longer land or
      expire, so a new attempt is allowed, 24 hours later: a repeated failure is a fault for a
@@ -992,17 +994,17 @@ address, finalized_nonce) → bigint`. The batch and chain come from the live cl
   Once the (batch, chain) has an `anchored` event, every state is refused. Anything not in this
   table is `check_violation`:
 
-  | Job   | State, reason                                         | Needs                                                                                                                                 | Attempt           | Jobs                                      |
-  | ----- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ----------------------------------------- |
-  | send  | `sent`                                                | the latest attempt, no event about it yet; `sent` true or false                                                                       | `sent_at` if true | send done; a check queued in 1 min        |
-  | send  | `pending`, `insufficient_funds`/`fee_cap`             | no live attempt on the (batch, chain)                                                                                                 | –                 | send again in 6 h                         |
-  | send  | `failed`, `nonce_consumed` (Base)                     | its `from_address`, no live attempt on the (batch, chain)                                                                             | –                 | send again in 1 h (`LRA03` until cleared) |
-  | check | `anchored`                                            | a non-final attempt (any, after a replacement), `evidence` of the two reads (below), `fee_paid`                                       | `fee_paid`        | check done                                |
-  | check | `expired` (Solana)                                    | the latest non-final attempt; `evidence.finalized_block_height` above its `last_valid_block_height`, `evidence.signature_found` false | –                 | check done; a send queued now             |
-  | check | `failed`, no reason (Base, reverted)                  | a non-final attempt (any, after a replacement); the reads of `anchored` (below) and `evidence.receipt_status` 0 from both, `fee_paid` | `fee_paid`        | check done; a send queued now             |
-  | check | `failed`, no reason (Solana, included with an error)  | a non-final attempt; the reads of `anchored` (below) and `evidence.meta_err` true from both, `fee_paid` (#1578)                       | `fee_paid`        | check done; a send queued in 24 h         |
-  | check | `failed`, `nonce_consumed` (Base)                     | the latest non-final attempt; the event takes its address                                                                             | –                 | check done; no send (waits for a person)  |
-  | check | `unknown` (Base), none/`not_found`/`sources_disagree` | the latest non-final attempt, recorded 24 h or more ago                                                                               | –                 | check again in 1 h                        |
+  | Job   | State, reason                                         | Needs                                                                                                                                 | Attempt           | Jobs                                                                             |
+  | ----- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | -------------------------------------------------------------------------------- |
+  | send  | `sent`                                                | the latest attempt, no event about it yet; `sent` true or false                                                                       | `sent_at` if true | send done; a check queued in 1 min                                               |
+  | send  | `pending`, `insufficient_funds`/`fee_cap`             | no live attempt on the (batch, chain)                                                                                                 | –                 | send again in 6 h                                                                |
+  | send  | `failed`, `nonce_consumed` (Base)                     | its `from_address`, no live attempt on the (batch, chain)                                                                             | –                 | send again in 1 h (`LRA03` until cleared)                                        |
+  | check | `anchored`                                            | a non-final attempt (any, after a replacement), `evidence` of the two reads (below), `fee_paid`                                       | `fee_paid`        | check done                                                                       |
+  | check | `expired` (Solana)                                    | the latest non-final attempt; `evidence.finalized_block_height` above its `last_valid_block_height`, `evidence.signature_found` false | –                 | check done; a send queued now                                                    |
+  | check | `failed`, no reason (Base, reverted)                  | a non-final attempt (any, after a replacement); the reads of `anchored` (below) and `evidence.receipt_status` 0 from both, `fee_paid` | `fee_paid`        | check done; a send queued now (in 24 h from the 3rd revert of the batch in 24 h) |
+  | check | `failed`, no reason (Solana, included with an error)  | a non-final attempt; the reads of `anchored` (below) and `evidence.meta_err` true from both, `fee_paid` (#1578)                       | `fee_paid`        | check done; a send queued in 24 h                                                |
+  | check | `failed`, `nonce_consumed` (Base)                     | the latest non-final attempt; the event takes its address                                                                             | –                 | check done; no send (waits for a person)                                         |
+  | check | `unknown` (Base), none/`not_found`/`sources_disagree` | the latest non-final attempt, recorded 24 h or more ago                                                                               | –                 | check again in 1 h                                                               |
   - `sent` false is a send job reclaimed after a crash: its outcome is unknown, so it is never sent
     again (rule 5) and `sent_at` stays null.
   - A new send follows only an attempt that can never land: `expired` and a `failed` with no reason

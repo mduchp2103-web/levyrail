@@ -1359,6 +1359,13 @@
       "when": 1798383361920,
       "tag": "0193_magic_link_asker_split",
       "breakpoints": true
+    },
+    {
+      "idx": 197,
+      "version": "7",
+      "when": 1798419594167,
+      "tag": "0197_anchor_revert_cap",
+      "breakpoints": true
     }
   ]
 }
