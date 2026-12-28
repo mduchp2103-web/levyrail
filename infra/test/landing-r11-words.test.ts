@@ -55,4 +55,14 @@ describe("the public words claim no more than the product does", () => {
       /checks the result at the source, keeps/,
     );
   });
+
+  it("R11-10: approval is by a person, not tied to the dashboard alone", () => {
+    expect(text("docs-mcp.html")).toContain(
+      "must not be able to approve itself; a person approves when needed.",
+    );
+    expect(text("docs-api.html")).toContain("With REQUIRE_APPROVAL, a person approves it.");
+    const faq = raw("faq.html");
+    expect(faq).not.toMatch(/approved in the dashboard when needed/);
+    expect(faq.match(/approved by a person when needed/g)).toHaveLength(2);
+  });
 });
