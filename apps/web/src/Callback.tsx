@@ -152,6 +152,13 @@ export function Callback({
     );
   }, [verify, sessionMayBeLive, checkSession, onHolding]);
 
+  // After "Sign in with the link" the pressed button is gone: the focus moves to what replaced it,
+  // not to the page's body (review of #2755, nit 6). One function for the page's life, so a later
+  // render does not focus the line again (C7, #2770 N2).
+  const takeFocus = useCallback((p: HTMLParagraphElement | null) => {
+    if (p !== null && pressed.current) p.focus();
+  }, []);
+
   const stay = () => {
     token.current = null; // never posted
     setAsking(null);
@@ -207,19 +214,16 @@ export function Callback({
         </p>
       </div>
     );
-  // After "Sign in with the link" the pressed button is gone: the focus moves to what replaced it,
-  // not to the page's body (review of #2755, nit 6).
-  const takeFocus = (p: HTMLParagraphElement | null) => {
-    if (p !== null && pressed.current) p.focus();
-  };
   if (error !== null)
     return (
-      <p role="alert" tabIndex={-1} ref={takeFocus}>
+      // Its own key: an error is a new alert, not the status line with its role changed in place,
+      // which some screen readers do not announce (C7, #2770 N1).
+      <p key="error" role="alert" tabIndex={-1} ref={takeFocus}>
         {error}
       </p>
     );
   return (
-    <p role="status" tabIndex={-1} ref={takeFocus}>
+    <p key="status" role="status" tabIndex={-1} ref={takeFocus}>
       Signing you in…
     </p>
   );
