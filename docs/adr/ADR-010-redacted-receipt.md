@@ -281,7 +281,7 @@ were not on the list, so they stayed in clear. This section adds them.
      cycle can exist (C14's reading of the insert paths; if the migration's author finds a path where
      a caller supplies a row's id, this point is reopened and a refusal at insert returns).
    - `erasure_redact()` therefore redacts the rows of these three tables **newest first**
-     (`ORDER BY created_at DESC, id DESC`), before the others, so each row frees the name that an
+     (in the order `created_at DESC, id DESC`, as a loop: an `UPDATE` has no row order of its own), before the others, so each row frees the name that an
      older row needs. A single UPDATE of the whole set would fail on a chain.
 
    The migration **reports** how many stored keys start with `erased:` and never stops on the
@@ -310,6 +310,10 @@ were not on the list, so they stayed in clear. This section adds them.
      a new action is refused already. The interleaving test of §3 covers all six.
    - `idempotency_keys` (the replay table) also holds the key; its rows are deleted by the erasure and
      by their expiry, so it needs nothing.
+   - **A result report replayed after the erasure** is refused with `result_already_reported`: it
+     sends nothing and stores nothing. The stored key of the first report is a tombstone, and the
+     org's keys are revoked in the same transaction, so the replay can neither match the key nor
+     start a new report. The test asserts that one report is stored, unchanged.
    - **Orgs already erased:** `erase_account` returns early for them, so the migration ends with one
      pass of `erasure_redact(<org>)` for every row of `org_content_erasures`. That function reads the
      catalog and changes nothing when it is run again.
@@ -345,7 +349,7 @@ were not on the list, so they stayed in clear. This section adds them.
    agent's key, a person's key); the other org byte-identical; a second run changes nothing; each
    guard still refuses the same UPDATE without the setting and for an org with no marker; a
    person's `actions` tombstone keeps the `user:<user id>:` prefix; an agent's verification with the
-   key `user:<uuid>:name` ends as `erased:<row id>`; a chain `name-1`, `erased:A`, `erased:B` in
+   key `user:<uuid>:name` ends as `erased:<row id>`; a chain `name-1`, `erased:A`, `erased:B` (at least three rows, red with a single `UPDATE`) in
    `actions` and in `verifications` is redacted without a duplicate; the count of stored `erased:`
    keys is reported and stops nothing; a row inserted while the erasure runs and one inserted after
    it keep no key; an org erased before the migration is redacted by it.
