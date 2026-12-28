@@ -41,9 +41,9 @@ describe.each([
     [
       "waiting for the customer",
       { created_at: LATER, status: "requires_action" },
-      { failed: "status" },
+      { error: "pending" },
     ],
-    ["of a status we do not know", { created_at: LATER, status: "on_hold" }, { failed: "status" }],
+    ["of a status we do not know", { created_at: LATER, status: "on_hold" }, { error: "pending" }],
     [
       "made in the very second of the token",
       { created_at: TOKEN },
@@ -68,7 +68,7 @@ describe.each([
       });
     // The other one is named: `ambiguous` if it passes by itself, else what is wrong with it.
     expect(judge([one, two], "r-2")).toMatchObject({
-      result: "failed" in own ? "fail" : "unknown",
+      result: "unknown",
       evidence: { ...own, object_id: "r-2" },
     });
     // Nothing was reported: the one that passes could still be either.
