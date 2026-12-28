@@ -135,13 +135,24 @@ transaction whose outcome is unknown** except by the steps below.
    If one is included but not final yet, wait. If the nonce at `finalized` **has** moved past the recorded nonce and none of the
    recorded hashes is in a block, stop here and follow §5.2: the nonce was used by something else.
 3. If none is included and the nonce at `finalized` has **not** moved past the recorded nonce, the transaction is still pending or
-   dropped. A person may then do one of two things, and only these two:
+   dropped. A person may then do one of three things, and only these three:
    - **Rebroadcast the same recorded raw bytes** with the ops script. It records an event (`manual_rebroadcast`) with the person's
      name.
    - If the transaction is stuck below the base fee, rebroadcasting does not move it. Sign a **replacement with the same nonce and a
      higher fee** with the ops script. It records a new attempt row on that nonce **before** it is sent (`manual_replacement`).
+   - If the anchor is not to be sent at all, **cancel** it:
+     sign, with the ops script, a transaction **from the anchor address to itself, on the same nonce, with value 0 and no data**, and
+     a higher fee. It is recorded the same way as a replacement (`manual_replacement`), **before** it is sent. Nothing else counts as
+     a cancel: a replacement with another recipient, a value, data or another nonce is not read as used, and its attempt stays `unknown`
+     for a person (ADR-023 §6.1).
 4. After a replacement, reconciliation reads every recorded hash of that nonce. Whichever lands is `anchored`; the nonce makes sure
    at most one can land.
+   **After a cancel**, reconciliation reads it as final once both sources agree on it, whether it succeeded or reverted. The nonce
+   is used and no record landed, so the attempt ends `failed` with reason `nonce_consumed`, and the key alert of §5.2 is raised:
+   Levyrail cannot tell a person's own cancel from someone else's transaction, and later Base sends from that address wait until the
+   alert is cleared. Compare the hash of the transaction that used the nonce with the hash you recorded for the cancel. **Only if it
+   is the same transaction**, clear the alert (§5.2 step 5, `clear_key_alert`, with your name). If it differs, it is not your
+   cancel: do not clear the alert, and follow §5.2 from step 1.
 5. Never sign a transaction with a different nonce by hand, never send from the wallet with a wallet application while an anchor
    is `sent` or `unknown`, and never edit the tables. The ops script is the only way (§8).
 
