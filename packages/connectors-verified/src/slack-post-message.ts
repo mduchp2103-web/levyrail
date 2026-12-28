@@ -41,6 +41,8 @@ function onlyKeys(o: Obj, allowed: readonly string[], path: string): void {
 /** A conversation id (public channel, private channel or direct message), never a name or a link. */
 const CHANNEL = /^[CGD][A-Z0-9]{8,20}$/;
 const HASH = /^[0-9a-f]{64}$/;
+/** SHA-256 of the empty text: a message of blocks or files only has it, so it says nothing (as for Discord). */
+const EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 
@@ -48,7 +50,8 @@ const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
  * `slack.post_message` (spec §2, §9 D5): the agent posts with its own Slack token; Levyrail reads the
  * channel history with the customer's read-only token (a mock until a developer account exists) and
  * looks for a message with the hash of the proposed text. The text is never in the payload or the
- * evidence: only its SHA-256, which the port computes and the text is then discarded.
+ * evidence: only its SHA-256, which the port computes and the text is then discarded. Blocks, files
+ * and attachments of the message are not compared (a stated limit, spec §4b).
  */
 export const slackPostMessageAdapter: Adapter = {
   types: ["slack.post_message"],
@@ -61,7 +64,8 @@ export const slackPostMessageAdapter: Adapter = {
     const channel = payload.channel;
     if (typeof channel !== "string" || !CHANNEL.test(channel)) fail("invalid_channel", "$.channel");
     const hash = payload.text_sha256;
-    if (typeof hash !== "string" || !HASH.test(hash)) fail("invalid_text_hash", "$.text_sha256");
+    if (typeof hash !== "string" || !HASH.test(hash) || hash === EMPTY_SHA256)
+      fail("invalid_text_hash", "$.text_sha256");
     const summary = payload.summary;
     if (
       typeof summary !== "string" ||
@@ -92,6 +96,7 @@ export const slackPostMessageAdapter: Adapter = {
     if (snapshot.payload_schema !== SLACK_POST_MESSAGE_PAYLOAD_SCHEMA) return [];
     const p = snapshot.payload;
     if (typeof p.channel !== "string" || typeof p.text_sha256 !== "string") return [];
+    if (p.text_sha256 === EMPTY_SHA256) return [];
     const params: SlackReadParams = {
       provider: "slack",
       channel: p.channel,
@@ -150,7 +155,8 @@ const validPlan = (p: Partial<SlackReadParams> | null): p is SlackReadParams =>
   typeof p === "object" &&
   p.provider === "slack" &&
   typeof p.channel === "string" &&
-  typeof p.text_sha256 === "string";
+  typeof p.text_sha256 === "string" &&
+  p.text_sha256 !== EMPTY_SHA256;
 
 /**
  * What a read of the channel's history proves about THIS action (spec §4a, hard rule 6): the message
