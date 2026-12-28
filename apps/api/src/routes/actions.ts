@@ -33,19 +33,35 @@ import {
   openWorkflow,
   prepareProposal,
   readProposalDraft,
+  memberRole,
   secondsToQuotaReset,
+  users,
   withOrg,
+  withOrgSnapshot,
 } from "@levyrail/db";
 import { and, eq } from "drizzle-orm";
 import type { z } from "zod";
 import type { Context, Hono } from "hono";
 import { type Env, requireScope, requireScopeFor } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
-import { credentialRole } from "../auth/credential-role.js";
 import { requireRole } from "../auth/member-role.js";
 import { problemResponse } from "../problems.js";
 import { isGenericProposal, proposeDelegated } from "./delegated.js";
 import { agentPrincipal } from "./agent-principal.js";
+
+/**
+ * The role a person decides or cancels with (R7-12a): the stored role of the credential's user in
+ * the credential's org, read now, as the approvals trigger reads it (0110 `check_approver_role`),
+ * so the route refuses exactly whom the trigger would refuse, only earlier and as a 403. It is not
+ * the key's own `role`, which reads a user without a person as a viewer (0109): that would refuse
+ * deciders the database accepts. A missing or unknown role is a viewer (fails closed).
+ */
+async function decidingRole(deps: ApiDeps, orgId: string, userId: string): Promise<string> {
+  const rows = await withOrgSnapshot(deps.db, orgId, (tx) =>
+    tx.select({ role: users.role }).from(users).where(eq(users.id, userId)),
+  );
+  return memberRole(rows[0]?.role);
+}
 
 const MAX_BODY = 512 * 1024;
 const MAX_OFFER_MS = 7 * 24 * 3_600_000;
@@ -368,7 +384,8 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
       // ADR-017 §2.2: a person cancels as an `approver`, read before the body (spec §6.3b;
       // R7-12a). An agent key holds no role and cancels its own actions as before.
       if (key.userId !== undefined) {
-        const roleRefused = requireRole(c, await credentialRole(deps, key), "approver");
+        const role = await decidingRole(deps, key.orgId, key.userId);
+        const roleRefused = requireRole(c, role, "approver");
         if (roleRefused !== null) return roleRefused;
       }
       const id = c.req.param("id");
@@ -404,7 +421,11 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
       const key = c.get("auth");
       if (key.userId === undefined) return fail(c, "wrong_principal_kind", "needs a human key");
       // ADR-017 §2.2: deciding needs `approver`, read before the body (spec §6.3b; R7-12a).
-      const roleRefused = requireRole(c, await credentialRole(deps, key), "approver");
+      const roleRefused = requireRole(
+        c,
+        await decidingRole(deps, key.orgId, key.userId),
+        "approver",
+      );
       if (roleRefused !== null) return roleRefused;
       const id = c.req.param("action_id");
       const body = await parseBody(c, DecisionRequest);
