@@ -261,28 +261,39 @@ The Idempotency-Key (printable ASCII, up to 255 characters), the object id of a 
 name, an order number or an address. §2.1 replaces the customer's own content, but these columns
 were not on the list, so they stayed in clear. This section adds them.
 
-1. **A new tombstone kind `key`:** `erased:<row id>`. When the old value starts with
-   `user:<user id>:`, that exact prefix (the literal `user:`, a lower-case UUID in the 8-4-4-4-12
-   form, and `:`: 42 characters, the form `actions_idempotency_key_namespace` and `verifications_guard`
-   require for a person's key) is kept: `user:<user id>:erased:<row id>`. It is computed from the old
-   value and the row id only, as `erasure_tombstone()` already is, it is printable ASCII, and it
-   fits every length and charset CHECK. Nothing of the customer's is in it except the opaque user id
-   that the ledger keeps as the actor id anyway (§2.2). `erasure_columns_kind_known` allows the new
-   kind.
-2. **A tombstone must not collide with a key the caller chose.** Only `actions`, `workflows` and
-   `verifications` have a unique key on `idempotency_key`, and it is not deferrable: a caller who
-   stored `erased:<another row's id>` there could make the erasure fail on a duplicate. A new value
-   of those three columns that starts with `erased:` (after the optional `user:<user id>:`) is
-   therefore refused at insert, by a BEFORE INSERT trigger that sorts before `zz_erasure_guard` and
-   not by a CHECK (a CHECK would refuse the tombstone itself) and not in the API (a stored key must
-   still replay). The other columns are not refused: a result report is accepted whatever its
-   `external_action_id` says. The migration first counts the stored rows that start with `erased:`;
-   a count above zero stops it, and what to do with those rows is C1's and the maintainer's, because
-   such a row would abort an erasure. The contract line for the refusal is C3's.
+1. **Kinds.** Five of the six columns of point 3 take the existing kind `id`: `erased:<row id>`.
+   The sixth, `actions.idempotency_key`, takes a new kind `key`, because its CHECK
+   `actions_idempotency_key_namespace` requires `user:<user id>:` in front of a person's key. The
+   tombstone `key` keeps that prefix (the literal `user:`, a lower-case UUID in the 8-4-4-4-12 form,
+   and `:`: 42 characters) when the old value has it, and the prefix of a person's action is always
+   the real proposer: `user:<user id>:erased:<row id>`. No other column keeps any part of the
+   caller's string: an agent may store `user:<any uuid>:…` in the others, so a kept prefix there
+   could be the customer's own text. The tombstone is computed from the old value and the row id
+   only, as `erasure_tombstone()` already is, is printable ASCII, and fits every length and charset
+   CHECK. `erasure_columns_kind_known` allows the new kind.
+2. **A tombstone cannot collide with a stored key, and a stored key cannot stop the erasure.** Only
+   `actions`, `workflows` and `verifications` have a unique key on `idempotency_key`, and it is not
+   deferrable. A caller may store `erased:<id of an older row>` (a string is a string); two
+   conditions make that harmless:
+   - A row's id and `created_at` are made by the server inside the request that stores the row,
+     never taken from a body, and the key never changes afterwards. A caller learns an id only after
+     that row has committed, so a key can only name an **older** row, never a newer one, and no
+     cycle can exist (C14's reading of the insert paths; if the migration's author finds a path where
+     a caller supplies a row's id, this point is reopened and a refusal at insert returns).
+   - `erasure_redact()` therefore redacts the rows of these three tables **newest first**
+     (`ORDER BY created_at DESC, id DESC`), before the others, so each row frees the name that an
+     older row needs. A single UPDATE of the whole set would fail on a chain.
+
+   The migration **reports** how many stored keys start with `erased:` and never stops on the
+   number: a caller's string must not be able to stop a release. There is no refusal at insert and
+   no contract change. If a duplicate appeared all the same, the erasure would fail as a whole, with
+   nothing half done. A temporary value (`erasing:<id>`) is not used: it would widen three guards by
+   a second allowed change, and it is itself a string a caller can store.
+
 3. **Group 1, decided here by the rule of §2.1:** `actions.idempotency_key`,
    `workflows.idempotency_key`, `execution_tokens.idempotency_key`,
    `execution_reports.idempotency_key`, `execution_reports.external_action_id` and
-   `verifications.idempotency_key`. They become rows of `erasure_columns` with kind `key`.
+   `verifications.idempotency_key`. They become rows of `erasure_columns`: kind `key` for `actions`, `id` for the other five.
    - `workflows` and `execution_reports` are guarded by the append-only function and need nothing
      else for the change itself.
    - `guard_actions`, `guard_execution_tokens` and `verifications_guard` refuse any change outside
@@ -293,10 +304,12 @@ were not on the list, so they stayed in clear. This section adds them.
    - **The write guard of §2.8 covers them too.** A row stored while the erasure runs, or after it,
      must not keep its key. `execution_reports` and `verifications` already have the tombstone
      trigger, but it stores the plain text `erased`, which collides on the unique key and breaks the
-     CHECKs: it learns the kind `key` for these columns (`erased:<new row id>`). `workflows` and
+     CHECKs: it learns the kind `id` for these columns (`erased:<new row id>`). `workflows` and
      `execution_tokens` take a `zz_erasure_guard` trigger in refuse mode (a new workflow or token of
      an erased org has no meaning, as for a snapshot). `actions` takes none: the snapshot insert of
      a new action is refused already. The interleaving test of §3 covers all six.
+   - `idempotency_keys` (the replay table) also holds the key; its rows are deleted by the erasure and
+     by their expiry, so it needs nothing.
    - **Orgs already erased:** `erase_account` returns early for them, so the migration ends with one
      pass of `erasure_redact(<org>)` for every row of `org_content_erasures`. That function reads the
      catalog and changes nothing when it is run again.
@@ -306,12 +319,12 @@ were not on the list, so they stayed in clear. This section adds them.
    customer's agent can also write: `verifications.object_id`, `verifications.object_key`,
    `connector_evidence_keys.object_id`, `x402_reports.transaction` (the same string as the
    reporter's `external_action_id` for x402; the table has no `id` column, its key is `report_id`, so
-   `erasure_redact()` would pass NULL and kind `key` would give NULL: the function takes the id from
+   `erasure_redact()` would pass NULL and kind `id` would give NULL: the function takes the id from
    `report_id` for that table; until then this copy stays in clear), and the provider's request or
    reference ids in the usage and cost tables (`provider_request_id`, `source_ref`: C1 classifies
    each, "erase" or "kept: the provider's id, not the customer's", with the reason). They are kept
    until the maintainer answers. If the answer is "erase":
-   - the kind is `key`, not a hash: a hash of a short id can be guessed (spec-erasure §3), so the
+   - the kind is `id`, not a hash: a hash of a short id can be guessed (spec-erasure §3), so the
      words "replaced by their hash" in §4 point 2 do not apply to these columns;
    - `verifications_object_key_once()` gets the branch of point 3;
    - `connector_evidence_keys` has no `id` column and `object_id` is part of its primary key, so the
@@ -331,9 +344,11 @@ were not on the list, so they stayed in clear. This section adds them.
 6. **Tests (red first):** two orgs and two sites; every column of group 1, in each kind of row (an
    agent's key, a person's key); the other org byte-identical; a second run changes nothing; each
    guard still refuses the same UPDATE without the setting and for an org with no marker; a
-   person's tombstone keeps the `user:<user id>:` prefix; a key that starts with `erased:` is
-   refused at insert; a row inserted while the erasure runs and one inserted after it keep no key;
-   an org erased before the migration is redacted by it.
+   person's `actions` tombstone keeps the `user:<user id>:` prefix; an agent's verification with the
+   key `user:<uuid>:name` ends as `erased:<row id>`; a chain `name-1`, `erased:A`, `erased:B` in
+   `actions` and in `verifications` is redacted without a duplicate; the count of stored `erased:`
+   keys is reported and stops nothing; a row inserted while the erasure runs and one inserted after
+   it keep no key; an org erased before the migration is redacted by it.
 
 ## 3. Consequences
 
