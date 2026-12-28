@@ -64,6 +64,14 @@ function hostMatches(pattern: string, host: string): boolean {
  */
 const UNCOMPARABLE_PATH = /%2e|%2f|%5c|%25|\\|;|%(?![0-9a-f]{2})/i;
 
+/**
+ * More forms that a server may read as another path (F14-18): an escaped `?`, `#` or `;` (`/admin%3Fx` is
+ * `/admin` to a server that decodes before it splits), and a segment that starts or ends with a space or
+ * ends with a dot (`/admin%20` and `/admin.` are `/admin` to one that trims). The segments `.` and `..`
+ * are gone from the parsed path already.
+ */
+const TRIMMED_OR_SPLIT = /%3f|%23|%3b|\/(?: |%20)|(?: |%20|\.)(?:\/|$)/i;
+
 /** A control character escaped (`%00` to `%1f`, `%7f`): no prefix is compared with it (L1-2). */
 const CONTROL_ESCAPE = /%(?:[01][0-9a-f]|7f)/i;
 
@@ -78,7 +86,7 @@ const DROPPED_OR_FOLDED =
   /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\u2044\u2215\u29f8]/u;
 
 /**
- * True when no prefix can be compared with this path: the forms above, an escaped control
+ * True when no prefix can be compared with this path: the forms of `UNCOMPARABLE_PATH`, an escaped control
  * character, escapes that are not valid UTF-8 (overlong `%c0%ae` is `.` to a broken decoder;
  * L1-2), or a decoded path with a character a server may drop or fold, or that NFKC changes
  * (fullwidth `／` and `．` are `/` and `.` to a server that normalises; R7API-4).
@@ -142,7 +150,8 @@ function targetMatches(
   if ((c.hosts ?? []).some((h) => hostMatches(h, url.hostname))) return "match";
   if (c.url_prefixes === undefined) return "no";
   const rawPath = target.url.split(/[?#]/, 1)[0] ?? "";
-  if (uncomparable(rawPath) || uncomparable(url.pathname)) return "unknown";
+  if (uncomparable(rawPath) || uncomparable(url.pathname) || TRIMMED_OR_SPLIT.test(url.pathname))
+    return "unknown";
   if (url.pathname.includes("//")) return "unknown";
   const path = normalisedPath(url.pathname);
   return c.url_prefixes.some((p) => prefixMatches(p, url, path)) ? "match" : "no";

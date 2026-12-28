@@ -122,13 +122,21 @@ export interface PolicyPreview {
   readonly require_approval_net: number;
 }
 
+/** An undo: the managed CMS reverse type, or a snapshot with an `undo` (ADR-020 §2.4: never null). */
+function isUndo(subject: PolicySubject): boolean {
+  if (subject.kind === "managed_cms") return subject.action_type === "cms.unpublish_post";
+  const s = subject.snapshot as { undo?: unknown } | null | undefined;
+  return typeof s === "object" && s !== null && s.undo !== undefined;
+}
+
 const THEN: readonly PolicyDecision[] = ["ALLOW", "REQUIRE_APPROVAL", "DENY"];
 const DRAFT: readonly DraftDecision[] = [...THEN, "unreadable"];
 
 /**
  * What `document` (a draft) decides for stored actions, each at its own `created_at`
  * (f5 spec §2). The same function that decides a proposal, not a copy. Rows keep the order given;
- * an unreadable action is reported, never skipped. Pure and total: writes and reads nothing.
+ * an unreadable action is reported, never skipped. An undo always needs a person (ADR-020 §2.4), so
+ * `ALLOW` is `REQUIRE_APPROVAL` for it, with the matched rules kept, as when it is proposed. Pure and total: writes and reads nothing.
  */
 export function previewPolicy(document: unknown, actions: readonly PreviewAction[]): PolicyPreview {
   const data = actions.map((a): PreviewRow => {
@@ -140,7 +148,11 @@ export function previewPolicy(document: unknown, actions: readonly PreviewAction
       created_at: a.created_at,
       sandbox: a.sandbox,
       decision_then: a.decision_then,
-      decision_draft: unreadable ? "unreadable" : result.decision,
+      decision_draft: unreadable
+        ? "unreadable"
+        : result.decision === "ALLOW" && isUndo(a.subject)
+          ? "REQUIRE_APPROVAL"
+          : result.decision,
       matched_rule_ids: unreadable ? [] : result.matched_rules,
     };
   });
