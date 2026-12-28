@@ -19,6 +19,12 @@ week the owner of each page (CLAUDE.md rule 15) switches the items on in one pas
 
 Line numbers are from `main` on 9 December 2026. Search for the quoted text if they have moved.
 
+**Refresh of 28 December 2026 (release `c32d993b`):** sections A to L below are kept as written, but
+their quoted text was checked against the site and eleven items no longer match it: 6, 9, 19, 20,
+24 (the second quote), 25, 26, 30 (the first quote), 38, 46 and 47, counting the items from the
+top. Their sentences were reworded after 9 December, so search for the feature in section M, which
+lists every pre-launch phrase on the site at the release and is the list to work from on launch day.
+
 ## A. Accounts open (launch day)
 
 - [ ] `index.html:90` eyebrow "Launching January 2027", and `index.html:466` "Launching January 2027.
@@ -215,3 +221,98 @@ Tests: `landing-scope-audit.test.ts` pins the sentence (line 37), forbids "publi
 receipt(s)/link(s)", "read-only link" and "auditor" in the article (lines 34–36). Its check of the api-spec row (lines 38–41) accepts
 `planned` or `implemented`, so it needs no change. The sentence changes in the switch-on PR; the
 forbidden words change only if the new wording uses them. Each is a merged-test edit, so `core`.
+
+## M. Every pre-launch phrase on the site at `c32d993b`
+
+Found by searching the pages and `llms.txt` for "at launch", "when accounts open", "not on npm",
+"not on PyPI", "planned", "Coming soon", "being built", "switched on", "before launch",
+"January 2027" and "PRE-LAUNCH". Each row is switched on by the feature in its heading, and only
+when that feature runs on production (rule 1 above). Items that stay true after launch are not
+listed. A row of section M replaces the item of A to L on the same text.
+
+### M1. Accounts open
+
+- `index.html`: the eyebrow "Launching January 2027"; FAQ "When can I use it?" ("Levyrail launches in
+  January 2027, free during launch…").
+- `early-access.html`, `thanks.html`, `try-again.html`: the eyebrow "Launching January 2027";
+  `thanks.html` "We will write again when your account is ready, in January 2027".
+- The banner "PRE-LAUNCH · final at launch in January 2027" on `docs.html`, `docs-api.html`,
+  `docs-mcp.html`, `docs-python.html`, `docs-quickstart.html`, `docs-receipts.html` and
+  `receipt-standard.html`.
+- `docs.html`: "Levyrail opens in January 2027" and "These pages describe the service as it will be at
+  launch".
+- `docs-quickstart.html`: "Accounts open at launch; get early access and we will write when yours is
+  ready".
+- `index.html` and `integrations.html`: "When accounts open, its MCP server has a verify tool…" (the
+  integrations card says "When accounts open, it has a verify tool…").
+- `status.html`: "Status page coming at launch" and "Levyrail opens in January 2027".
+- `security.html`: "What we can say today, before launch".
+
+### M2. Python SDK on PyPI, TypeScript SDK on npm
+
+- `index.html` and `integrations.html`: "The Python SDK will be on PyPI at launch".
+- `docs-python.html`: "Not on PyPI yet: it will be published as levyrail at launch".
+- `index.html`: "The TypeScript SDK has the same verify calls, without the framework hooks (not on npm
+  yet)".
+- `integrations.html`: "The TypeScript SDK will come to npm later".
+- `about.html`: "More approval channels, Google and GitHub sign-in, and SDK packages on npm and PyPI
+  are not live yet" (also M4 and M5).
+
+### M3. Connecting agent tools from the dashboard
+
+- `index.html`: "At launch you connect the agent tools you already use from your dashboard; that is
+  being built now".
+- `compare.html`: "Works without code" → "Yes, at launch".
+
+### M4. Approval in a chat app
+
+- `levyrail-vs-approval-tools.html`: "Approve from a chat app" → "Not at launch; approvals are in the
+  dashboard". The docs already say "or, if you turn it on, in a linked chat account"; the two must
+  agree on launch day.
+
+### M5. Google and GitHub sign-in
+
+- `about.html`, the sentence of M2.
+
+### M6. Tools and steps "at launch"
+
+- `integrations.html`: n8n "At launch: a Levyrail Verify step after the node that did the work".
+- `integrations.html`: Make and Zapier "Coming soon: a step-by-step guide for its HTTP module, on this
+  site at launch".
+- `index.html` (the n8n tab) and `integrations.html` (the n8n card): "Planned for launch and not
+  released yet".
+- `docs-mcp.html`: "Three more tools check results, when they are switched on for your account" (the
+  wording of this sentence changes in #2819).
+
+### M7. Anchoring and the EU time stamp
+
+- `integrations.html`: "Anchored and timestamped · Base · At launch: a daily fingerprint of the
+  receipts, written to Base".
+- `index.html`: "Day's fingerprint … Base · At launch", with a link to Basescan.
+- `index.html` and `integrations.html`: "EU time stamp · Coming soon" ("An EU time stamp on that
+  fingerprint is coming soon").
+- The receipt standard says a receipt is "signed; not yet anchored" until this runs.
+
+### M8. Paying per verification
+
+- `index.html`: "Pay per verification, and agents that pay by themselves over x402: planned".
+- `integrations.html`: Solana "Later · Planned".
+
+### M9. Data deletion, audits and real receipts
+
+- `faq.html` and `security.html`: "At launch, you can ask for your account to be closed and its
+  personal data deleted or redacted" (`security.html`: "At launch: on request by email…").
+- `about.html`: "Load tests are written for k6 and must pass on staging before launch"; "Before launch,
+  the whole system goes through a dedicated security audit…".
+- `how-it-works.html`: "…illustrations with sample data; real receipts, with private data hidden,
+  replace them at launch" (also section B).
+
+### M10. Kept after launch
+
+These name the launch only as a moment and stay true; change them only if their facts change.
+
+- The FAQ "What does Levyrail verify at launch?" on the six `levyrail-vs-*.html` pages, "What can
+  Levyrail verify at launch?" on `verify-ai-agent-actions.html`, and "at launch, a public page the agent
+  names" on `levyrail-vs-workflow-automation.html`. After launch, "at launch" → "today".
+- "How Levyrail works at launch: your agent does the work itself" in `glossary.html` and `llms.txt`.
+- "Where something is still being built, this page says so" in `privacy.html` and `terms.html`.
