@@ -62,7 +62,7 @@ it.each([
   ["org A", row(1, {})],
   ["org B", row(2, { outcome: "UNKNOWN", evidence_level: null })],
 ])(
-  "%s: a run that did not succeed never reads 'but the independent read did not match'",
+  "%s: a run that did not succeed never reads 'but the check did not find what was declared'",
   async (_org, r) => {
     render(
       <ClientReport
@@ -75,6 +75,6 @@ it.each([
       />,
     );
     const tr = (await screen.findByText(r.type)).closest("tr");
-    expect(tr?.textContent).not.toContain("did not match");
+    expect(tr?.textContent).not.toContain("did not find what was declared");
   },
 );

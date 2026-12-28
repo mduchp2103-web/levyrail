@@ -16,6 +16,14 @@ export const AGENT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
  * an unescaped "-" in a class is a syntax error and the whole pattern is then silently ignored.
  */
 export const AGENT_NAME_PATTERN = "[A-Za-z0-9][A-Za-z0-9._\\-]{0,62}";
+/**
+ * A name that starts like an API key (`lr_live_…`, `lr_test_…`) fits `AGENT_NAME`, so a key pasted
+ * into the name field would be sent and stored as a name (R10-F10). The form refuses it; the
+ * contract's own rule is C3's.
+ */
+export function looksLikeKey(name: string): boolean {
+  return /^lr_(?:live|test)_/i.test(name.trim());
+}
 
 type Schemas = components["schemas"];
 /**
