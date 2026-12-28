@@ -281,7 +281,16 @@ def _decision_note(reply: object, undo: bool = False) -> str:
     """An undo is never allowed without a person (ADR-020 2.4): for one, ALLOW is no decision."""
     policy = reply.get("policy") if isinstance(reply, dict) else None
     decision = policy.get("decision") if isinstance(policy, dict) else None
-    known = isinstance(decision, str) and not (undo and decision == "ALLOW")
+    # A decision is read only from an answer that is a proposal (it has an ``action_id``) and does
+    # not itself say the action is denied (R6PY-9).
+    about_an_action = isinstance(reply, dict) and isinstance(reply.get("action_id"), str)
+    denied = isinstance(reply, dict) and reply.get("authorization_status") == "DENIED"
+    known = (
+        isinstance(decision, str)
+        and about_an_action
+        and not (denied and decision != "DENY")
+        and not (undo and decision == "ALLOW")
+    )
     note = _DECISION_NOTE.get(decision) if known and isinstance(decision, str) else None
     return f"A proposal is not permission. {note or _NO_DECISION}"
 
