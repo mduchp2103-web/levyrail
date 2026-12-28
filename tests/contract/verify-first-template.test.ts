@@ -92,6 +92,11 @@ describe("templates/verify-first.md", () => {
     expect([...named].sort()).toEqual([...types].sort());
   });
 
+  it("says where the receipt is: the dashboard has no list of verifications", () => {
+    expect(md).toContain("/v/{{verification_id}}`");
+    expect(read("apps/web/src/VerificationPage.tsx")).toContain("to={`/v/${");
+  });
+
   it("says to look before the write is run again, and to turn the tool's own resend off", () => {
     expect(md.replace(/\s+/g, " ")).toMatch(/look in Notion before you run it again/);
     expect(md).toMatch(/Turn off\s+your tool's own resend/);

@@ -46,9 +46,9 @@ and no budget for this.
    same `Idempotency-Key`: it answers the same check and starts no other. With a key that may read, you can also
    use `GET {{base_url}}/v1/verifications/{{verification_id}}`.
 
-The answer has a `verification_id`. Open that verification in the dashboard: its receipt is there, signed once
-Levyrail has signed it, and its evidence pack once there is a verdict. For a signed `VERIFIED` you can also make
-a public link there.
+The answer has a `verification_id`. **Open its receipt** in the Levyrail dashboard, at
+`https://<your dashboard>/v/{{verification_id}}`. It is signed once Levyrail has signed it, and it has an evidence
+pack once there is a verdict. For a signed `VERIFIED` you can also make a public link there.
 
 ## What often goes wrong
 

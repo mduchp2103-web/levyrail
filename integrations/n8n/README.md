@@ -62,7 +62,8 @@ expressions and the Verify step against the contract mock
    **Notion API** credential, your second integration, on **Create page in Notion (your own key)**.
 3. In the **Page** node, paste the address or the id of the parent page, and run.
 
-The run ends at **The page is there** only for `VERIFIED`. The other ends:
+The run ends at **The page is there** only for `VERIFIED`. Open the receipt at
+`https://<your Levyrail dashboard>/v/<verification_id>`, with the id from the output of **Verify**. The other ends:
 
 - **Not confirmed:** every other verdict. Read `verdict`, `code` and `failed` in its input, and do not make the
   page again. When `state` is `reading` there is no verdict yet: read it a little later with **Get Verification**.
