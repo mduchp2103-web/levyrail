@@ -206,9 +206,10 @@ The reader is the existing `boundedGet` (`packages/bounded-http`); there is no s
 
 - **No duplicate search.** `duplicate_of` is always `null`. In one shared organization the search of
   ADR-032 §3.4 would link two strangers' checks.
-- **What is stored:** `fetched_at`, the host, the status, the type, the byte count, the address
-  class, the number of redirects and the result. Never the page, a path or a full address: the
-  evidence and any `address_…` record hold the host only.
+- **What the evidence stores:** `fetched_at`, the host, the status, the type, the byte count, the
+  address class, the number of redirects and the result. Never the page, a path or a full
+  address: the evidence and any `address_…` record hold the host only. (The address itself is
+  kept apart, in `public_check_url`, for the retention time; §2.8.)
 
 ### 2.5 The receipt and the public page
 
@@ -233,7 +234,7 @@ it. The page shows `checks[0].checked_at` as the time of the read.
 
 **What it says.** The receipt and its page say: "this address showed this text to Levyrail's reader
 at this time". They never say that the text is true, who wrote it, who owns the site, or that an
-agent asked. The asker is not identified anywhere: no address, no key, no account.
+agent asked. The receipt and the page do not identify the asker: no address, no key, no account. The counts keep only a keyed hash of the caller's network address, dropped with its window (§2.7).
 
 **The public page** (C8) is `GET /public/verifications/{public_id}` with an allowlist view:
 
