@@ -65,7 +65,7 @@ A problem's own members come with it: `scope` of a `kill_switch_active`, and `li
   `policy.put`, `killSwitch.set`, `anomaly.setSettings`) is **never** resent.
 - **No answer is an unknown outcome**: after a network error or a timeout of a call that changes
   state, `outcomeUnknown` is `true`, because the server may have done it. The same holds for an answer
-  that is not the API's own (a gateway's 5xx), a 5xx of the API that does not say "nothing was
+  that is not the API's own (a gateway's 5xx, 408 or 499), a 5xx of the API that does not say "nothing was
   written", and a success the SDK cannot read. If the call carried a key, the error hands it back as
   `idempotencyKey`: resend **with that key** (`actions.propose(body, { idempotencyKey: e.idempotencyKey })`)
   and the same body, and the server answers with what it already did (another body under the same key is
