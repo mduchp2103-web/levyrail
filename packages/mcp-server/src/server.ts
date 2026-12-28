@@ -263,6 +263,8 @@ function failure(e: unknown, idempotencyKey: string | null): Record<string, unkn
       attempts: e.attempts,
       idempotency_key: e.idempotencyKey ?? idempotencyKey,
       ...(e.retryAfterSeconds === undefined ? {} : { retry_after_seconds: e.retryAfterSeconds }),
+      // which field, as the API's code for it; a sentence stays out (it can carry an id)
+      ...(safe(CODE, e.detail) === null ? {} : { detail: e.detail }),
       ...(e.errors === undefined ? {} : { errors: e.errors }),
       ...(e.scope === undefined ? {} : { scope: e.scope }),
       ...(e.limit === undefined ? {} : { limit: e.limit }),

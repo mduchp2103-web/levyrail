@@ -240,6 +240,9 @@ def _failure(e: Exception, key: str | None) -> dict[str, Any]:
         }
         if e.retry_after_seconds is not None:
             out["retry_after_seconds"] = e.retry_after_seconds
+        # which field, as the API's code for it; a sentence stays out (it can carry an id)
+        if _safe(_CODE, e.detail) is not None:
+            out["detail"] = e.detail
         if e.errors is not None:
             out["errors"] = [{"path": f.path, "message": f.message} for f in e.errors]
         for name in ("scope", "limit", "held", "reason"):
