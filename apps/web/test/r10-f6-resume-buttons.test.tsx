@@ -86,7 +86,7 @@ describe.each([
     expect(screen.queryByRole("button", { name: "Switch this key off" })).toBeNull();
     fireEvent.change(screen.getByLabelText(/^Why this key/), { target: { value: "fixed" } });
     fireEvent.click(resume);
-    await screen.findByText(new RegExp(`^Key ${keyId}: switch off since`));
+    await screen.findByText(new RegExp(`^Key ${keyId}: not paused since`));
     expect(sent).toEqual([{ scope: "api_key", api_key_id: keyId, state: "off", reason: "fixed" }]);
   });
 

@@ -152,7 +152,7 @@ describe("org kill switch (ADR-008 §2.5)", () => {
     await fake.setKillSwitch({ scope: "api_key", api_key_id: KEY_B, state: "on", reason: "leak" });
     render(<UsageAndSwitch api={api} />);
     expect(await orgSwitch()).toMatch(/^Agents not paused here, but another pause/);
-    expect(screen.getByText(new RegExp(`^Key ${KEY_B}: switch on since`))).toBeTruthy();
+    expect(screen.getByText(new RegExp(`^Key ${KEY_B}: paused since`))).toBeTruthy();
   });
 
   it.each([

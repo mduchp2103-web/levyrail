@@ -48,7 +48,7 @@ describe("kill switch by keyboard", () => {
     const on = button(/^Pause this key/);
     on.focus();
     fireEvent.submit(on);
-    const line = await screen.findByText(new RegExp(`^Key ${KEY_B}: switch on`));
+    const line = await screen.findByText(new RegExp(`^Key ${KEY_B}: paused`));
     await waitFor(() => {
       expect(focused()).toBe(line);
     });

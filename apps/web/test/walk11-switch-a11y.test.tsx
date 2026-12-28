@@ -59,7 +59,7 @@ describe("a stored change is announced (W11-5)", () => {
     });
     sent.length = 0;
     render(<UsageAndSwitch api={api} />);
-    await screen.findByText(new RegExp(`^Key ${KEY_B}: switch on since`));
+    await screen.findByText(new RegExp(`^Key ${KEY_B}: paused since`));
     const live = () => screen.getAllByRole("status").map((n) => n.textContent);
     expect(live()).not.toContain("All agents are now paused.");
     fireEvent.change(reason(), { target: { value: "stop" } });
@@ -77,7 +77,7 @@ describe("a stored change is announced (W11-5)", () => {
     // A key's change is said with the key's name (C9, 8040398776).
     fireEvent.change(screen.getByLabelText(/^Why this key/), { target: { value: "rotated" } });
     fireEvent.click(screen.getByRole("button", { name: "Resume this key" }));
-    await screen.findByText(new RegExp(`^Key ${KEY_B}: switch off since`));
+    await screen.findByText(new RegExp(`^Key ${KEY_B}: not paused since`));
     expect(live()).toContain("sample-agent is no longer paused.");
   });
 });
