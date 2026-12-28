@@ -83,9 +83,16 @@
             </div>
             <div>
               <label for="expected"
-                >What should be on it <span class="hint">(up to 1000 characters)</span></label
+                >What should be on it <span class="hint">(20 to 1000 characters)</span></label
               >
-              <textarea id="expected" name="expected" rows="3" required maxlength="1000"></textarea>
+              <textarea
+                id="expected"
+                name="expected"
+                rows="3"
+                required
+                minlength="20"
+                maxlength="1000"
+              ></textarea>
             </div>
             <div class="hp" aria-hidden="true">
               <label for="website">Leave this empty</label>
