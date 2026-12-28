@@ -85,7 +85,7 @@ const REASON_PHRASES: Readonly<Record<string, string>> = {
   levyrail_unavailable: "Levyrail could not be reached",
   unauthorized: "the Levyrail key was refused",
   quota_exceeded: "the verification quota is spent",
-  rate_limited: "too many requests were sent, so Levyrail did not check it",
+  rate_limited: "too many requests were sent, so Levyrail did not check it yet",
 };
 
 const FIX_MISMATCH = "Correct it with an update tool, or report it as not done.";
