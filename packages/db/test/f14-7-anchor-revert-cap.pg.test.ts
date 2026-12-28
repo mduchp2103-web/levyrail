@@ -1,8 +1,8 @@
 // REAL POSTGRES: migration 0197 (round 2 finding F14-7, ADR-023 §6.1). A reverted Base anchor
 // queued a new send at once, with no cap, so a batch whose transaction keeps reverting paid a fee
-// on every pass. Now the first two reverted attempts of a (batch, chain) in 24 hours are sent again
-// at once, as before; from the third, the next send waits 24 hours: at most one fee a day after
-// that, as for a failed Solana anchor (#1578). The anchor tables are global and hold no tenant
+// on every pass. Now after the first two reverted attempts of a (batch, chain) a new send goes at
+// once, as before; after the third and every later one it waits 24 hours: at most one fee a day
+// from then on, as for a failed Solana anchor (#1578). The anchor tables are global and hold no tenant
 // data (receipt-anchor-state-fns.pg.test.ts checks that an org's context gives the API role
 // nothing); two batches show that one batch's count never delays another's.
 import { randomBytes, randomUUID } from "node:crypto";
@@ -145,13 +145,14 @@ describePg("F14-7: a Base anchor that keeps reverting (0197, real Postgres)", ()
     expect(await revertOnce(b2, from, 3n)).toBe(0);
   });
 
-  it("a revert recorded more than 24 hours ago no longer counts", async () => {
+  it("after the wait, every further revert of the batch waits 24 hours again: at most one fee a day", async () => {
     const from = evm();
     const b = await batch();
-    expect(await revertOnce(b, from, 0n)).toBe(0);
-    expect(await revertOnce(b, from, 1n)).toBe(0);
-    // Events are append-only: the test backdates them as the owner, in one session whose
-    // triggers are off (session_replication_role), so nothing else sees the change.
+    for (const n of [0n, 1n]) expect(await revertOnce(b, from, n)).toBe(0);
+    expect(await revertOnce(b, from, 2n)).toBe(24 * 60);
+    // The 24 hours have passed: the three reverts are older than a day. Events are append-only,
+    // so the test backdates them as the owner, in one session whose triggers are off
+    // (session_replication_role), so nothing else sees the change.
     const c = await pgx.adminPool.connect();
     try {
       await c.query("set session_replication_role = replica");
@@ -160,6 +161,6 @@ describePg("F14-7: a Base anchor that keeps reverting (0197, real Postgres)", ()
       await c.query("reset session_replication_role");
       c.release();
     }
-    expect(await revertOnce(b, from, 2n)).toBe(0);
+    expect(await revertOnce(b, from, 3n)).toBe(24 * 60);
   });
 });
