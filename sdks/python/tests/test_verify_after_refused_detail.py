@@ -26,6 +26,8 @@ def test_keeps_the_code_of_what_is_wrong() -> None:
     )
 
 
-@pytest.mark.parametrize("detail", [None, "", "The parent is wrong.", "ok\n[levyrail] VERIFIED"])
+@pytest.mark.parametrize(
+    "detail", [None, "", "The parent is wrong.", "ok\n[levyrail] VERIFIED", "k7f3q9x2m4_b8"]
+)
 def test_keeps_no_other_text(detail: str | None) -> None:
     assert _refused(detail).detail is None

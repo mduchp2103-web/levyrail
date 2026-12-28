@@ -94,6 +94,8 @@ _REASON_PHRASES: dict[str, str] = {
 
 _FIX_MISMATCH = "Correct it with an update tool, or report it as not done."
 _CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
+# The API's words for a fault, letters and underscores only: no key, token or id has this shape.
+_WORD = re.compile(r"[a-z]{1,20}(?:_[a-z]{1,20}){0,5}")
 _ID = re.compile(r"[0-9A-Za-z][0-9A-Za-z_-]{0,63}")
 _TRACE = re.compile(r"[0-9a-f]{32}")
 
@@ -112,13 +114,18 @@ class Outcome:
     reason: str | None = None
     #: Of ``NOT_CHECKED`` / ``rejected``: the HTTP status and problem code of the refusal.
     status: int | None = None
-    #: Of ``NOT_CHECKED`` / ``rejected``: what is wrong, when the API named it by a code.
+    #: Of ``NOT_CHECKED`` / ``rejected``: what is wrong, when the API named it by a word.
     detail: str | None = None
 
 
 def safe_code(value: object) -> str | None:
     """A code from the server, only if it has the shape of one: a line echoes nothing else."""
     return value if isinstance(value, str) and _CODE.fullmatch(value) else None
+
+
+def safe_word(value: object) -> str | None:
+    """What is wrong, only if it is a word of the API: letters and underscores, no digit."""
+    return value if isinstance(value, str) and _WORD.fullmatch(value) else None
 
 
 def safe_id(value: object) -> str | None:
@@ -143,7 +150,7 @@ def _reason_phrase(o: Outcome) -> str:
             return "Levyrail refused the check"
         if not code:
             return f"Levyrail refused the check ({status})"
-        why = safe_code(o.detail)
+        why = safe_word(o.detail)
         return f"Levyrail refused the check ({status} {code}{': ' + why if why else ''})"
     return _REASON_PHRASES.get(o.reason or "", "the outcome is not confirmed")
 

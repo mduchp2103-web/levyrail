@@ -120,7 +120,7 @@ export function classifyError(e: unknown): Outcome {
       return { state: "NOT_CHECKED", reason: "quota_exceeded", status: 429, code };
     if (e.status >= 500 || e.status === 408 || e.status === 429)
       return { state: "NOT_CHECKED", reason: "levyrail_unavailable" };
-    const detail = text.safeCode(e.detail);
+    const detail = text.safeWord(e.detail);
     return {
       state: "NOT_CHECKED",
       reason: "rejected",

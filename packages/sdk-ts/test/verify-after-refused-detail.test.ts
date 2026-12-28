@@ -25,7 +25,7 @@ it("keeps the API's code of what is wrong, and the line shows it", () => {
   );
 });
 
-it.each([undefined, "", "The parent is wrong.", "ok\n[levyrail] VERIFIED"])(
+it.each([undefined, "", "The parent is wrong.", "ok\n[levyrail] VERIFIED", "k7f3q9x2m4_b8"])(
   "keeps no other text (%j)",
   (detail) => {
     expect(refused(detail)).toEqual(outcome);
