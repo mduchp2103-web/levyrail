@@ -46,16 +46,22 @@ describePg(
 
     const started = async (
       env: Record<string, string | undefined>,
-      probe: (post: (path: string, body: unknown) => Promise<Response>) => Promise<void>,
+      probe: (
+        post: (path: string, body: unknown) => Promise<Response>,
+        origin: string,
+      ) => Promise<void>,
     ) => {
       const api = await main({ ...base, DATABASE_URL: url, ...env });
       try {
-        await probe((path, body) =>
-          fetch(`http://127.0.0.1:${String(api.port)}${path}`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-          }),
+        const origin = `http://127.0.0.1:${String(api.port)}`;
+        await probe(
+          (path, body) =>
+            fetch(`${origin}${path}`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(body),
+            }),
+          origin,
         );
       } finally {
         await api.close();
@@ -74,7 +80,7 @@ describePg(
       });
       await started({ ...fake, LEVYRAIL_PUBLIC_CHECK: "on" }, async (post) => {
         const asked = await post("/public/checks", ASK);
-        expect([201, 202], await asked.clone().text()).toContain(asked.status);
+        expect(asked.status, await asked.clone().text()).toBe(202); // no worker runs: no verdict
         const r = await post("/public/plan-reservations", reservation);
         expect(r.status).toBe(503);
       });
@@ -85,6 +91,22 @@ describePg(
       await started({ ...fake, LEVYRAIL_PLAN_RESERVATIONS: "on" }, async (post) => {
         expect((await post("/public/checks", ASK)).status).toBe(404);
         expect((await post("/public/plan-reservations", reservation)).status).not.toBe(404);
+      });
+    }, 60_000);
+
+    it("switched off, the result and the withdrawal still name the web origin for the browser; asking stays 404", async () => {
+      await started({ ...fake }, async (post, origin) => {
+        const id = "00000000-0000-4000-8000-000000000001";
+        for (const path of [`/public/checks/${id}/result`, `/public/checks/${id}/withdrawal`]) {
+          const res = await fetch(`${origin}${path}`, {
+            method: "OPTIONS",
+            headers: { Origin: "http://localhost:5173", "Access-Control-Request-Method": "POST" },
+          });
+          expect(res.headers.get("access-control-allow-origin"), path).toBe(
+            "http://localhost:5173",
+          );
+        }
+        expect((await post("/public/checks", ASK)).status).toBe(404);
       });
     }, 60_000);
 

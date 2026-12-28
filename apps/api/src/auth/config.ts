@@ -111,6 +111,12 @@ export interface AuthConfig {
    * has no part in it.
    */
   readonly publicCheck: AuthConfig["reservations"];
+  /**
+   * The web origin the public check's answers name for the browser (CORS), read apart from the
+   * switch and from the human check: the result and the withdrawal stay live after a switch-off
+   * (ADR-038 §2.1). `null` when `LEVYRAIL_APP_ORIGIN` is not a usable origin; never a start failure.
+   */
+  readonly publicCheckOrigin: string | null;
   readonly limits: {
     readonly ipPerMinute: number;
     readonly publicIpPerMinute: number;
@@ -566,7 +572,8 @@ function reservations(env: Env, mode: RuntimeEnv): AuthConfig["reservations"] {
 
 /**
  * The human check and the web origin that a public route takes from the environment (the switch of
- * each route is read by its caller). Unconfigured is `null`, never a start failure.
+ * each route is read by its caller). Unconfigured is `null`, never a start failure. A check kind that
+ * the environment does not allow is refused by `signIn()` before this runs.
  */
 function humanCheckAndOrigin(env: Env, mode: RuntimeEnv): AuthConfig["reservations"] {
   // Additive: a missing or malformed origin leaves the route at 503 and never stops the start (it
@@ -588,6 +595,15 @@ function humanCheckAndOrigin(env: Env, mode: RuntimeEnv): AuthConfig["reservatio
     },
     appOrigin: origin,
   };
+}
+
+/** ADR-038: the origin of the public check's answers, whatever its switch says. */
+function publicCheckOrigin(env: Env, mode: RuntimeEnv): string | null {
+  try {
+    return appOrigin(env, mode);
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -663,6 +679,7 @@ export function loadAuthConfig(env: Env, mode: RuntimeEnv, databaseUrl: string):
     signIn: signIn(env, mode, databaseUrl),
     reservations: reservations(env, mode),
     publicCheck: publicCheck(env, mode),
+    publicCheckOrigin: publicCheckOrigin(env, mode),
     limits: {
       ipPerMinute: int(env, "LEVYRAIL_RL_IP_PER_MIN", 120, 1, 100_000),
       publicIpPerMinute: int(env, "LEVYRAIL_RL_PUBLIC_IP_PER_MIN", 60, 1, 100_000),

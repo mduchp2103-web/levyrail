@@ -654,7 +654,7 @@ async function startApi(
                 hostname: auth.publicCheck.humanCheck.hostname,
                 action: PUBLIC_CHECK_HUMAN_CHECK_ACTION,
               }),
-      appOrigin: auth.publicCheck?.appOrigin ?? null,
+      appOrigin: auth.publicCheckOrigin,
       ipHashKey: auth.ipHashKey,
       trustedProxyHops: auth.trustedProxyHops,
       clientAddress: auth.clientAddress,

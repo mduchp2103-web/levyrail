@@ -41,7 +41,7 @@ describe("the public check's human check (ADR-038, PC-1)", () => {
     expect(c.reservations).toBeNull();
   });
 
-  it("on with no Turnstile secret is null (the routes answer 503) and the start-up note says why; unconfigured or off says nothing", () => {
+  it("on with no Turnstile secret is null (the routes answer 503) and the start-up note says why; configured or off says nothing", () => {
     const on = cfg({ LEVYRAIL_APP_ORIGIN: "https://app.example.com", LEVYRAIL_PUBLIC_CHECK: "on" });
     expect(on.publicCheck).toBeNull();
     const note = publicCheckStartupNote({ LEVYRAIL_PUBLIC_CHECK: "on" }, on);
@@ -50,6 +50,15 @@ describe("the public check's human check (ADR-038, PC-1)", () => {
     const ok = cfg({ ...full, LEVYRAIL_PUBLIC_CHECK: "on" });
     expect(publicCheckStartupNote({ LEVYRAIL_PUBLIC_CHECK: "on" }, ok)).toBeNull();
     expect(publicCheckStartupNote({}, on)).toBeNull();
+  });
+
+  it("the origin of the answers is read apart from the switch and the human check", () => {
+    expect(cfg({ ...full }).publicCheckOrigin).toBe("https://app.example.com");
+    expect(cfg({ LEVYRAIL_APP_ORIGIN: "https://app.example.com" }).publicCheckOrigin).toBe(
+      "https://app.example.com",
+    );
+    expect(cfg({}).publicCheckOrigin).toBeNull();
+    expect(cfg({ LEVYRAIL_APP_ORIGIN: "app.example.com" }).publicCheckOrigin).toBeNull();
   });
 
   it("a secret that is set but too short stops the start when the switch is on, and is not read when off", () => {
