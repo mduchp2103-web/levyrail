@@ -11,7 +11,9 @@ export const CANCEL_KEY_ACTIONS_LIMIT = 50;
 /**
  * Where a call left off: the last action it looked at, in (created_at, id) order. `createdAt` is
  * the column's exact stamp as text (UTC, microseconds): a JS Date keeps only milliseconds, so the
- * last row would compare as still after the cursor and come back (R7-C7-2).
+ * last row would compare as still after the cursor and come back (R7-C7-2). Pass back only the
+ * `next` a call returned: the stamp is cast as it is, so a route that takes a cursor from a
+ * client validates it first (as `list.ts` does).
  */
 export interface CancelKeyCursor {
   readonly createdAt: string;
