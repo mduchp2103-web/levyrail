@@ -59,7 +59,7 @@ describe("the approval page's Action card", () => {
       // The full hash, the site id and the post, one press away; nothing of them above.
       expect(details?.querySelector("[data-testid=snapshot-hash]")).not.toBeNull();
       const terms = [...(details?.querySelectorAll("dt") ?? [])].map((d) => d.textContent);
-      expect(terms).toEqual(["Site id", "Post", "Snapshot hash"]);
+      expect(terms).toEqual(["Site id", "Post", "Snapshot hash", "Offer ends"]);
       expect(details?.textContent).toContain(site);
       // It is the card's last part.
       expect(card?.querySelector(".lr-card-body")?.lastElementChild).toBe(details);
@@ -76,7 +76,7 @@ describe("the approval page's Action card", () => {
     const terms = [...(actionCard()?.querySelectorAll("details dt") ?? [])].map(
       (d) => d.textContent,
     );
-    expect(terms).toEqual(["Post", "Snapshot hash"]);
+    expect(terms).toEqual(["Post", "Snapshot hash", "Offer ends"]);
   });
 });
 
