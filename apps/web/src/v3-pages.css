@@ -29,10 +29,22 @@
   box-sizing: border-box;
   max-width: 520px;
   min-height: 205px; /* the drawn chart's height: nothing below moves when it lands */
+  display: grid;
   padding: var(--lr-space-4);
   border: 1px solid var(--lr-color-border);
   border-radius: var(--lr-radius-lg);
   background: var(--lr-color-surface);
+}
+/* Below 480px the chart's head wraps to a second line: 228px drawn (L3-F5, 205 to 228 at 390). */
+@media (max-width: 479px) {
+  .activity-verdicts {
+    min-height: 228px;
+  }
+}
+.activity-verdicts-wait.lr-skeleton {
+  height: 100%;
+  min-height: 160px;
+  border-radius: var(--lr-radius-md);
 }
 
 @media (min-width: 641px) and (max-width: 1099px) {
