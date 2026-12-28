@@ -5,7 +5,7 @@
 //   POST /public/checks/{public_id}/withdrawal    the asker's withdrawal, with the secret in the body
 // Order of the first: switch → shape → human check configured → address → per-address counts (before
 // Turnstile, so a flood costs no call to Cloudflare) → Turnstile → the database function, which looks at
-// the list of refused hosts and then takes its own ceilings (1,000 a day, 50 of one site) → wait for the
+// the list of refused hosts and then takes its own ceilings (1,000 a day, 200 of a domain, 50 of a host) → wait for the
 // verdict. The address, the text, the token and the secret never reach a log line, an error or a bucket
 // key; the address is counted only as a keyed hash. The scope (one fixed organization) is the database
 // function's, never a field of the request (hard rule 2).
@@ -52,6 +52,19 @@ export const CHECK_WITHDRAW_PER_HOUR = 30;
 export const MAX_WAITING = 5;
 /** How long a call waits for its verdict (ADR-038 §2.6). */
 export const WAIT_MS = 10_000;
+/** Time to answer after the wait ends: one read and the answer (the secret must reach the asker). */
+const ANSWER_MARGIN_MS = 3_000;
+
+/**
+ * The request budget of `POST /public/checks`: its wait plus time to answer, as for the verification
+ * call. A budget equal to the wait would end first, and the asker would lose a secret whose row exists.
+ */
+export function publicCheckBudgetMs(
+  deps: { readonly publicChecks?: { readonly waitMs?: number } },
+  timeoutMs: number,
+): number {
+  return Math.max(timeoutMs, (deps.publicChecks?.waitMs ?? WAIT_MS) + ANSWER_MARGIN_MS);
+}
 
 const MAX_BODY = 4 * 1024;
 /** How long a check and its page are kept (ADR-038 §2.6). */
@@ -116,6 +129,9 @@ const secondsToMidnight = (now: Date): number =>
 /** The hash the database keeps of a secret: SHA-256 over its 32 bytes, lower-case hex. */
 export const secretHash = (secret: string): string =>
   createHash("sha256").update(Buffer.from(secret, "base64url")).digest("hex");
+
+const orNull = (r: StoredResult | null | "failed"): StoredResult | null =>
+  r === "failed" ? null : r;
 
 const wait = (ms: number): Promise<void> =>
   new Promise((resolve) => {
@@ -215,6 +231,7 @@ export function registerPublicCheckRoutes(app: Hono<Env>, deps: PublicChecksDeps
   app.post("/public/checks", async (c) => {
     // 1. The brake (§2.1): off, this is the router's own 404 and nothing is read or written.
     if (!deps.enabled) return problemResponse(c, "not_found");
+    const started = Date.now();
     const humanCheck = deps.humanCheck;
     if (humanCheck === null) return unavailable(300);
     const json = await readJson(c);
@@ -222,6 +239,14 @@ export function registerPublicCheckRoutes(app: Hono<Env>, deps: PublicChecksDeps
     const parsed = PublicCheckRequest.safeParse(json);
     if (!parsed.success) return invalid(c, "the body does not match the request");
     const body = parsed.data;
+    // The domain of the host, before anything is spent: a name that the contract's form lets through
+    // but the URL parser refuses (`xn--a.com`) can never work, so it is a 400, not a retry.
+    let site: string;
+    try {
+      site = registrableDomain(new URL(body.url).hostname);
+    } catch {
+      return invalid(c, "the address is not a public name");
+    }
 
     const ip = addressOf(c);
     if (ip === null) {
@@ -229,7 +254,7 @@ export function registerPublicCheckRoutes(app: Hono<Env>, deps: PublicChecksDeps
       return unavailable(30);
     }
 
-    // 2. The counts per address, before the call to Cloudflare. A refusal spends none of the others.
+    // 2. The counts per address, before the call to Cloudflare. (A daily refusal has spent the hourly count.)
     const hourly = await askHour(bucketOf("check_ask_h", ip));
     if (hourly === "error" || hourly === "late") {
       deps.logger?.error("public check: rate-limit counter unavailable");
@@ -260,12 +285,12 @@ export function registerPublicCheckRoutes(app: Hono<Env>, deps: PublicChecksDeps
     const verificationId = randomUUID();
     const publicId = newPublicVerificationId();
     const secretSha256 = secretHash(secret);
-    const read = async (): Promise<StoredResult | null> => {
+    const read = async (): Promise<StoredResult | null | "failed"> => {
       try {
         return await publicCheckResult(deps.db, publicId, secretSha256);
       } catch (e) {
         deps.logger?.error(`public check: the read failed (${e instanceof Error ? e.name : "?"})`);
-        return null;
+        return "failed";
       }
     };
     let askedAt: Date | null = null;
@@ -277,7 +302,7 @@ export function registerPublicCheckRoutes(app: Hono<Env>, deps: PublicChecksDeps
         publicId,
         url: body.url,
         // The registrable domain of the host: the database counts 200 a day for it, next to 50 a host.
-        site: registrableDomain(new URL(body.url).hostname),
+        site,
         contains: folded,
         expectedSha256: publicCheckExpectedSha256(salt, folded),
         secretSha256: secretHash(secret),
@@ -299,18 +324,25 @@ export function registerPublicCheckRoutes(app: Hono<Env>, deps: PublicChecksDeps
       );
       // A commit whose answer was lost leaves a check nobody could withdraw: one read (hard rule 5
       // holds, it is a read) tells whether the row is there; if so the normal answer follows.
-      existing = await read();
-      if (existing === null) return unavailable(30);
+      // A read that fails is not a row that is absent: it is tried again briefly. What remains (the
+      // connection down for the whole second) is a 503 without the secret; the check, if it exists,
+      // ends on its own.
+      let again: StoredResult | null | "failed" = "failed";
+      for (let tries = 0; tries < 4 && again === "failed"; tries += 1) {
+        if (tries > 0) await sleep(250);
+        again = await read();
+      }
+      if (again === null || again === "failed") return unavailable(30);
+      existing = again;
     }
 
-    // 5. The verdict: wait up to 10 s, at most `maxWaiting` calls at a time; the next one is told to ask later.
     // From here the row exists: the answer always carries the identifier, the salt and the secret, or
     // the asker could neither withdraw the check nor read it. A read that fails is a check still
     // `reading`; its retention is the database's 90 days from the moment it was asked, and the
     // asker's own read gives the exact time later.
     // 5. The verdict: wait up to 10 s, at most `maxWaiting` calls at a time; the next one is told to ask later.
     let latest: StoredResult = existing ??
-      (await read()) ?? {
+      orNull(await read()) ?? {
         verificationId,
         state: "reading",
         verdict: null,
@@ -320,10 +352,10 @@ export function registerPublicCheckRoutes(app: Hono<Env>, deps: PublicChecksDeps
     if (latest.state !== "done" && waiting < maxWaiting) {
       waiting += 1;
       try {
-        const until = Date.now() + waitMs;
+        const until = started + waitMs; // from the start of the request, not from the row
         while (latest.state !== "done" && Date.now() < until && !c.req.raw.signal.aborted) {
           await sleep(pollMs);
-          latest = (await read()) ?? latest;
+          latest = orNull(await read()) ?? latest;
         }
       } finally {
         waiting -= 1;

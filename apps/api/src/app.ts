@@ -63,7 +63,7 @@ import { registerReportExportRoutes } from "./routes/report-export.js";
 import { registerClientRoutes } from "./routes/clients.js";
 import { registerReportRoutes } from "./routes/report.js";
 import { registerPlanReservationRoute } from "./routes/plan-reservations.js";
-import { registerPublicCheckRoutes } from "./routes/public-checks.js";
+import { publicCheckBudgetMs, registerPublicCheckRoutes } from "./routes/public-checks.js";
 import { registerConfirmationLinkRoutes } from "./routes/confirmation-link.js";
 import { registerPublicReceiptRoute } from "./routes/public-receipt.js";
 import { registerPublicVerificationRoute } from "./routes/public-verification.js";
@@ -148,7 +148,9 @@ export function createApp(deps: ApiDeps): Hono<Env> {
         ? setterBudgetMs
         : c.req.method === "POST" && c.req.path === "/v1/verifications"
           ? verifySyncBudgetMs(deps, timeoutMs)
-          : timeoutMs;
+          : c.req.method === "POST" && c.req.path === "/public/checks"
+            ? publicCheckBudgetMs(deps, timeoutMs)
+            : timeoutMs;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<"late">((resolve) => {
       timer = setTimeout(() => {

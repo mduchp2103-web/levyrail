@@ -66,6 +66,9 @@ describePg("a check of a public page, the routes (ADR-038, real Postgres)", () =
       waitMs?: number;
       /** The pool of the routes only (tests that make it fail). */
       db?: Db;
+      /** The request budget of the app (default: the app's own 10 s). */
+      timeoutMs?: number;
+      appOrigin?: string;
     } = {},
   ) => {
     const k = String(++n);
@@ -75,11 +78,12 @@ describePg("a check of a public page, the routes (ADR-038, real Postgres)", () =
     const app = createApp({
       db: pgx.app,
       apiKey: { pepper: PEPPER },
+      ...(o.timeoutMs === undefined ? {} : { timeoutMs: o.timeoutMs }),
       publicChecks: {
         db: o.db ?? pgx.app,
         enabled: o.enabled ?? true,
         humanCheck: fakeHumanCheck(),
-        appOrigin: null,
+        appOrigin: o.appOrigin ?? null,
         ipHashKey: HASH_KEY,
         socketAddress: (c) => c.req.header("x-test-ip"),
         waitMs: o.waitMs ?? 0,
@@ -250,6 +254,12 @@ describePg("a check of a public page, the routes (ADR-038, real Postgres)", () =
     expect(all.map((r) => r.status)).toEqual([202, 202, 202, 202, 202]);
     expect(most).toBeLessThanOrEqual(2);
     expect(most).toBeGreaterThan(0);
+    // Every place was given back: a second round waits again (a leaked place would leave it at 0).
+    most = 0;
+    await Promise.all(
+      Array.from({ length: 2 }, (_, i) => w.ask({}, `203.0.113.${String(30 + i)}`)),
+    );
+    expect(most).toBe(2);
   });
 
   it("a wrong secret, a withdrawn check and an unknown or malformed id are one 404, each counted per address", async () => {
@@ -290,20 +300,24 @@ describePg("a check of a public page, the routes (ADR-038, real Postgres)", () =
     const w = await world();
     await pgx.admin.execute(sql`insert into public_check_refused_hosts (host) values ('blocked.example.net')`); // prettier-ignore
     const before = await checksIn(PUBLIC_CHECK_ORG);
-    const blocked = await w.ask({ url: "https://www.blocked.example.net/a" });
+    const ip = "198.18.0.9";
+    const blocked = await w.ask({ url: "https://www.blocked.example.net/a" }, ip);
     expect(blocked.status).toBe(422);
     expect(blocked.body).toMatchObject({ code: "host_refused" });
-    const bad = await w.ask({ turnstile_token: "not-the-token" });
+    const bad = await w.ask({ turnstile_token: "not-the-token" }, ip);
     expect(bad.status).toBe(400);
     expect(bad.body).toMatchObject({ code: "turnstile_failed" });
     expect(await checksIn(PUBLIC_CHECK_ORG)).toBe(before);
-    // Both spent the address's count (2 so far); the rest of the five pass, the next one is limited.
-    const ip = "198.18.0.9";
+    // Both spent this address's count (a refused host and a failed Turnstile are counted before the
+    // call to Cloudflare); three more pass, the next one is limited.
     const results: number[] = [];
-    for (let i = 0; i < CHECK_ASK_PER_HOUR + 1; i += 1)
+    for (let i = 0; i < CHECK_ASK_PER_HOUR - 1; i += 1)
       results.push((await w.ask({ contains: `${TEXT} ${String(i)}` }, ip)).status);
-    expect(results.slice(0, CHECK_ASK_PER_HOUR)).toEqual(Array(CHECK_ASK_PER_HOUR).fill(202));
-    expect(results[CHECK_ASK_PER_HOUR]).toBe(429);
+    expect(results.slice(0, CHECK_ASK_PER_HOUR - 2)).toEqual(
+      Array(CHECK_ASK_PER_HOUR - 2).fill(202),
+    );
+    expect(results[CHECK_ASK_PER_HOUR - 2]).toBe(429);
+    expect(results.length).toBe(CHECK_ASK_PER_HOUR - 1);
   });
 
   it("the form of the request: a bad address, a short text, a body of another type; a credential changes nothing", async () => {
@@ -405,6 +419,83 @@ describePg("a check of a public page, the routes (ADR-038, real Postgres)", () =
     expect((await countOf(site)) - before).toBe(2);
     expect(await countOf(bucket("public_check_host", "a.example.org"))).toBeGreaterThanOrEqual(1);
     expect(await countOf(bucket("public_check_host", "example.org"))).toBeGreaterThanOrEqual(1);
+  });
+
+  it("the budget of the request is longer than its wait: a call that waits its whole time still answers 202 with the secret", async () => {
+    // The app's own budget would end at timeoutMs; the route's wait equals it, and no worker answers.
+    const w = await world({ timeoutMs: 300, waitMs: 300 });
+    const made = await w.ask();
+    expect(made.status).toBe(202);
+    expect(typeof made.body["check_secret"]).toBe("string");
+    expect(made.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("a name that the contract lets through and the URL parser refuses is a 400 that spends nothing", async () => {
+    const w = await world();
+    const ip = "192.0.2.201";
+    const before = await checksIn(PUBLIC_CHECK_ORG);
+    for (let i = 0; i < 8; i += 1)
+      expect((await w.ask({ url: "https://xn--a.com/" }, ip)).status).toBe(400);
+    expect(await checksIn(PUBLIC_CHECK_ORG)).toBe(before);
+    // The eight did not use the address's five asks.
+    expect((await w.ask({}, ip)).status).toBe(202);
+  });
+
+  it("the first reads after a lost commit that fail too are tried again, and the secret still arrives", async () => {
+    const dialect = new PgDialect();
+    let failing = 2;
+    const cut = new Proxy(pgx.app, {
+      get(target, prop, receiver) {
+        if (prop !== "execute") return Reflect.get(target, prop, receiver) as unknown;
+        return async (q: Parameters<Db["execute"]>[0]) => {
+          const text = dialect.sqlToQuery(q as never).sql;
+          if (text.includes("public_check_result") && failing > 0) {
+            failing -= 1;
+            throw new Error("connection down");
+          }
+          const res = await target.execute(q);
+          if (text.includes("create_public_check"))
+            throw new Error("connection lost after the commit");
+          return res;
+        };
+      },
+    });
+    const w = await world({ db: cut, sleep: () => Promise.resolve() });
+    const made = await w.ask();
+    expect(failing).toBe(0);
+    expect(made.status).toBe(202);
+    expect(typeof made.body["check_secret"]).toBe("string");
+  });
+
+  it("the answers of the read and the withdrawal name no identifier, and every answer, the router's own 404 too, is no-store", async () => {
+    const w = await world({ appOrigin: "https://app.example.test" });
+    const made = await w.ask();
+    const id = made.body["public_id"] as string;
+    for (const path of [`/public/checks/${id}/result`, `/public/checks/${id}/withdrawal`]) {
+      const wrong = await w.call(path, { check_secret: "A".repeat(43) });
+      expect(wrong.status).toBe(404);
+      expect(JSON.stringify(wrong.body)).not.toContain(id);
+      expect(wrong.headers.get("cache-control")).toBe("no-store");
+      expect(wrong.headers.get("access-control-allow-origin")).toBe("https://app.example.test");
+    }
+    // The router's own answers under the same prefix (a method the route does not take).
+    const get = await w.app.request(`/public/checks/${id}/result`);
+    expect(get.status).toBe(404);
+    expect(get.headers.get("cache-control")).toBe("no-store");
+    expect(await get.text()).not.toContain(id);
+    // The asking answers carry it on every status.
+    const bad = await w.ask({ url: "not a url" });
+    expect(bad.status).toBe(400);
+    expect(bad.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("a body over 4 KiB is a 400 before anything is spent", async () => {
+    const w = await world();
+    const ip = "192.0.2.202";
+    const big = await w.ask({ contains: "x".repeat(5000) }, ip);
+    expect(big.status).toBe(400);
+    expect(big.body).toMatchObject({ detail: "body too large" });
+    expect((await w.ask({}, ip)).status).toBe(202);
   });
 
   it("hashes: the secret is kept only as the hash of its 32 bytes", () => {
