@@ -479,9 +479,10 @@ class Transport:
         if ok:
             if not parsed or (text == "" and status != 204):
                 return invalid()
-            # Every JSON route answers an object (or a list); a bare null, number or string on a
-            # 200 is not an answer the SDK can hand to a caller (R6PY-5).
-            if text != "" and not isinstance(value, (dict, list)):
+            # Every JSON route of the API answers an object (checked against apps/api/openapi.json:
+            # no 2xx answer is an array); a list, or a bare null, number or string on a 200, is not
+            # an answer the SDK can hand to a caller (R6PY-5, R7-C16-1).
+            if text != "" and not isinstance(value, dict):
                 return invalid()
             return Ok(value)
 
