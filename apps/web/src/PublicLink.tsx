@@ -81,9 +81,10 @@ export function PublicLink({ api, actionId }: { api: PublicationApi; actionId: s
       </p>
       {/* What leaves the workspace, before the one tap that publishes it (R10-F12). */}
       <p className="public-link-shows">
-        It shows what the action was, where it ran, when it was approved, run and checked, and its
-        cost. It stays public until you withdraw it, and copies someone already saved stay as they
-        are.
+        Anyone with the link sees what kind of action it was, the public host it ran on (when it has
+        one), when it finished, and the checks that passed, with Levyrail&apos;s signature. Never
+        its content, amounts, cost, policy or who approved it. It stays public until you withdraw
+        it; a copy someone already saved stays as it is.
       </p>
       {/* One live region, always present, so each change is announced. */}
       <p role="status">
