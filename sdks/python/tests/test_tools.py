@@ -292,7 +292,6 @@ def test_a_payload_that_cannot_be_json_is_invalid_request_and_nothing_is_sent(
     if kind == "deep":
         for _ in range(100_000):
             bad = [bad]
-        bad[0] = 1
     args = {**ARGS, "payload": {**ARGS["payload"], "n": bad}}
     err = first_line(tools.run_tool(client(fake), "propose_action", args))
     assert (err["code"], err["attempts"]) == ("invalid_request", 0)
