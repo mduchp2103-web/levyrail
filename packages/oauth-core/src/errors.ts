@@ -21,7 +21,8 @@ export type FetchLike = (
   init: { method: "GET" | "POST"; headers: Record<string, string>; body?: string },
 ) => Promise<{ status: number; text(): Promise<string> }>;
 
-const MAX_BODY = 64 * 1024;
+/** The longest answer of a provider that is read; the injected `fetch` stops there (`textUpTo`). */
+export const MAX_PROVIDER_ANSWER = 64 * 1024;
 
 /**
  * One call to a provider, answered as parsed JSON. The caller injects a `fetch` that already
@@ -44,7 +45,7 @@ export async function providerJson(
   }
   if (status >= 500) throw new OAuthError("provider_unavailable");
   if (status < 200 || status >= 300) throw new OAuthError("oauth_failed");
-  if (text.length > MAX_BODY) throw new OAuthError("provider_unavailable");
+  if (text.length > MAX_PROVIDER_ANSWER) throw new OAuthError("provider_unavailable");
   try {
     return JSON.parse(text) as unknown;
   } catch {
