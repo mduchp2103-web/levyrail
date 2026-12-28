@@ -31,6 +31,7 @@ import { dbBrandingStore } from "./db-branding-store.js";
 import { dbClientsStore } from "./db-clients-store.js";
 import { dbConnectFlowStore } from "./db-connect-flow-store.js";
 import { dbWoocommerceConnectStore } from "./db-woocommerce-connect-store.js";
+import { ownerFromEnv } from "./owner/wiring.js";
 import { mailchimpConnectEnabled } from "./mailchimp-connect-config.js";
 import { woocommerceConnectEnabled } from "./woocommerce-connect/config.js";
 import { dbReportExportStore } from "./db-report-export-store.js";
@@ -63,6 +64,8 @@ export interface ApiConfig {
   readonly costCurrency: string;
   /** Budget of one request, ms. The same value ends its statements in the database. */
   readonly requestTimeoutMs: number;
+  /** `LEVYRAIL_MAX_IN_FLIGHT` (ADR-005 §16, default 200, 10 to 5000): requests handled at once; over it a 503 with `Retry-After`. */
+  readonly maxInFlight: number;
   /**
    * `LEVYRAIL_KILL_SWITCH_WAIT_MS` (docs/lev-012/spec.md §5.1, default 20 000): the most a kill
    * switch setter waits for its locks. The route still holds it under the request budget.
@@ -174,6 +177,7 @@ export function loadApiConfig(env: Env): ApiConfig {
     poolMax: integer(env, "LEVYRAIL_DB_POOL_MAX", 10, 1, 100),
     costCurrency,
     requestTimeoutMs: integer(env, "LEVYRAIL_REQUEST_TIMEOUT_MS", 10_000, 1_000, 60_000),
+    maxInFlight: integer(env, "LEVYRAIL_MAX_IN_FLIGHT", 200, 10, 5_000),
     // At most the runtime roles' `transaction_timeout` (60 s): the database ends the setter there.
     // A wait below the roles' idle limit (15 s) is accepted: the setter then may not outlast an
     // idle holder and the person sends the request again (spec §5.1; issue #542 item 2).
@@ -244,6 +248,10 @@ export function createPool(
   const pool = createPinnedPool({
     connectionString: config.databaseUrl,
     max: config.poolMax,
+    // A request that waits for a connection longer than its budget has been answered already (the
+    // budget does not cancel the handler); the wait ends there, so abandoned work cannot pile up
+    // behind a stalled database (ADR-005 §16, review of L2-1).
+    connectionTimeoutMillis: config.requestTimeoutMs,
     // The request budget only answers the client. These end the work in the database too, so a
     // request that ran out of time (a lock, a slow plan) gives its connection back.
     statement_timeout: config.requestTimeoutMs,
@@ -506,12 +514,17 @@ async function startApi(
   // The sign-in pool as a Db, shared by the sign-in routes and the client routes (switch, add).
   const authDb = authPool === null ? null : (drizzle(authPool, { schema }) as unknown as Db);
   const webhooks = webhookDeps(db, env);
+  // The owner's page of totals (ADR-005 §18): three values, all right, or nobody.
+  const owner = ownerFromEnv(env, (line) => {
+    console.error(line);
+  });
   const app = createApp({
     db,
     apiKey: apiKeyOptions(runtimeEnv, config.apiKeyPepper),
     runtimeEnv,
     costCurrency: config.costCurrency,
     timeoutMs: config.requestTimeoutMs,
+    maxInFlight: config.maxInFlight,
     killSwitchWaitMs: config.killSwitchWaitMs,
     ...(config.tokenKeys === null ? {} : { tokenKeys: config.tokenKeys }),
     tokenTtlSeconds: config.tokenTtlSeconds,
@@ -530,6 +543,7 @@ async function startApi(
     },
     ...(roleGate === null ? {} : { roleGate: () => roleGate.open() }),
     session: { sessionSecret: auth.sessionSecret },
+    ...(owner === undefined ? {} : { owner }),
     ...(auth.chatCodeKey === null ? {} : { chat: { codeKey: auth.chatCodeKey } }),
     // The login providers (ADR-011 §2.7) work through the sign-in routes: without them, none.
     ...(auth.oauth === null || signIn === null ? {} : { oauthLogin: auth.oauth }),

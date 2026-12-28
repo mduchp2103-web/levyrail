@@ -123,7 +123,7 @@ export const notionCreatePageAdapter: Adapter = {
       if (!isObj(p.properties)) return [];
       for (const [name, v] of Object.entries(p.properties)) {
         const e = plainFieldValue(v);
-        if (e === null) return [];
+        if (e === null || !validFieldName(name)) return [];
         properties[name] = e;
       }
     }

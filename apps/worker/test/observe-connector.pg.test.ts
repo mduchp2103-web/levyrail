@@ -358,6 +358,26 @@ describePg("reconcile job of a delegated stripe.refund: connector_read (real Pos
     expect((await rows(ids[0] ?? ""))[0]?.evidence).toMatchObject(REUSED);
   });
 
+  it("two reads of one object take turns: the step waits for the verifier's lock, of its org only", async () => {
+    const [mine, other] = [await lost("B", "pi_8"), await lost("B", "pi_8")];
+    const lock = (org: string) =>
+      sql`select pg_advisory_xact_lock(hashtextextended(${`connector:${org}:stripe:re_8`}, 0))`;
+    let ended = false;
+    let waiting: Promise<unknown> = Promise.resolve();
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(lock(ten.A.org));
+      expect(await seen(other, "stripe", "re_8")).toBe("succeeded");
+      await tx.execute(lock(ten.B.org));
+      waiting = seen(mine, "stripe", "re_8").then((end) => {
+        ended = true;
+        return end;
+      });
+      await new Promise((r) => setTimeout(r, 300));
+      expect(ended).toBe(false);
+    });
+    expect(await waiting).toBe("retry_scheduled");
+  });
+
   it("a Teams message that another action reported: its channel id holds ':' and '@' itself", async () => {
     const channel = (name: string) => `19:${name}@thread.tacv2`;
     const message = (name: string): Record<string, Json> => ({

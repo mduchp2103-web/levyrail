@@ -8,7 +8,7 @@
 import { sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 import { withOrg } from "../tenancy.js";
-import { stopBeforeDispatch } from "./transitions.js";
+import { lockAction, stopBeforeDispatch } from "./transitions.js";
 
 export const EXECUTION_TOKEN_ERROR_CODES = [
   /** Unknown action, another tenant's, or a key that is not an agent key of the action's agent. */
@@ -188,6 +188,10 @@ export async function issueExecutionTokenChecked(
   now: Date,
 ): Promise<IssuedExecutionToken | ExecutionTokenRefused> {
   return withOrg(db, orgId, async (tx) => {
+    // R6-14a: the action lock first, as a cancel takes it. A cancel that meets this request waits
+    // for it and answers too_late from the committed DISPATCHING; this request, after a cancel,
+    // meets the database's own refusal of a CANCELLED action, never a 40001.
+    await lockAction(tx, input.actionId);
     try {
       // A savepoint: the refusal of the database's own check leaves the transaction usable.
       return await tx.transaction((sp) => issueExecutionToken(sp, input));

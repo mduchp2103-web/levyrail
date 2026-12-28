@@ -124,6 +124,10 @@ export async function decideByChatPress(
     { decision: p.decision, snapshotHash: b.snapshot_hash, channel: p.channel },
     p.now,
   );
+  // R7-12a: a person below `approver` is refused by the approvals trigger. The chat press has no
+  // outcome for it yet, and `not_pending` would say it was decided elsewhere: it fails as before.
+  if (decided.outcome === "role_refused")
+    throw new Error("chat press: the approver's role may not decide in this org");
   const outcome: ChatPressOutcomeName =
     decided.outcome === "recorded"
       ? p.decision === "approve"
