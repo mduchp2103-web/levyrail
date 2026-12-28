@@ -97,10 +97,15 @@ export function Time({
   if (!readable(at)) return <span className="lr-time">time unknown</span>;
   const exact = absoluteUtc(at);
   return (
-    <time className="lr-time" dateTime={at} title={exact}>
-      {relative(at, now)}
+    // With the instant in sight, the line may break before " · ", never inside either part, so a
+    // narrow table cell does not scroll (C7's nit on #2713, C12 8146491570).
+    <time className={shown ? "lr-time lr-time--exact" : "lr-time"} dateTime={at} title={exact}>
+      {shown ? <span className="lr-time-words">{relative(at, now)}</span> : relative(at, now)}
       {shown ? (
-        <span className="lr-time-exact"> · {exact}</span>
+        <>
+          {" "}
+          <span className="lr-time-exact">· {exact}</span>
+        </>
       ) : (
         <span className="lr-visually-hidden">, {exact}</span>
       )}
