@@ -24,6 +24,16 @@ describe("the answer's shape", () => {
     ["a count as a string", { ...sample(), apart: { ...sample().apart, checks: "3" } }],
     ["a missing part", { ...sample(), sources: undefined }],
     ["a bad day", { ...sample(), days: [{ ...sample().days[0], day: "28 Dec" }] }],
+    [
+      "a missing day",
+      { ...sample(), days: sample().days.filter((_, i, all) => i !== all.length - 3) },
+    ],
+    ["days in the wrong order", { ...sample(), days: [...sample().days].reverse() }],
+    ["the same day twice", { ...sample(), days: [...sample().days, sample().days.at(-1)] }],
+    [
+      "a day that is not on the calendar",
+      { ...sample(), days: [{ ...sample().days[0], day: "2026-02-30" }, sample().days[1]] },
+    ],
   ])("refuses %s", (_name, body) => {
     expect(readTotals(body)).toBeNull();
   });

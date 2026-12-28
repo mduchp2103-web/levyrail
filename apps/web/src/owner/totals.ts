@@ -76,6 +76,11 @@ export function readTotals(body: unknown): OwnerTotals | null {
   const dayOk = (d: unknown) =>
     counts(d, DAY_KEYS) && /^\d{4}-\d{2}-\d{2}$/.test(String((d as { day?: unknown }).day));
   if (!days.every(dayOk)) return null;
+  // The figures count back from the last day, so the days must run oldest first, one day apart,
+  // with none missing (C7 on #2719): a gap would make "+7 in 7 days" read +8 with nothing to show.
+  const at = (d: unknown) => Date.parse(`${(d as { day: string }).day}T00:00:00Z`);
+  for (let i = 1; i < days.length; i++)
+    if (at(days[i]) - at(days[i - 1]) !== 86_400_000) return null;
   const nowKeys = ["accounts", "new_today", "active_7d", "active_prev_7d", "anchor_waiting"];
   if (!counts(now, [...nowKeys, "jobs_waiting", "jobs_stuck", "errors_24h"])) return null;
   if (!counts(funnel, ["accounts", "first_check", "first_signed_receipt", "made_public"]))
