@@ -139,6 +139,47 @@ describe("publicPageVerdict: no page", () => {
     expect(says(page("<br>".repeat(150_000)))).toBe("UNVERIFIABLE page_unreadable");
   });
 
+  // Putting many marks of one letter in order takes the square of their number.
+  it.each([
+    ["marks in the wrong order", "\u0300\u0316"],
+    ["half-width marks", "\uff9e\u0301"],
+    ["soft hyphens between runs", `${"\u0300\u0316".repeat(30)}\u00ad`],
+    ["zero-width spaces between runs", `${"\u0300\u0316".repeat(30)}\u200b`],
+  ])("a page made of %s is UNVERIFIABLE at once", (_n, unit) => {
+    const marks = unit.repeat(Math.ceil(200_000 / unit.length));
+    const start = Date.now();
+    for (const html of [`<p>a${marks}</p>`, `<!-- a${marks} -->`, `<p title="a${marks}">x</p>`])
+      expect(says(page(html))).toBe("UNVERIFIABLE page_unreadable");
+    expect(says(page("", { type: "text/plain", text: `a${marks}` }))).toMatch(/^UNVERIFIABLE/);
+    expect(Date.now() - start).toBeLessThan(2_000);
+  });
+
+  it("so is one whose characters between the runs are written as entities", () => {
+    const start = Date.now();
+    const html = `<p>a${`${"\u0300\u0316".repeat(30)}&#8203;`.repeat(3_000)}</p>`;
+    expect(says(page(html))).toBe("UNVERIFIABLE page_unreadable");
+    expect(Date.now() - start).toBeLessThan(2_000);
+  });
+
+  it("an asked text or an address made that way is no VERIFIED, and as quick", () => {
+    const marks = `a${"\u0300\u0316".repeat(100_000)}`;
+    const start = Date.now();
+    expect(says(page(`<p>${TEXT}</p>`), marks)).toMatch(/^UNVERIFIABLE/);
+    const finalUrl = `https://example.com/${encodeURIComponent(marks.slice(0, 60_000))}`;
+    expect(says(page("", { finalUrl }))).toMatch(/^UNVERIFIABLE/);
+    expect(Date.now() - start).toBeLessThan(2_000);
+  });
+
+  it("real writing with many marks is read", () => {
+    for (const text of [
+      "Thư viện mở cửa đến tám giờ tối thứ Sáu",
+      "הַסִּפְרִיָּה פְּתוּחָה עַד שְׁמוֹנֶה בָּעֶרֶב",
+      "ห้องสมุดเปิดถึงสองทุ่มในวันศุกร์นี้",
+    ])
+      for (const form of ["NFC", "NFD"] as const)
+        expect(says(page(`<p>${text.normalize(form)}</p>`), text)).toBe("VERIFIED");
+  });
+
   it("a page made to slow the search down is read in time", () => {
     const start = Date.now();
     expect(says(page(`<p>${"a".repeat(2_000_000)}</p>`), `${"a".repeat(999)}b`)).toBe("MISMATCH");
