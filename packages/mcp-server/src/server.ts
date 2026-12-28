@@ -276,6 +276,8 @@ function failure(e: unknown, idempotencyKey: string | null): Record<string, unkn
       attempts: e.attempts,
       idempotency_key: e.idempotencyKey ?? idempotencyKey,
       ...(e.retryAfterSeconds === undefined ? {} : { retry_after_seconds: e.retryAfterSeconds }),
+      // which field, as the API's code for it; a sentence stays out (it can carry an id)
+      ...(safe(CODE, e.detail) === null ? {} : { detail: e.detail }),
       ...(e.errors === undefined ? {} : { errors: e.errors }),
       ...(e.scope === undefined ? {} : { scope: e.scope }),
       ...(e.limit === undefined ? {} : { limit: e.limit }),
@@ -557,8 +559,8 @@ export function createServer(client: LevyrailClient, options: ServerOptions): Mc
       {
         description:
           "Ask Levyrail to check at the source that a write you made with another tool really " +
-          "happened. Call it after a tool created, changed, published, sent or paid for something " +
-          "Levyrail can read (a Notion page, a Slack message, a Shopify product, a refund), and " +
+          "happened. Call it after a tool created, changed, published or refunded something " +
+          "Levyrail can read (a Notion page, a Shopify product or article, a Shopify refund), and " +
           "before you tell the user it is done. Do not call it for a write you proposed to Levyrail " +
           "with propose_action and reported with report_result: Levyrail checks those already.\n" +
           "Give `since`: the time just before you made the write. Use the time your host gives you; " +

@@ -345,3 +345,34 @@ describe("verify is offered only when the API serves verifications", () => {
     }
   });
 });
+
+// the agent can correct its own input only if it is told what is wrong with it: `detail` is passed on
+// when it is one of the API's codes, and never when it is a sentence (it could carry an id or a scope)
+describe("a refused input says what is wrong", () => {
+  const refused = (detail: string | undefined) =>
+    new LevyrailError({ status: 422, code: "invalid_payload", title: "t", detail } as never);
+
+  it("names the code of the field", async () => {
+    const c = await connect(stub(() => Promise.reject(refused("invalid_title"))).sdk);
+    const r = await call(c, "verify", ARGS);
+    expect(r.content[0]?.text).toBe(
+      "[levyrail] Levyrail cannot verify this: invalid_payload. Not confirmed.",
+    );
+    expect(JSON.parse(r.content[1]?.text ?? "")).toMatchObject({
+      code: "invalid_payload",
+      detail: "invalid_title",
+    });
+  });
+
+  it.each([
+    "requires scope actions:read",
+    "Invalid_title",
+    "a".repeat(65),
+    "invalid title",
+    undefined,
+  ])("a detail that is no code stays out (%s)", async (detail) => {
+    const c = await connect(stub(() => Promise.reject(refused(detail))).sdk);
+    const r = await call(c, "verify", ARGS);
+    expect(JSON.parse(r.content[1]?.text ?? "")).not.toHaveProperty("detail");
+  });
+});
