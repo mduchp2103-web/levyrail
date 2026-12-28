@@ -44,7 +44,7 @@ told something false.
   `action_agents.name` (unique per org) becomes `erased:<row id>`; `cms_sites.base_url` (unique per
   org, must be https) becomes `https://erased.invalid/<row id>`; `users.display_name` becomes
   `Erased account` (spec-erasure §3); `outbox_events.event` keeps its `id` and `type` and becomes
-  `{"erased":true,"id":…,"type":…}` (the same shape the write guard of §2.8 stores, migration 0066).
+  `{"erased":true,"id":…,"type":…}` (the same shape the write guard of §2.8 stores, migration 0066). §2.11 adds a fifth kind, `key`.
 - The marker is a row in a new table `org_content_erasures` (`org_id` primary key, `erased_at`,
   `erasure_request_id`): **one row per erased org**, insert-only (append-only trigger like the other
   ledgers, no guarded bypass), RLS (a tenant may **read** its own row; no role but `erase_account`
@@ -262,39 +262,71 @@ name, an order number or an address. §2.1 replaces the customer's own content, 
 were not on the list, so they stayed in clear. This section adds them.
 
 1. **A new tombstone kind `key`:** `erased:<row id>`. When the old value starts with
-   `user:<user id>:` (42 characters: the form `actions_idempotency_key_namespace` and
-   `verifications_guard` require for a person's key) the tombstone keeps that prefix:
-   `user:<user id>:erased:<row id>`. It is computed from the old value and the row id only, as
-   `erasure_tombstone()` already is, it is printable ASCII, and it is unique by row id, so every
-   CHECK and unique key holds. Nothing of the customer's is in it except the opaque user id that the
-   ledger keeps as the actor id anyway (§2.2).
-2. **Group 1, decided here by the rule of §2.1:** `actions.idempotency_key`,
+   `user:<user id>:`, that exact prefix (the literal `user:`, a lower-case UUID in the 8-4-4-4-12
+   form, and `:`: 42 characters, the form `actions_idempotency_key_namespace` and `verifications_guard`
+   require for a person's key) is kept: `user:<user id>:erased:<row id>`. It is computed from the old
+   value and the row id only, as `erasure_tombstone()` already is, it is printable ASCII, and it
+   fits every length and charset CHECK. Nothing of the customer's is in it except the opaque user id
+   that the ledger keeps as the actor id anyway (§2.2). `erasure_columns_kind_known` allows the new
+   kind.
+2. **A tombstone must not collide with a key the caller chose.** The unique keys on these columns
+   are not deferrable, so a caller who stored `erased:<another row's id>` could make the erasure
+   fail on a duplicate. A new value of these columns that starts with `erased:` (after the optional
+   `user:<user id>:`) is therefore refused at insert, with the contract's existing error for an
+   invalid key (the contract line is C3's); rows already stored are not touched. A migration that
+   adds this check first counts the existing rows it would refuse and says the number.
+3. **Group 1, decided here by the rule of §2.1:** `actions.idempotency_key`,
    `workflows.idempotency_key`, `execution_tokens.idempotency_key`,
    `execution_reports.idempotency_key`, `execution_reports.external_action_id` and
    `verifications.idempotency_key`. They become rows of `erasure_columns` with kind `key`.
-   `workflows` and `execution_reports` are guarded by the append-only function and need nothing else.
-   `guard_actions`, `guard_execution_tokens` and `verifications_guard` refuse any change outside their
-   own columns, so each gets one more branch with the three conditions of §2.3: the setting
-   `levyrail.erasure` is on, the row's org has its marker, and `erasure_change_ok()` is true. Without
-   the setting, or for an org with no marker, each guard refuses exactly what it refused before.
-3. **Group 2, not decided here:** `verifications.object_id`, `verifications.object_key` and
-   `connector_evidence_keys.object_id`. §2.7 and §4 point 2 keep provider object ids by default and
-   leave the decision to the maintainer; that stays open. If the answer is "erase":
-   - `verifications.object_id` and `object_key` take kind `key`; `verifications_object_key_once()`
-     gets the same branch as the guards of point 2;
+   - `workflows` and `execution_reports` are guarded by the append-only function and need nothing
+     else for the change itself.
+   - `guard_actions`, `guard_execution_tokens` and `verifications_guard` refuse any change outside
+     their own columns, so each gets one more branch with the three conditions of §2.3: the setting
+     `levyrail.erasure` is on, the row's org has its marker, and `erasure_change_ok()` is true.
+     Without the setting, or for an org with no marker, each guard refuses exactly what it refused
+     before.
+   - **The write guard of §2.8 covers them too.** A row stored while the erasure runs, or after it,
+     must not keep its key. `execution_reports` and `verifications` already have the tombstone
+     trigger, but it stores the plain text `erased`, which collides on the unique key and breaks the
+     CHECKs: it learns the kind `key` for these columns (`erased:<new row id>`). `workflows` and
+     `execution_tokens` take a `zz_erasure_guard` trigger in refuse mode (a new workflow or token of
+     an erased org has no meaning, as for a snapshot). `actions` takes none: the snapshot insert of
+     a new action is refused already. The interleaving test of §3 covers all six.
+   - **Orgs already erased:** `erase_account` returns early for them, so the migration ends with one
+     pass of `erasure_redact(<org>)` for every row of `org_content_erasures`. That function reads the
+     catalog and changes nothing when it is run again.
+   - **A receipt** that carries one of these values (the reporter's `external_action_id`) returns
+     `null` for an erased org, not the tombstone (§2.5); the reader change is C1's.
+4. **Group 2, not decided here (the maintainer's, §4 point 2):** provider object ids that the
+   customer's agent can also write: `verifications.object_id`, `verifications.object_key`,
+   `connector_evidence_keys.object_id`, `x402_reports.transaction`, and the provider's request or
+   reference ids in the usage and cost tables (`provider_request_id`, `source_ref`: C1 classifies
+   each, "erase" or "kept: the provider's id, not the customer's", with the reason). They are kept
+   until the maintainer answers. If the answer is "erase":
+   - the kind is `key`, not a hash: a hash of a short id can be guessed (spec-erasure §3), so the
+     words "replaced by their hash" in §4 point 2 do not apply to these columns;
+   - `verifications_object_key_once()` gets the branch of point 3;
    - `connector_evidence_keys` has no `id` column and `object_id` is part of its primary key, so the
-     rows of the erased orgs are deleted under the same setting and marker. The table only stops one
-     object from being used twice, and an erased org takes no new rows.
+     rows of the erased orgs are deleted, not changed. `reject_append_only_change()` refuses every
+     DELETE, so this is a second narrow exception to §2.3, for that one table, under the same
+     setting and marker; the table takes no new row for an erased org (a refuse-mode trigger);
+   - signing (0163) hashes `object_key` and `object_id`. An unfinished signing job does not hold the
+     erasure back, so C1 either makes the signer skip an erased org or states that the signed value
+     is the tombstone and the receipt says so.
 
    If the answer is "keep", the data map says so, as today. Group 2 may be a second migration of the
    same shape; group 1 does not wait for it.
 
-4. **Unchanged:** stored hashes (§2.2). A reader that returns one of these columns returns the
-   tombstone for an erased org; C1 lists such readers by a grep on `main`, as §2.4 point 1 does.
-5. **Tests (red first):** two orgs and two sites; every column of group 1, in each kind of row
-   (an agent's key, a person's key); the other org byte-identical; a second run changes nothing; each
-   guard still refuses the same UPDATE without the setting and for an org with no marker; a person's
-   tombstone keeps the `user:<user id>:` prefix.
+5. **Unchanged:** stored hashes (§2.2). `object_id` is also returned by the verification routes
+   (`verifications.ts:87`, `verification-json.ts:20`); under "erase" they return the tombstone as a
+   plain string, which the contract allows.
+6. **Tests (red first):** two orgs and two sites; every column of group 1, in each kind of row (an
+   agent's key, a person's key); the other org byte-identical; a second run changes nothing; each
+   guard still refuses the same UPDATE without the setting and for an org with no marker; a
+   person's tombstone keeps the `user:<user id>:` prefix; a key that starts with `erased:` is
+   refused at insert; a row inserted while the erasure runs and one inserted after it keep no key;
+   an org erased before the migration is redacted by it.
 
 ## 3. Consequences
 
