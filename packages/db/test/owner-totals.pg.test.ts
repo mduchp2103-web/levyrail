@@ -197,6 +197,16 @@ describePg("owner_totals() and its role (0196, real Postgres)", () => {
     }); // prettier-ignore
   });
 
+  it("an account is active in the 7 days that end today, and in the 7 before them", async () => {
+    const seen: string[][] = [];
+    for (const ago of [0, 6, 7, 13, 14]) {
+      const id = await org({ ago: 20 });
+      const c = await change(() => check(caller("A", id), ago));
+      seen.push(Object.keys(c).filter((k) => k.startsWith("now.active")));
+    }
+    expect(seen).toEqual([["now.active_7d"], ["now.active_7d"], ["now.active_prev_7d"], ["now.active_prev_7d"], []]); // prettier-ignore
+  });
+
   it("a check of a client org counts for the account that holds it", async () => {
     const holder = await org({});
     const client = await org({ parent: holder });
@@ -269,6 +279,11 @@ describePg("owner_totals() and its role (0196, real Postgres)", () => {
       await check(caller("B"), 1, { verdict: "UNVERIFIABLE", code: "ambiguous" });
     });
     expect(c).toMatchObject({ "errors@1": 2, "checks_other@1": 3 });
+    const late = await check(caller("A"), 1, { verdict: "UNVERIFIABLE", code: "read_failed" });
+    const answered = (ago: string) =>
+      x.raw((q) => q.query("update verifications set decided_at = now() - $2::interval where id = $1", [late, ago])); // prettier-ignore
+    await answered("25 hours");
+    expect(await change(() => answered("23 hours"))).toMatchObject({ "now.errors_24h": 1 });
   });
 
   it("receipts: one per action or verification, on the day of the first signature, publication and anchoring", async () => {
@@ -283,6 +298,7 @@ describePg("owner_totals() and its role (0196, real Postgres)", () => {
     expect(signed["receipts_signed@4"]).toBeUndefined();
 
     const shown = await change(async () => {
+      await publish("receipt", x.ten.A.org, x.ten.A.action, 4, false);
       await publish("receipt", x.ten.A.org, x.ten.A.action, 3);
       await publish("receipt", x.ten.A.org, x.ten.A.action, 2, false);
       await publish("receipt", x.ten.A.org, x.ten.A.action, 1);
@@ -315,13 +331,37 @@ describePg("owner_totals() and its role (0196, real Postgres)", () => {
     expect(await change(() => state(two, 3, "anchored", 0))).toEqual({});
   });
 
-  it("an erased account is no account from then on; what it did stays counted", async () => {
+  it("of test orgs and their client orgs nothing is left in the totals but `apart`", async () => {
+    // Every account becomes a test org: whatever a case above counted for a tenant must go.
+    const mark = (on: boolean) =>
+      x.raw((c) =>
+        c.query("update organizations set internal = $1 where kind = 'platform' and id <> $2", [on, PUBLIC_ORG]),
+      );
+    const before = flat(await totals());
+    for (const k of ["receipts_signed@5", "receipts_public@3", "receipts_anchored@1", "errors@3", "errors@1", "jobs_waiting@1", "checks_mismatch@2"])
+      expect([k, (before[k] ?? 0) > 0]).toEqual([k, true]);
+    await mark(true);
+    const left = Object.entries(flat(await totals())).filter(([k, v]) => v !== 0 && !/^now\.jobs/.test(k));
+    await mark(false);
+    expect(left.map(([k]) => k).sort()).toEqual([
+      "apart.checks", "apart.test_orgs", "checks_verified@1",
+      "public_page.checks_30d", "public_page.checks_7d", "public_page.checks_90d",
+    ]);
+  }); // prettier-ignore
+
+  it("an erased account is no account from then on; its checks and signatures stay counted", async () => {
     await check(caller("B"), 1);
     const c = await change(() => x.erase("B"));
     expect(c).toMatchObject({ "accounts@0": -1, "now.accounts": -1, "funnel.accounts": -1, "funnel.first_check": -1 }); // prettier-ignore
-    expect(Object.keys(c).filter((k) => /^(accounts@[1-9]|checks_|new_accounts)/.test(k))).toEqual(
-      [],
-    );
+    expect(c["now.active_7d"]).toBe(-1);
+    // Its verification's anchor leaf is deleted: that receipt is not anchored, and waits for nothing.
+    expect(c["receipts_anchored@1"]).toBe(-1);
+    expect(c["now.anchor_waiting"]).toBeUndefined();
+    expect(
+      Object.keys(c).filter((k) =>
+        /^(accounts@[1-9]|checks_|receipts_signed|new_accounts)/.test(k),
+      ),
+    ).toEqual([]);
   });
 
   it("jobs: due and not taken are waiting; due or held past the lease for over ten minutes are stuck", async () => {

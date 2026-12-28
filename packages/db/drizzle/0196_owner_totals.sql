@@ -11,7 +11,8 @@
 -- * check: a verification, on the day it was asked; and the last verification of an action, on the
 --   day it was recorded. `other` is every answer but VERIFIED and MISMATCH, no answer yet included.
 -- * receipt: of an action or a verification, counted once: on the day of its first signature, of its
---   first publication, and of the first anchoring of a batch that holds it.
+--   first publication, and of the first anchoring of a batch that holds it. An erasure deletes
+--   the anchor leaves of verifications: those receipts are then neither anchored nor waiting.
 -- * jobs_waiting of a day: the verifications that had no answer when the day ended (a job row keeps
 --   no time at which it was done). now.jobs_waiting: jobs of every queue that are due and not taken;
 --   jobs_stuck: due, or held past their lease, for more than 10 minutes.
@@ -55,7 +56,8 @@ AS $$
   -- Each org with the account it counts for.
   org AS MATERIALIZED (
     SELECT o.id, coalesce(o.parent_org_id, o.id) AS account,
-           o.id <> '00000000-0000-4000-8000-000000000038' AND (o.internal OR coalesce(p.internal, false)) AS test
+           o.id <> '00000000-0000-4000-8000-000000000038' AND (o.internal OR coalesce(p.internal, false)) AS test,
+           EXISTS (SELECT 1 FROM public.org_content_erasures e WHERE e.org_id = o.id) AS erased
       FROM public.organizations o LEFT JOIN public.organizations p ON p.id = o.parent_org_id
   ),
   account AS MATERIALIZED (
@@ -84,13 +86,13 @@ AS $$
       FROM public.receipt_anchor_events e WHERE e.state = 'anchored' GROUP BY e.batch_id
   ),
   receipts AS MATERIALIZED (
-    SELECT o.account, min(s.signed_at) AS signed_at, min(b.at) AS anchored_at
+    SELECT o.account, min(s.signed_at) AS signed_at, min(b.at) AS anchored_at, bool_or(o.erased) AS erased
       FROM public.receipt_signatures s JOIN org o ON o.id = s.org_id AND NOT o.test
       LEFT JOIN public.receipt_anchor_leaves l ON l.signature_id = s.id
       LEFT JOIN anchored b ON b.batch_id = l.batch_id
      GROUP BY o.account, s.action_id
     UNION ALL
-    SELECT o.account, min(s.signed_at), min(b.at)
+    SELECT o.account, min(s.signed_at), min(b.at), bool_or(o.erased)
       FROM public.verification_signatures s JOIN org o ON o.id = s.org_id AND NOT o.test
       LEFT JOIN public.verification_anchor_leaves l ON l.verification_signature_id = s.id
       LEFT JOIN anchored b ON b.batch_id = l.batch_id
@@ -176,7 +178,7 @@ AS $$
                      WHERE a.erased_at IS NULL AND x.day > t.today - 7),
       'active_prev_7d', (SELECT count(DISTINCT a.id) FROM activity x JOIN account a ON a.id = x.account
                           WHERE a.erased_at IS NULL AND x.day > t.today - 14 AND x.day <= t.today - 7),
-      'anchor_waiting', (SELECT count(*) FROM receipts WHERE anchored_at IS NULL),
+      'anchor_waiting', (SELECT count(*) FROM receipts WHERE anchored_at IS NULL AND NOT erased),
       'jobs_waiting', (SELECT count(*) FROM job WHERE status = 'queued' AND run_after <= t.now),
       'jobs_stuck', (SELECT count(*) FROM job
                       WHERE CASE status WHEN 'queued' THEN run_after ELSE lease_until END < t.now - interval '10 minutes'),
