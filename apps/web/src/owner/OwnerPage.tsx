@@ -92,7 +92,7 @@ export function OwnerPage({
   const read = useCallback(async () => {
     // The page knows the step's end only when it sent the code. After a reload, or for a read that
     // answers after the end, the figures come with no end: then they end 10 minutes from this read's
-    // start, never later than the step itself (C14 on part 2).
+    // start. That is never before the step's own end, and at most 10 minutes after it (C14 on part 2).
     const started = now();
     try {
       const r = await fetcher(TOTALS, { credentials: "same-origin", cache: "no-store" });
