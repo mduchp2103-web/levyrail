@@ -601,7 +601,7 @@ BEGIN
         SELECT 1 FROM pg_catalog.jsonb_each(p_evidence) e
          WHERE (CASE e.key
                   WHEN 'fetched_at' THEN e.value::text ~ '^"20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3])(:[0-5][0-9]){2}[.][0-9]{3}Z"$'
-                  WHEN 'status' THEN e.value::text ~ '^[0-9]{1,3}$' -- any three digits: some sites answer 999
+                  WHEN 'status' THEN e.value::text ~ '^[0-9]{1,3}$' -- up to three digits: some sites answer 999
                   WHEN 'type' THEN e.value IN ('"text/html"', '"text/plain"')
                   WHEN 'bytes' THEN e.value::text ~ '^[0-9]{1,7}$'
                   WHEN 'redirects' THEN e.value::text ~ '^[0-4]$' -- the fourth is counted and not followed
