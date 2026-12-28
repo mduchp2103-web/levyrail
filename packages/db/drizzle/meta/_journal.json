@@ -1394,6 +1394,13 @@
       "when": 1798445789622,
       "tag": "0198_public_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 199,
+      "version": "7",
+      "when": 1798446000000,
+      "tag": "0199_owner_totals",
+      "breakpoints": true
     }
   ]
 }
