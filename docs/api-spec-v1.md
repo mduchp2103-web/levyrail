@@ -1005,8 +1005,11 @@ A document that fails any of this is `422 invalid_policy` on publish. Only the c
 - **A condition that cannot be evaluated is read against the caller:** it does not match an `ALLOW`
   rule and it matches a `DENY` or `REQUIRE_APPROVAL` rule. For `url_prefixes` that is a target URL
   whose path contains an encoded `.`, `/`, `\` or `%`, a backslash, a `;`, a `%` not followed by two
-  hex digits or an empty segment (`//`): a server may read such a path as another one, so no prefix
-  is trusted to have matched it (a `DENY` prefix still holds). Host entries are evaluated anyway.
+  hex digits, an escaped control character (`%00` to `%1f`, `%7f`), escapes that are not valid
+  UTF-8 (an overlong `%c0%ae` is `.` to a broken decoder) or an empty segment (`//`): a server may
+  read such a path as another one, so no prefix is trusted to have matched it (a `DENY` prefix
+  still holds). A stored prefix whose path holds one of these forms can match no target by prefix,
+  and its plain text says so. Host entries are evaluated anyway.
 - A path is compared byte for byte after the one normalisation above, so `/Admin` is not `/admin`;
   a `DENY` for a server that treats paths case-insensitively is written as a host rule. A host
   entry names the host on every port.
