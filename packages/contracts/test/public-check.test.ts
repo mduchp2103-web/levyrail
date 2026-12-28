@@ -8,7 +8,9 @@ import {
   PublicCheckRequest,
   PublicCheckResponse,
   PublicCheckUrl,
-  PublicCheckWithdrawalRequest,
+  PublicCheckResult,
+  PublicCheckSecretRequest,
+  UNVERIFIABLE_CHECK_CODES,
   foldText,
   publicCheckExpectedSha256,
 } from "../src/api/index.js";
@@ -17,7 +19,7 @@ const ok = (s: { safeParse: (v: unknown) => { success: boolean } }, v: unknown) 
   s.safeParse(v).success;
 const body = {
   url: "https://example.com/news/launch",
-  contains: "We launched today",
+  contains: "We launched on 28 December",
   turnstile_token: "t",
 };
 const SECRET = "A".repeat(42) + "w";
@@ -27,7 +29,7 @@ describe("ADR-038 §2.3: the address", () => {
   it.each([
     "https://example.com",
     "https://example.com/",
-    "http://blog.example.co.uk/2026/12/launch",
+    "https://blog.example.co.uk/2026/12/launch",
     "https://example.com/caf%C3%A9",
     "https://example.com/a-b_c.d~e!$&'()*+,=:@",
   ])("takes %s", (u) => {
@@ -42,14 +44,15 @@ describe("ADR-038 §2.3: the address", () => {
     ["a user and password", "https://u:p@example.com/"],
     ["a port", "https://example.com:8443/"],
     ["the default port written", "https://example.com:443/"],
-    ["an IPv4 literal", "http://127.0.0.1/"],
-    ["an IPv4 literal as a public address", "http://93.184.216.34/"],
-    ["an IPv6 literal", "http://[::1]/"],
-    ["a mapped IPv4", "http://[::ffff:7f00:1]/"],
-    ["a single label", "http://localhost/"],
+    ["an IPv4 literal", "https://127.0.0.1/"],
+    ["an IPv4 literal as a public address", "https://93.184.216.34/"],
+    ["an IPv6 literal", "https://[::1]/"],
+    ["a mapped IPv4", "https://[::ffff:7f00:1]/"],
+    ["a single label", "https://localhost/"],
     ["upper-case host", "https://Example.com/"],
     ["a trailing dot", "https://example.com./"],
     ["another scheme", "ftp://example.com/"],
+    ["http (C14 8138034443 point 3)", "http://example.com/launch"],
     ["file", "file:///etc/passwd"],
     ["a semicolon", "https://example.com/a;b"],
     ["an encoded dot", "https://example.com/%2e%2e/admin"],
@@ -78,15 +81,16 @@ describe("ADR-038 §2.3: the text and the body", () => {
   });
   it.each([
     ["7 characters", "1234567"],
+    ["19 characters (C14 point 4)", "1234567890123456789"],
     ["501 characters", "a".repeat(501)],
-    ["only white space around 7", "   1234567   "],
-    ["a control character", "launched\u0007today"],
-    ["a C1 control", "launched\u0085today"],
+    ["only white space around 19", "   1234567890123456789   "],
+    ["a control character", "We launched\u0007on 28 December"],
+    ["a C1 control", "We launched\u0085on 28 December"],
   ])("refuses %s", (_, t) => {
     expect(ok(PublicCheckRequest, { ...body, contains: t })).toBe(false);
   });
-  it("takes 8 and 500 characters after folding", () => {
-    expect(ok(PublicCheckRequest, { ...body, contains: "12345678" })).toBe(true);
+  it("takes 20 and 500 characters after folding", () => {
+    expect(ok(PublicCheckRequest, { ...body, contains: "12345678901234567890" })).toBe(true);
     expect(ok(PublicCheckRequest, { ...body, contains: "a".repeat(500) })).toBe(true);
   });
   it("is closed: no field can name an organization, client, agent, user or key (hard rule 2)", () => {
@@ -103,28 +107,70 @@ describe("ADR-038 §2.3: the text and the body", () => {
   });
 });
 
-describe("ADR-038 §2.6: the answer and the withdrawal", () => {
+describe("ADR-038 §2.6: the answer, the asker's read and the withdrawal", () => {
   const answer = {
     verification_id: "0194f0c2-7b1a-7cc0-8a3e-1f2d3c4b5a69",
     public_id: "A".repeat(21) + "Q",
+    state: "done",
     verdict: "VERIFIED",
+    code: null,
     salt: SECRET,
-    withdraw_secret: SECRET,
+    check_secret: SECRET,
     retention_until: "2027-03-28T04:00:00Z",
   };
-  it("has only the verdicts a page read can give", () => {
-    for (const v of ["VERIFIED", "MISMATCH", "UNVERIFIABLE"])
-      expect(ok(PublicCheckResponse, { ...answer, verdict: v }), v).toBe(true);
-    for (const v of ["NOT_FOUND", "PENDING", "valid"])
-      expect(ok(PublicCheckResponse, { ...answer, verdict: v }), v).toBe(false);
+  it("pairs each verdict with its code", () => {
+    const good: [string, string | null][] = [
+      ["VERIFIED", null],
+      ["MISMATCH", "text"],
+      ["NOT_FOUND", "page_not_found"],
+      ["UNVERIFIABLE", "text_in_address"],
+      ["UNVERIFIABLE", "switched_off"],
+    ];
+    for (const [verdict, code] of good)
+      expect(ok(PublicCheckResponse, { ...answer, verdict, code }), `${verdict} ${code}`).toBe(
+        true,
+      );
+    const bad: [string, string | null][] = [
+      ["VERIFIED", "text"],
+      ["MISMATCH", null],
+      ["MISMATCH", "timeout"],
+      ["NOT_FOUND", "text"],
+      ["UNVERIFIABLE", null],
+      ["UNVERIFIABLE", "text"],
+      ["UNVERIFIABLE", "made_up"],
+      ["PENDING", "pending"],
+    ];
+    for (const [verdict, code] of bad)
+      expect(ok(PublicCheckResponse, { ...answer, verdict, code }), `${verdict} ${code}`).toBe(
+        false,
+      );
   });
-  it("carries each secret as exactly 32 bytes in base64url", () => {
+  it("answers reading with no verdict and no code, and done with both (C14 8138034443 point 2)", () => {
+    expect(ok(PublicCheckResponse, { ...answer, state: "reading", verdict: null })).toBe(true);
+    expect(ok(PublicCheckResponse, { ...answer, state: "reading" })).toBe(false);
+    expect(ok(PublicCheckResponse, { ...answer, verdict: null })).toBe(false);
+    expect(
+      ok(PublicCheckResponse, { ...answer, state: "reading", verdict: null, code: "timeout" }),
+    ).toBe(false);
+  });
+  it("gives the asker the same verdict later, without the salt or the secret", () => {
+    const { salt: _s, check_secret: _c, ...later } = answer;
+    expect(ok(PublicCheckResult, later)).toBe(true);
+    expect(ok(PublicCheckResult, { ...later, salt: SECRET })).toBe(false);
+    expect(ok(PublicCheckResult, { ...later, check_secret: SECRET })).toBe(false);
+  });
+  it("has a closed list of reasons for UNVERIFIABLE", () => {
+    expect(UNVERIFIABLE_CHECK_CODES).toContain("text_in_address");
+    expect(UNVERIFIABLE_CHECK_CODES).toContain("body_end_unknown");
+    expect(UNVERIFIABLE_CHECK_CODES).toContain("read_interrupted");
+    expect(UNVERIFIABLE_CHECK_CODES).not.toContain("text");
+  });
+  it("carries each secret as exactly 32 bytes in base64url, sent in the body", () => {
     for (const bad of ["A".repeat(42) + "B", "A".repeat(43) + "=", "A".repeat(42), "A".repeat(44)])
       expect(ok(PublicCheckResponse, { ...answer, salt: bad }), bad).toBe(false);
-    expect(ok(PublicCheckWithdrawalRequest, { withdraw_secret: SECRET })).toBe(true);
-    expect(ok(PublicCheckWithdrawalRequest, { withdraw_secret: SECRET, public_id: "x" })).toBe(
-      false,
-    );
+    expect(ok(PublicCheckSecretRequest, { check_secret: SECRET })).toBe(true);
+    expect(ok(PublicCheckSecretRequest, { check_secret: SECRET, public_id: "x" })).toBe(false);
+    expect(ok(PublicCheckSecretRequest, { withdraw_secret: SECRET })).toBe(false);
   });
   it("never carries the text, the page or an address", () => {
     for (const f of ["contains", "text", "url", "page", "ip"])
@@ -144,14 +190,17 @@ describe("ADR-038 review: hosts, text, the answer and the keyed hash", () => {
     ["a .test host", "https://shop.test/"],
     ["an .example host", "https://shop.example/"],
     ["a .invalid host", "https://a.invalid/"],
-    ["an .internal host", "http://metadata.google.internal/"],
+    ["an .internal host", "https://metadata.google.internal/"],
     ["an .onion host", "https://abc.onion/"],
     ["a .home.arpa host", "https://nas.home.arpa/"],
     ["a .lan host", "https://router.lan/"],
-    ["a .svc host", "http://kubernetes.default.svc/"],
+    ["a .svc host", "https://kubernetes.default.svc/"],
     ["an encoded C1 control", "https://example.com/a%C2%85"],
     ["an encoded bidi override", "https://example.com/a%E2%80%AE"],
     ["an encoded zero-width space", "https://example.com/a%E2%80%8B"],
+    ["an encoded line separator", "https://example.com/a%E2%80%A8"],
+    ["an encoded no-break space", "https://example.com/a%C2%A0"],
+    ["an encoded Hangul filler", "https://example.com/a%E3%85%A4"],
   ])("refuses %s", (_, u) => {
     expect(ok(PublicCheckUrl, u)).toBe(false);
   });
@@ -159,32 +208,19 @@ describe("ADR-038 review: hosts, text, the answer and the keyed hash", () => {
     expect(ok(PublicCheckUrl, "https://xn--bcher-kva.de/")).toBe(true);
   });
   it.each([
-    ["zero-width spaces", "\u200b".repeat(8)],
-    ["a zero-width space to reach 8", "1234567\u200b"],
-    ["a bidi override", "launched\u202etoday"],
-    ["a soft hyphen", "launch\u00aded today"],
-    ["a lone surrogate", "\ud800abcdefg"],
-    ["Hangul fillers", "\u3164".repeat(8)],
+    ["zero-width spaces", "\u200b".repeat(20)],
+    ["a zero-width space to reach 20", "1234567890123456789\u200b"],
+    ["a bidi override", "We launched\u202eon 28 December"],
+    ["a soft hyphen", "We launch\u00aded on 28 December"],
+    ["a lone surrogate", "\ud800abcdefghijklmnopqrst"],
+    ["Hangul fillers", "\u3164".repeat(20)],
+    ["variation selectors", "\ufe0f".repeat(20)],
+    ["a grapheme joiner to reach 20", "1234567890123456789\u034f"],
   ])("refuses text with %s", (_, t) => {
     expect(ok(PublicCheckRequest, { ...body, contains: t })).toBe(false);
   });
   it("folds a no-break space and a line separator as white space", () => {
     expect(foldText("We\u00a0launched\u2028today")).toBe("We launched today");
-  });
-  it("answers once, done, with its verdict and verification_id (no 202)", () => {
-    const a = {
-      verification_id: "0194f0c2-7b1a-7cc0-8a3e-1f2d3c4b5a69",
-      public_id: "A".repeat(21) + "Q",
-      verdict: "MISMATCH",
-      salt: SECRET,
-      withdraw_secret: SECRET,
-      retention_until: "2027-03-28T04:00:00Z",
-    };
-    expect(ok(PublicCheckResponse, a)).toBe(true);
-    expect(ok(PublicCheckResponse, { ...a, verdict: null })).toBe(false);
-    expect(ok(PublicCheckResponse, { ...a, state: "done" })).toBe(false);
-    const noId = Object.fromEntries(Object.entries(a).filter(([k]) => k !== "verification_id"));
-    expect(ok(PublicCheckResponse, noId)).toBe(false);
   });
   it("keys expected_sha256 by the salt over the folded text (a fixed vector)", () => {
     const salt = Buffer.alloc(32, 7).toString("base64url");
