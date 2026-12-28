@@ -1,14 +1,14 @@
 # Levyrail TypeScript SDK (`@levyrail/sdk`)
 
-Typed calls of the public v1 API ([`docs/api-spec-v1.md`](../../docs/api-spec-v1.md)) with the retry
-rule of §1.8. No runtime dependency (Node 20+ for the API calls: global `fetch` and `crypto`; Node 22+ for the
-signature checks below); the types are generated from
-[`apps/api/openapi.json`](../../apps/api/openapi.json) (`pnpm --filter @levyrail/sdk generate`).
-Apache License 2.0 (see `LICENSE` and `NOTICE`). Published to npm as `@levyrail/sdk` once the first release is approved
-(`.github/workflows/publish.yml`); until then use it from this repository. Its `exports` point at the TypeScript source, so a plain
-Node project cannot install the folder itself: build and pack it
-(`pnpm --filter @levyrail/sdk build && (cd packages/sdk-ts && pnpm pack --pack-destination <folder outside the repository>)`),
-then install the tarball.
+```sh
+npm install @levyrail/sdk
+```
+
+Typed calls of the public v1 API ([`docs/api-spec-v1.md`](https://github.com/mduchp2103-web/levyrail/blob/main/docs/api-spec-v1.md)) with the retry rule of §1.8.
+It has no runtime dependency, and needs an ES module project (`"type": "module"`) and Node.js 20 or later (22 or later
+for the signature checks below). The types are generated from [`apps/api/openapi.json`](https://github.com/mduchp2103-web/levyrail/blob/main/apps/api/openapi.json).
+Apache License 2.0 (see `LICENSE` and `NOTICE`). If npm does not find the package, its first release is not out yet:
+[build it from the repository](https://github.com/mduchp2103-web/levyrail/blob/main/docs/integrations/npm-packages.md).
 
 ## First check: a write you made yourself (no policy, no approval)
 
@@ -37,10 +37,10 @@ console.log(v.verdict, v.failed); // VERIFIED null, or MISMATCH title: the place
 ```
 
 - **Before the first call,** connect Notion in the dashboard under Connections, with read-only access. A
-  Shopify store is connected [through the API](../../docs/integrations/connectors.md#connect-your-read-only-key) for now.
+  Shopify store is connected [through the API](https://github.com/mduchp2103-web/levyrail/blob/main/docs/integrations/connectors.md#connect-your-read-only-key) for now.
   You need no policy, approval or budget for this.
 - **What can be checked today, and what `expected` holds for each type,** is in the description of `verify` in
-  `TOOL_INPUTS.verify`, which this package exports ([source](src/tool-inputs.ts)). A type that is not there is `type_not_verifiable`. An `expected` that
+  `TOOL_INPUTS.verify`, which this package exports ([source](https://github.com/mduchp2103-web/levyrail/blob/main/packages/sdk-ts/src/tool-inputs.ts)). A type that is not there is `type_not_verifiable`. An `expected` that
   does not fit its type is `invalid_payload`, and `error.detail` names what is wrong, such as `invalid_parent`.
 - **Only `verdict: "VERIFIED"` means it happened as claimed.** After any other answer, do not repeat the
   write: `MISMATCH`, `NOT_FOUND`, `PENDING` and `UNVERIFIABLE` are answers, not errors.
@@ -54,6 +54,8 @@ console.log(v.verdict, v.failed); // VERIFIED null, or MISMATCH title: the place
 
 ## Quickstart: propose, approve, run, report (against the local mock)
 
+In a clone of the repository:
+
 ```sh
 pnpm install
 pnpm exec tsx tests/contract/mock/cli.ts      # prints the URL and an agent key and a human key
@@ -61,14 +63,14 @@ LEVYRAIL_BASE_URL=<url> LEVYRAIL_API_KEY=<agent key> LEVYRAIL_HUMAN_KEY=<human k
   pnpm exec tsx packages/sdk-ts/examples/quickstart.ts
 ```
 
-[`examples/quickstart.ts`](examples/quickstart.ts) proposes an action, has a person approve it,
+[`examples/quickstart.ts`](https://github.com/mduchp2103-web/levyrail/blob/main/packages/sdk-ts/examples/quickstart.ts) proposes an action, has a person approve it,
 takes the execution token, reports the result and reads the receipt. The mock is a strict stand-in
 that only answers what the frozen contract allows; it is **not** the API (one org, in memory, no
 real policy language). Against a real deployment, point `LEVYRAIL_BASE_URL` at it and use its keys.
 
-[`examples/stripe-refund.ts`](examples/stripe-refund.ts) is the same flow for a connector action
+[`examples/stripe-refund.ts`](https://github.com/mduchp2103-web/levyrail/blob/main/packages/sdk-ts/examples/stripe-refund.ts) is the same flow for a connector action
 (`stripe.refund`): the receipt shows the read Levyrail made of the refund
-([`docs/integrations/connectors.md`](../../docs/integrations/connectors.md)). Run it with
+([`docs/integrations/connectors.md`](https://github.com/mduchp2103-web/levyrail/blob/main/docs/integrations/connectors.md)). Run it with
 `LEVYRAIL_MOCK=1` against the mock.
 
 ```ts
@@ -123,7 +125,7 @@ A problem's own members come with it: `scope` of a `kill_switch_active`, and `li
   1 MiB (an evidence pack: 25 MiB).
 
 `tests/contract/vectors/retry.json` lists every case of the retry rule and `retry-after.json` how
-the header is read; the Python SDK ([`sdks/python`](../../sdks/python/README.md)) passes the same ones.
+the header is read; the Python SDK ([`sdks/python`](https://github.com/mduchp2103-web/levyrail/blob/main/sdks/python/README.md)) passes the same ones.
 
 ## Options
 
@@ -352,7 +354,7 @@ made for another receipt or JWKS throw a `TypeError`. Without `anchors` the verd
 `createVerifyAfter(options)` is the TypeScript form of the Python SDK's `create_verify_after` (ADR-033):
 after an agent's write tool runs, it asks Levyrail whether the object is really at the source, and its gate
 refuses a "done" that has no verified write. The Python guide
-([`VERIFY_AFTER.md`](../../sdks/python/VERIFY_AFTER.md)) explains the steps and what is not live yet. The
+([`VERIFY_AFTER.md`](https://github.com/mduchp2103-web/levyrail/blob/main/sdks/python/VERIFY_AFTER.md)) explains the steps and what is not live yet. The
 option and method names are the same here in camel case, except:
 
 - **A tool in the map is a plain object** (type `MappedTool`): there is no `Tool` class.
@@ -364,6 +366,6 @@ option and method names are the same here in camel case, except:
 - **`source` is `sdk_ts` by default.**
 
 The framework adapters in that guide are for Python. For TypeScript there are
-[`@levyrail/claude-agent-sdk`](../claude-agent-sdk/README.md),
-[`@levyrail/openai-agents`](../openai-agents/README.md), [`@levyrail/ai-sdk`](../ai-sdk/README.md) and
-[`@levyrail/langchain`](../langchain/README.md); with any other framework, call the core yourself.
+[`@levyrail/claude-agent-sdk`](https://github.com/mduchp2103-web/levyrail/blob/main/packages/claude-agent-sdk/README.md),
+[`@levyrail/openai-agents`](https://github.com/mduchp2103-web/levyrail/blob/main/packages/openai-agents/README.md), [`@levyrail/ai-sdk`](https://github.com/mduchp2103-web/levyrail/blob/main/packages/ai-sdk/README.md) and
+[`@levyrail/langchain`](https://github.com/mduchp2103-web/levyrail/blob/main/packages/langchain/README.md); with any other framework, call the core yourself.

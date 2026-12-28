@@ -1,3 +1,4 @@
+import { tooManyMarks } from "@levyrail/contracts";
 import { PolicyDocument, type PolicyCondition, type PolicyRule } from "@levyrail/contracts/api";
 import {
   ACTION_TYPE_PATTERN,
@@ -91,7 +92,12 @@ function uncomparable(path: string): boolean {
   } catch {
     return true;
   }
-  return DROPPED_OR_FOLDED.test(decoded) || decoded.normalize("NFKC") !== decoded;
+  // too many marks in a row to normalise: not compared either
+  return (
+    DROPPED_OR_FOLDED.test(decoded) ||
+    tooManyMarks(decoded) ||
+    decoded.normalize("NFKC") !== decoded
+  );
 }
 
 /**
