@@ -668,3 +668,53 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
   later time)" holds for every Webflow undo until the check above. §3.2's "the change is made after
   the undo's execution token" is not proved for Webflow. A2's "as Webflow's `lastUpdated` in §3.2"
   now points to this section.
+
+## 13. Amendment A6 (proposed 28/12/2026): what the public view says about an undo
+
+- Status: **Proposed** on 28/12/2026; needs maintainer decision. Raised by the audit findings
+  R4-4 (= F14-19) and F14-16; C16 sent both to the contract first (levyrail-ops #5, 8160537424).
+  Numbered A6 because a draft A5 (§12, why a payload was refused) is still open. Nothing here
+  changes a signed body, a schema or a state of the database.
+- **Why.**
+  - **R4-4 / F14-19.** A public receipt and the public check page keep saying "Verified by
+    Levyrail" after Levyrail's own undo reversed the action. §2.7 keeps the original's signed body
+    unchanged and `undone_by` unsigned and private, and decides nothing about the public view.
+  - **F14-16.** §2.4 makes a policy ALLOW into REQUIRE_APPROVAL for an undo, and a trigger refuses
+    an undo stored with ALLOW. No contract says so. The receipt contract (`ReceiptV1`) does not yet
+    carry `undoes`: it is on the action's status (`ActionStatusV1`), and the signed
+    `levyrail.signed_receipt.v2` of §2.7 and §3.6 is not in the contracts yet. A client therefore
+    cannot tell from a receipt alone that an ALLOW on it would be wrong, and the view has no words
+    for the matched rules that were kept but did not apply.
+
+**Decision proposed.**
+
+1. **The signed receipt is unchanged** (§2.7). No new `receipt_version`, no new signed field, no
+   new schema. `levyrail.signed_receipt.v2` stays as it is.
+2. **The public receipt** (`PublicReceiptV1`, spec §6.6) gains one unsigned, optional field,
+   `undone`:
+   - `null`, or `{ "at": <RFC 3339> }`: when the live undo's verification became `VERIFIED`;
+   - read at request time, under the same rule as `undone_by` (§2.7): only an undo whose
+     verification is `VERIFIED` (rule 6);
+   - it names no undo id, no person, no reason and no target;
+   - `planned`: absent until the projection serves it.
+3. **The public verification answer** (`PublicVerificationV1`, spec §6.6k) carries the same
+   `undone` field when the check is of an action that was undone. Its signature check is unchanged.
+4. **The public page** shows, above the verified line: "Reversed by Levyrail on <date>. This receipt
+   shows what was done and checked before." The verified line stays, because it is still true of
+   what was done. An undo still in progress, failed or `UNKNOWN` shows nothing (rule 6).
+5. **An undo is never authorized by a policy ALLOW** (F14-16).
+   - When `ReceiptV1` gains `undoes`, with the v2 signed body of §3.6, its contract refuses a
+     receipt with `undoes` whose `policy.decision` is `ALLOW`, or whose authorization has no
+     approval. The matched rules stay as evaluated (§2.4).
+   - Until then, the receipt view and its plain text read `undoes` from the action's status and
+     say "An undo always needs a person's approval" where an ALLOW would otherwise be shown as the
+     reason.
+6. **Not decided here:** whether an undone receipt is taken off the public link. The proposal is
+   no: the history stays checkable, and item 4 says what changed.
+
+**Owners.** The contract, spec and OpenAPI: C3, after this is accepted (rule 8). The projection
+and `undone` read: C1. The pages `/r` and `/v`: C8. Each part gets a red-first test with two orgs:
+org B's public receipt is unchanged when org A's action is undone.
+
+**Rejected.** Signing the undo into a new version of the original: the original's state did not
+change (§2.7). Hiding the verified line: it would read as if the action had never been checked.
