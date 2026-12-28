@@ -315,8 +315,8 @@ After each mapped call the wrapper adds one line to the tool's result:
   holds through ADR-032), and does not wait for the signature. The developer reads the signed
   receipt later with `getVerification()`.
 - **No URL:** ADR-032's answer carries no page URL, so the line carries only the id.
-- **A refusal says what is wrong** (amended 28/12/2026): `Levyrail refused the check (422
-invalid_payload: invalid_parent)`. Each of the two words is shown only when it has the shape of a
+- **A refusal says what is wrong** (amended 28/12/2026), for example
+  `Levyrail refused the check (422 invalid_payload: invalid_parent)`. Each of the two words is shown only when it has the shape of a
   code (`[a-z][a-z0-9_]{0,63}`); a sentence is left out.
 - **No customer content:** only the type, the verdict, the phrase and the id. Every line that is
   not `VERIFIED` ends with the gate's sentence for its state (§2.4).
