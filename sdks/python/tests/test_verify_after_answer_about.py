@@ -86,3 +86,21 @@ def test_a_read_that_answers_for_another_type_or_call_leaves_the_call_reading() 
         call(run)
         result = run.gate()
         assert not result.passed and result.verified == 0 and port.got == [V1]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"type": "stripe.refund"},
+        {"external": {"source": "sdk_python", "action_id": "another-call"}},
+    ],
+    ids=["other type", "other call"],
+)
+def test_a_reading_answer_about_another_write_is_not_a_reading_either(
+    extra: dict[str, Any],
+) -> None:
+    reading = {"verification_id": V1, "state": "reading", "verdict": None, **extra}
+    got = outcome_of(reading, expected_type=TYPE, call_id="call-1")
+    assert (got.state, got.code) == ("NOT_CHECKED", "invalid_response")
+    mine = {"verification_id": V1, "state": "reading", "verdict": None}
+    assert outcome_of(mine, expected_type=TYPE, call_id="call-1").state == "READING"
