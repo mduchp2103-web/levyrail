@@ -4678,6 +4678,12 @@ html:not(.js) .clip-play {
     font-size: 2rem;
   }
 }
+/* Between 1060 and 1199px one step smaller, so the heading is 4 lines, not 5 (C12 8098750849). */
+@media (min-width: 1060px) and (max-width: 1199px) {
+  #proof h2 {
+    font-size: 1.875rem;
+  }
+}
 @media (max-width: 639px) {
   #proof .pf-hash {
     justify-self: start;
