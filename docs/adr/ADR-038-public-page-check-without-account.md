@@ -21,7 +21,7 @@
   - ADR-032 §3.8: checks count against no org's quota; they have their own counts (§2.7);
   - ADR-032 §3.9: three new nullable columns (`public_check_id`, `public_check_url`,
     `check_secret_sha256`), a `null` object id, and the address cleared after the retention
-    time (§2.8);
+    time, at a withdrawal or when its host is refused (§2.6, §2.8);
   - ADR-017 §2.2: three routes with no role (§2.3, §2.6);
   - ADR-005 §2.11: one more kind of public page;
   - api-spec: §4.20 a new verifiable type, §6.6k an optional `host` in
@@ -294,6 +294,9 @@ agent asked. The receipt and the page do not identify the asker: no address, no 
   - **By the asker:** `POST /public/checks/{public_id}/withdrawal` with `{ "check_secret" }`. It
     ends the page at once, as ADR-032 §3.6a's withdrawal does. Only a hash of the secret is stored.
     A wrong secret, or a check that is withdrawn, expired or unknown, gets the same generic `404`.
+    **A withdrawal, or a host refused later, clears the address too, at once:** the asker may
+    withdraw because the address itself was a mistake (a secret link). A check withdrawn before
+    its signature then has no address to sign and is never signed.
   - **By the site's owner:** the list of refused hosts and a person (§7 question 2).
 
 ### 2.7 Counts (C2)
@@ -330,7 +333,8 @@ with a fixed date, not fetched at run time. Adding it as a package needs maintai
   key" is). `matched_by` follows §2.4: `reported` when a `200` body was read, else `null`.
 - **The `public_id`** goes in a new unique nullable column, `public_check_id` (§2.5).
 - **The address** goes in a new nullable column, `public_check_url`. It is kept for the retention
-  time, then cleared. The page reads its host from it, so the host goes with it. The row keeps
+  time, then cleared, or at once at a withdrawal or when its host is refused (§2.6). The page reads
+  its host from it, so the host goes with it. The row keeps
   `object_sha256`, the verdict, the times and the hashes.
 - **The text** is held in the row's `payload` only until the read ends, so the reader can compare
   it. The transaction that writes the verdict clears it, by a read, the sweep or the switch. After
