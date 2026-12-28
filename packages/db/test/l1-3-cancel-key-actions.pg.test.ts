@@ -239,4 +239,38 @@ describePg("L1-3: cancelling what a revoked key has open (real Postgres)", () =>
       four.map(() => "CANCELLED/NOT_STARTED"),
     );
   });
+
+  it("an action that loses a race is skipped; the others are cancelled and the caller's transaction commits them", async () => {
+    while ((await cancelAs("A", ten.A.keys[1])).next !== null);
+    const three = [await propose("A", 1), await propose("A", 1), await propose("A", 1)];
+    const racing = three[1]?.actionId ?? "";
+    // Another writer wins on the middle one: its row refuses the cancel's update with 23514, the
+    // code a concurrent decision or token meets in the state triggers.
+    await pgx.admin.execute(
+      sql.raw(`create function l13_race() returns trigger language plpgsql as $$
+        begin
+          if new.id = '${racing}'::uuid then
+            raise exception 'l13: lost to another writer' using errcode = 'check_violation';
+          end if;
+          return new;
+        end $$`),
+    );
+    await pgx.admin.execute(
+      sql.raw(`create trigger l13_race before update on actions for each row
+        execute function l13_race()`),
+    );
+    try {
+      const r = await cancelAs("A", ten.A.keys[1]);
+      expect(r).toEqual({ cancelled: 2, skipped: [racing], next: null });
+    } finally {
+      await pgx.admin.execute(sql.raw("drop trigger l13_race on actions"));
+      await pgx.admin.execute(sql.raw("drop function l13_race()"));
+    }
+    // Committed: the two cancels stand after the call's transaction; the racing one is untouched.
+    expect(await states(three.map((p) => p.actionId))).toEqual([
+      "CANCELLED/NOT_STARTED",
+      "PENDING/NOT_STARTED",
+      "CANCELLED/NOT_STARTED",
+    ]);
+  });
 });
