@@ -32,3 +32,4 @@ export * from "./policy-templates.js";
 export * from "./undo.js";
 export * from "./verifications.js";
 export * from "./verification-publication.js";
+export * from "./public-check.js";
