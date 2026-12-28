@@ -167,11 +167,11 @@ Each mapped call goes through three steps.
 
 **The call's states, on the run handle:**
 
-| State         | Set when                                                                                                                                                                                                                                                              |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| a verdict     | the server answered with one of ADR-032's five verdicts                                                                                                                                                                                                               |
-| `READING`     | the server answered `202`, or the wait ran out; the verification id is kept, or a framework pause, which has no verification id (§2.4); the gate does not read it                                                                                                     |
-| `NOT_CHECKED` | no verdict could be had, with a reason: `tool_failed`, `map_error`, `levyrail_unavailable` (network, or retries spent), `unauthorized` (`401`, `403`), `rejected` (a `422`, with its code), `quota_exceeded` (`429 quota_exceeded`), `rate_limited` (any other `429`) |
+| State         | Set when                                                                                                                                                                                                                                                                           |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| a verdict     | the server answered with one of ADR-032's five verdicts                                                                                                                                                                                                                            |
+| `READING`     | the server answered `202`, or the wait ran out; the verification id is kept, or a framework pause, which has no verification id (§2.4); the gate does not read it                                                                                                                  |
+| `NOT_CHECKED` | no verdict could be had, with a reason: `tool_failed`, `map_error`, `levyrail_unavailable` (network, or retries spent on an outage), `unauthorized` (`401`, `403`), `rejected` (a `422`, with its code), `quota_exceeded` (`429 quota_exceeded`), `rate_limited` (any other `429`) |
 
 **The table is closed.** Any answer that is not one of ADR-032's verdicts and not named above
 (`400 validation_failed`, `404` for an unknown or foreign `account`, `409 idempotency_key_mismatch`,
@@ -189,17 +189,19 @@ shown as a server verdict.
 
 **When Levyrail cannot answer (`onNoVerdict`):**
 
-- `closed`: a `NOT_CHECKED` call fails the gate. A Levyrail outage or a spent quota stops runs that
-  need the gate.
+- `closed`: a `NOT_CHECKED` call fails the gate. A Levyrail outage or a `429` stops runs that need
+  the gate.
 - `open`: a `NOT_CHECKED` call with reason `levyrail_unavailable` (Levyrail could not be reached, or
   gave no answer after the retries) does not fail the gate. The gate's result
   still lists it, and the run's output carries "not checked". Every other reason fails the gate in
   both modes.
-- **Every `429` fails the gate in both modes: an agent can cause it.** An agent, or
+- **Every `429` fails the gate in both modes: an agent can cause one.** An agent, or
   another agent of the same org, can use up the day's verifications itself, and would then finish
   unchecked. So a customer who chose `open` is also stopped once their quota is used up, until it
   resets. The same holds for the request limit (`rate_limited`), which many requests in a short time
-  use up; its window is short, so the gate's next round attempts the call again (§2.4).
+  use up; its window is short, so the gate's next round attempts the call again (§2.4). The last
+  answer decides: a call that then finds Levyrail not reachable is `levyrail_unavailable`, and one
+  that found it so and then gets a `429` no longer passes.
 
 **Rule 5: the wrapper never runs a tool again.**
 
@@ -369,7 +371,7 @@ framework package then runs the same cases through its wrapping.
    the gate.
 6. **`READING`:** a `202` leaves the call `READING`, and the gate's `GET` then gives the verdict.
 7. **A failed send:** a network failure is retried with the same key, and the tool runs once.
-   Retries spent give `NOT_CHECKED` / `levyrail_unavailable`, and both `onNoVerdict` modes behave as
+   Retries spent on an outage give `NOT_CHECKED` / `levyrail_unavailable`, and both `onNoVerdict` modes behave as
    §2.3 says.
 8. **No verdict:** each of `400 validation_failed`, `401`, `403 forbidden_scope`, `404` (a wrong
    `account` from the run context), `409 idempotency_key_mismatch`, `422` (`invalid_since`,
@@ -392,8 +394,8 @@ framework package then runs the same cases through its wrapping.
     appears). No request carries an org, client or agent id.
 17. **Streaming:** with streamed output, `required` ends with `LevyrailGateError` after the text.
 18. **A failed attempt keeps the verdict:** a stored `NOT_FOUND`, `MISMATCH`, `PENDING` or
-    `UNVERIFIABLE` whose next attempt ends `NOT_CHECKED` (`levyrail_unavailable` or
-    `quota_exceeded`) still fails the gate under `onNoVerdict: open`.
+    `UNVERIFIABLE` whose next attempt ends `NOT_CHECKED` (`levyrail_unavailable`,
+    `quota_exceeded` or `rate_limited`) still fails the gate under `onNoVerdict: open`.
 19. **Evidence once:** the same write replayed counts once toward `minVerified`; two entries with one
     verification id count once; two different writes behind a reused call id count twice. A `GET`
     answer with another `verification_id` than the one asked for is ignored, and the call stays

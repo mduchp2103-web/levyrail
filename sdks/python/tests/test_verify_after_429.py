@@ -97,3 +97,18 @@ def test_too_many_requests_are_checked_again_and_a_spent_quota_is_not() -> None:
     assert not first.passed and run.gate().passed and port.sent == 2
     run, port, first = finished([err(429, "quota_exceeded"), VERIFIED], "open", 1)
     assert not first.passed and not run.gate().passed and port.sent == 1
+
+
+def test_the_last_answer_decides_and_a_stored_verdict_stays() -> None:
+    limit, down = err(429, "rate_limited"), err(503, "service_unavailable")
+    missing = {**VERIFIED, "verdict": "NOT_FOUND", "code": "page_not_found"}
+
+    def last(first: Any, second: Any) -> tuple[str, int]:
+        # ``min_verified`` 1 keeps the run going, so the call is asked again after an outage too
+        run, _, _ = finished([first, second], "open", 1)
+        result = run.gate()
+        return result.calls[0].reason or result.calls[0].state, len(result.not_checked)
+
+    assert last(limit, down) == ("levyrail_unavailable", 1)
+    assert last(down, limit) == ("rate_limited", 0)
+    assert last(missing, limit) == ("NOT_FOUND", 0)

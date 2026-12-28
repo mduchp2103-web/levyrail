@@ -75,4 +75,19 @@ describe("a 429 and the gate", () => {
     expect((await spent.run.gate()).passed).toBe(false);
     expect(spent.sent()).toBe(1);
   });
+
+  it("the last answer decides, and a stored verdict stays (open)", async () => {
+    const limit = () => err(429, "rate_limited");
+    const down = () => err(503, "service_unavailable");
+    const missing = { ...verified, verdict: "NOT_FOUND", code: "page_not_found" };
+    // `minVerified` 1 keeps the run going, so the call is asked again after an outage too.
+    const reasons = async (first: unknown, second: unknown) => {
+      const { run } = await finished([first, second], "open", 1);
+      const g = await run.gate();
+      return [g.calls[0]?.reason ?? g.calls[0]?.state, g.notChecked.length];
+    };
+    expect(await reasons(limit(), down())).toEqual(["levyrail_unavailable", 1]);
+    expect(await reasons(down(), limit())).toEqual(["rate_limited", 0]);
+    expect(await reasons(missing, limit())).toEqual(["NOT_FOUND", 0]);
+  });
 });
