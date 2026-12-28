@@ -718,8 +718,8 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
    no: the history stays checkable, and item 4 says what changed.
 
 **Owners.** The contract, spec and OpenAPI: C3, after this is accepted (rule 8). The projection
-and `undone` read: C1. The page `/r` and the publish dialog: C8. Each part gets a red-first test with two orgs:
-org B's public receipt is unchanged when org A's action is undone.
+and `undone` read: C1. The page `/r` and the publish dialog: C8. Each part gets a red-first test
+with two orgs: org B's public receipt is unchanged when org A's action is undone.
 
 **Rejected.** Signing the undo into a new version of the original: the original's state did not
 change (§2.7). Hiding the verified line: it would read as if the action had never been checked.
