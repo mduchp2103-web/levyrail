@@ -43,6 +43,8 @@ describe("the install prompt starts with a check", () => {
     "links the Connections page of the dashboard it was copied from (%s)",
     (origin) => {
       expect(prompt(origin)).toContain(`my Connections page: ${origin}connections`);
+      // the owner's page of a verification, from where the receipt is published and packed
+      expect(prompt(origin)).toContain(`in place of ID: ${origin}v/ID\n`);
     },
   );
 });
