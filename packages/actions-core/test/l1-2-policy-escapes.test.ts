@@ -43,6 +43,9 @@ describe("L1-2: escapes that are not valid text", () => {
       "/public/a%1f",
       "/public/a%0A",
       "/public/a%7f",
+      "/public/a%f4%90%80%80", // above U+10FFFF
+      "/public/a\u0001b", // raw: escaped only by the URL parser
+      "/public/a\u007fb",
     ]) {
       const i = at(`https://site.example${path}`);
       expect([path, one("ALLOW", { ...HTTP, ...prefix(PUBLIC) }, i)]).toEqual([path, "default"]);
