@@ -71,7 +71,7 @@ describe("org kill switch (ADR-008 §2.5)", () => {
     await screen.findByText(/^Workspace switch ON since 1 Dec 2026, 10:00 UTC/);
     expect(sent).toEqual([{ scope: "org", state: "on", reason: "key leaked" }]);
     expect((await fake.getKillSwitch()).org.state).toBe("on");
-    expect(screen.getByRole("button", { name: "Switch off" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Resume agents" })).toBeTruthy();
     expect(screen.getByText(/Switching off restores nothing by itself/)).toBeTruthy();
   });
 
@@ -94,7 +94,7 @@ describe("org kill switch (ADR-008 §2.5)", () => {
     render(<UsageAndSwitch api={api} />);
     await screen.findByText(/^Workspace switch ON since/);
     giveReason("rotated the key");
-    fireEvent.click(screen.getByRole("button", { name: "Switch off" }));
+    fireEvent.click(screen.getByRole("button", { name: "Resume agents" }));
     await screen.findByText(OFF);
     expect(sent).toEqual([{ scope: "org", state: "off", reason: "rotated the key" }]);
   });
