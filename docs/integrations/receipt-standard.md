@@ -130,8 +130,10 @@ Levyrail members:
   before its first signature. Every revoked key also carries `untrusted_from` (§6.4). No private
   member (`d`) is ever listed.
 - Retired and revoked keys stay listed permanently. Only a JWK with `kty` `OKP`, `crv` `Ed25519`,
-  `alg` `EdDSA` and a 32-byte `x` is used; any other is treated as absent. A `status` a verifier
-  does not know counts as `revoked`.
+  `alg` `EdDSA` and a 32-byte `x` is used; any other is treated as absent, and so is one that lists
+  a private member `d`, a `use` other than `sig`, or `key_ops` other than exactly `["verify"]` (the Python library checks this first; the
+  TypeScript one does not yet). A `status` a
+  verifier does not know counts as `revoked`.
 - Staging and production never share a key: each key belongs to one issuer.
 
 ## 5. Verifying one JWS
@@ -188,8 +190,9 @@ diagnostic `untrusted_payload` may be returned, which must never be shown as sig
    - the public receipt: the fields it shows, and each passing check it shows must be in the
      payload (the payload may hold more, since the public receipt shows passing checks only). It
      shows at least one check. A page that shows `provider` or `verification.evidence_level` (a
-     connector receipt) must also show `verification.status`, and a shown `evidence_level` is always
-     compared (ADR-018 §6, F4-13).
+     connector receipt), or whose signed `verification.status` is not `VERIFIED`, must also show
+     `verification.status`, and a shown `evidence_level` is always compared (ADR-018 §6, F4-13,
+     R6PY-1).
 
    **`unsigned_reason` is any other value** (an unknown one too): the content shown is newer than
    what is signed. Only `action_id`, `type`, `snapshot.hash`, `target.host` (with the generic exception above) and `undoes` are compared, and
@@ -243,8 +246,9 @@ Levyrail. Not run or approved by Levyrail."
   `signature`: `null` while the verification is still reading, `"pending"` once it is done and
   until the signer runs (within seconds), then `{ "kid", "jws" }`. A verification is private to
   its org; the owner sees it at `<app>/v/<id>`.
-- **Not anchored.** Its leaves are specified to enter the daily batch no earlier than January 2027,
-  and only once anchoring (§6) is live. Until then nothing public says it is anchored.
+- **Not anchored.** Its leaves enter the daily batch as soon as anchoring (§6) is turned on, which
+  stays off until January 2027; no date in the code holds them back. Until then nothing
+  public says it is anchored.
 
 ## 6. Anchoring
 
@@ -400,7 +404,7 @@ A verifier in another language should pass these sets.
 | Signed payload v1/v2, JWS, JWKS (ADR-018, 018a, 020)       | Specified; signing not live                                                              |
 | `verifyReceipt`, `verifyReceiptSignatures` (TypeScript)    | Written, JWS level and receipt level; not published                                      |
 | `verify_receipt`, `verify_receipt_signatures` (Python)     | Written, JWS level and receipt level; not published                                      |
-| Verification receipt (ADR-032 §3.6)                        | Specified; signing not live; not anchored before January 2027                            |
+| Verification receipt (ADR-032 §3.6)                        | Specified; signing not live; not anchored while anchoring is off (until January 2027)    |
 | `verifyVerificationReceipt`, `verify_verification_receipt` | Written; not published                                                                   |
 | Anchoring (ADR-023)                                        | Specified; not live                                                                      |
 | Anchor addresses document                                  | Specified; no address published                                                          |

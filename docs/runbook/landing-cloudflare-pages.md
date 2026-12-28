@@ -145,9 +145,11 @@ Xong thì C5 gửi link `levyrail-landing.pages.dev` lên #278. **Đức duyệt
    - Giới hạn còn lại: kẻ dùng nhiều IP vẫn gửi được vài thư. Thư xác nhận ngắn và nói "If you did not
      ask for this, or want to be removed, reply to this email". Nếu bị lạm dụng, xem **Real-time logs**
      (bước E.6), hạ ngưỡng, hoặc gỡ tạm form khỏi trang (nhờ C5/C2 một PR bỏ form).
-   - Hostname: widget Turnstile đã giới hạn tên miền ở bước C và token gắn với đúng cặp Site Key và
-     Secret Key của widget đó, nên hàm không cần tự so lại `hostname`; việc đó cũng không ngăn được một
-     người thật giải widget thật.
+   - Hostname (F13-30): widget Turnstile đã giới hạn tên miền ở bước C và token gắn với đúng cặp Site Key
+     và Secret Key của widget đó. Ngoài ra hàm từ chối token mà `hostname` trong câu trả lời của
+     Turnstile khác với host của chính yêu cầu (và một `action` khác `early-access`): đây là lớp phòng
+     thủ thêm, không ngăn được một người thật giải widget thật. Vì vậy form phải được phục vụ và gửi tới
+     cùng một host.
 
 ## G. Dọn Render
 
@@ -166,5 +168,5 @@ ngay, không cần build.
 | ---------------------------------- | ------------------------------------------------------------------------------------- |
 | Đổi nội dung trang                 | PR vào `main`; Pages tự build khi `infra/landing/*` đổi                               |
 | Lộ / đổi khoá Resend hay Turnstile | Tạo khoá mới → sửa biến ở Pages → **Retry deployment** bản mới nhất → thu hồi khoá cũ |
-| Thêm tên miền khác cho form        | Thêm hostname vào widget Turnstile (bước C)                                           |
+| Thêm tên miền khác cho form        | Thêm hostname vào widget Turnstile (bước C); form phải gửi tới chính host phục vụ nó  |
 | Debut: nút chính thành "Dùng thử"  | PR của C5 (không phải ở đây)                                                          |

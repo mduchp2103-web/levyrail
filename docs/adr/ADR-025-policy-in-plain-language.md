@@ -53,7 +53,9 @@ The output is a list of **parts**, never one free string, so a client renders id
 and never as prose. It has:
 
 1. **A summary line.** "When several rules match, the most restrictive wins: deny, then ask a
-   person, then allow. The order of the rules does not matter."
+   person, then allow. The order of the rules does not matter." When a rule has a cost limit, it
+   goes on (F14-15): "A cost limit caps what an action may cost to run, not the amount it moves.
+   A refund of any size passes it. For stablecoin payments, set the limits of the wallet."
 2. **One sentence per rule, in document order,** each with its `id`, because receipts cite rules by
    id (spec §4.9).
    - The effect comes first: "Deny", "Ask a person before", "Allow without asking".
@@ -95,9 +97,11 @@ the entry names none.
 - a wildcard whose apex ends in a number, where only an IPv4 address written as four numbers can
   be under it (`*.0.1`, `*.1.2.3`, `*.255.255`), ends with "; only IPv4 addresses that end in
   `.0.1` match";
-- a `url_prefixes` entry whose path has `;` or `%25` ends with "; no target can match this entry by
-  prefix: this path and every path below it have `;`, which cannot be compared": the evaluator
-  compares none of these target paths;
+- a `url_prefixes` entry whose path has `;` or `%25`, an escaped control character or escapes that
+  are not valid UTF-8 ends with "; no target can match this entry by prefix: this path and every
+  path below it have `;`, which cannot be compared", naming each form it holds ("an escaped control
+  character", "escapes that are not valid UTF-8"): the evaluator compares none of these target
+  paths (L1-2, #2612);
 - a `url_prefixes` entry that `new URL` cannot parse (`https://a.256/x`) makes the
   evaluator throw, which reads the whole policy as unreadable (`DENY`). The evaluator evaluates
   every condition of every rule, so this happens whatever the rule's other conditions and the other
@@ -138,8 +142,9 @@ line for each such condition, by its effect. On an `ALLOW` rule:
   does not parse, a user name or password in the URL, a scheme other than http or https, a target
   host that is not the URL's host and port, or a host name that ends with a dot";
 - `url_prefixes`: "Not allowed this way by a URL entry when the target's URL before `?` or `#`, or
-  its path, has `;`, a backslash, an encoded `.`, `/`, `\` or `%`, or a `%` without two hex
-  digits, or its path has `//`", followed, when the rule also has `hosts`, by "; the host entries
+  its path, has `;`, a backslash, an encoded `.`, `/`, `\` or `%`, a `%` without two hex digits,
+  an escaped control character (`%00` to `%1f`, `%7f`) or escapes that are not valid UTF-8, or
+  its path has `//`", followed, when the rule also has `hosts`, by "; the host entries
   still apply".
 
 On a `DENY` or `REQUIRE_APPROVAL` rule the same cases read "Also applies when …". For
