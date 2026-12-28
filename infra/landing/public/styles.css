@@ -3260,9 +3260,10 @@ pre code {
   padding-inline-start: 2px;
 }
 
-/* Moving between pages (founder point 4; C12's block, word for word). Header and footer stay
-   still; the content fades out in 140ms and the new page fades in with an 8px rise. A browser
-   without support navigates as before. */
+/* Moving between pages (founder point 4; C12's block). Header and footer stay still. The old page
+   stays in place and the new one fades in over it in 80ms, so no frame is ever empty (ops #5
+   8096354306). A section link jumps at once: no smooth scroll. A browser without support
+   navigates as before. */
 @media (prefers-reduced-motion: no-preference) {
   @view-transition {
     navigation: auto;
@@ -3278,24 +3279,15 @@ pre code {
     animation: none;
   }
   ::view-transition-old(root) {
-    animation: lr-vt-out var(--lr-duration-fast) var(--lr-ease-exit) both;
+    animation: none;
   }
   ::view-transition-new(root) {
-    animation: lr-vt-in var(--lr-duration-normal) var(--lr-ease-enter) both;
-  }
-  @keyframes lr-vt-out {
-    to {
-      opacity: 0;
-    }
+    animation: lr-vt-in var(--lr-duration-instant) var(--lr-ease-enter) both;
   }
   @keyframes lr-vt-in {
     from {
       opacity: 0;
-      transform: translateY(8px);
     }
-  }
-  html {
-    scroll-behavior: smooth;
   }
 }
 /* No sideways jump between short and long pages; an anchor's target clears the sticky header. */
