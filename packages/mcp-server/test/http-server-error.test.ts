@@ -46,7 +46,7 @@ it("a port that is taken: one line and exit code 1, no stack", async () => {
   other.close();
 }, 30_000);
 
-it("an accept that fails later is said, and the next call is answered", async () => {
+it("an accept that fails later is said, and the next calls are answered", async () => {
   const free = createServer();
   await new Promise<void>((r) => free.listen(0, r));
   const { port } = free.address() as AddressInfo;
@@ -58,5 +58,13 @@ it("an accept that fails later is said, and the next call is answered", async ()
     "this.emit('error', Object.assign(new Error('accept EMFILE'), { code: 'EMFILE' })), 50)); return l.apply(this, a); };";
   const p = start(port, `--import=data:text/javascript,${encodeURIComponent(fail)}`);
   await p.said("levyrail-mcp-http: server error (EMFILE)");
-  expect((await fetch(`http://127.0.0.1:${String(port)}/healthz`)).status).toBe(200);
+  for (const [path, status] of [
+    ["/healthz", 200],
+    ["/other", 404],
+    ["/mcp", 405],
+  ] as const) {
+    const res = await fetch(`http://127.0.0.1:${String(port)}${path}`);
+    // The type is what the answer says, for a browser too.
+    expect([res.status, res.headers.get("x-content-type-options")]).toEqual([status, "nosniff"]);
+  }
 }, 30_000);

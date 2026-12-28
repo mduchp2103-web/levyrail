@@ -48,7 +48,10 @@ const server = createServer(TIMES, (incoming, outgoing) => {
         ...(hasBody ? { body: Readable.toWeb(incoming) as ReadableStream, duplex: "half" } : {}),
       });
       const response = await handle(request, { remoteAddress: incoming.socket.remoteAddress });
-      outgoing.writeHead(response.status, Object.fromEntries(response.headers));
+      outgoing.writeHead(response.status, {
+        ...Object.fromEntries(response.headers),
+        "x-content-type-options": "nosniff",
+      });
       outgoing.end(Buffer.from(await response.arrayBuffer()));
       // answered without reading the body: the rest is read away, unkept, or the caller gets a reset in
       // place of the answer, and so does its next call on the connection. `requestTimeout` and
@@ -66,7 +69,11 @@ const server = createServer(TIMES, (incoming, outgoing) => {
       }
     } catch {
       // nothing from the cause is written: it could carry the key; a bad request line is a 400
-      if (!outgoing.headersSent) outgoing.writeHead(400, { "content-type": "application/json" });
+      if (!outgoing.headersSent)
+        outgoing.writeHead(400, {
+          "content-type": "application/json",
+          "x-content-type-options": "nosniff",
+        });
       outgoing.end('{"error":"bad_request"}');
     }
   })();
