@@ -1,4 +1,4 @@
-// A metered value an operator settled at the cap (basis operator_decision, ADR-004b §3) is named in
+// A metered value a person settled at the cap (basis operator_decision, ADR-004b §3) is named in
 // words, like every other basis, not as the raw value (the F8-13 review's nit). Two currencies.
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -28,7 +28,7 @@ describe.each(["USD", "EUR"])("an operator's settlement in %s", (currency) => {
       />,
     );
     const shown = screen.getAllByRole("cell").map((c) => c.textContent);
-    expect(shown).toContain(`0.50 ${currency} (settled by the operator)`);
+    expect(shown).toContain(`0.50 ${currency} (set at the cap by a person)`);
     expect(shown.join(" ")).not.toContain("operator_decision");
   });
 });
