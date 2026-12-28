@@ -27,7 +27,7 @@ function setup(org = ORG_A) {
   };
   return { fake, sent, api };
 }
-const STOP = "Switch on: refuse new proposals and tokens";
+const STOP = "Pause all agents";
 const reason = () => screen.getByLabelText<HTMLInputElement>(/^Reason/);
 
 describe("the workspace switch button without a reason (W11-5)", () => {
@@ -59,26 +59,26 @@ describe("a stored change is announced (W11-5)", () => {
     });
     sent.length = 0;
     render(<UsageAndSwitch api={api} />);
-    await screen.findByText(new RegExp(`^Key ${KEY_B}: switch on since`));
+    await screen.findByText(new RegExp(`^Key ${KEY_B}: paused since`));
     const live = () => screen.getAllByRole("status").map((n) => n.textContent);
-    expect(live()).not.toContain("Workspace switch is now ON.");
+    expect(live()).not.toContain("All agents are now paused.");
     fireEvent.change(reason(), { target: { value: "stop" } });
     fireEvent.click(screen.getByRole("button", { name: STOP }));
-    await screen.findByText(/^Workspace switch ON since/);
-    expect(live()).toContain("Workspace switch is now ON.");
+    await screen.findByText(/^Agents paused since/);
+    expect(live()).toContain("All agents are now paused.");
     fireEvent.change(reason(), { target: { value: "rotated" } });
     fireEvent.click(screen.getByRole("button", { name: "Resume agents" }));
     await screen.findByText(
-      "Workspace switch OFF, but another switch above or below still applies.",
+      "Agents not paused here, but another pause above or below still applies.",
     );
-    expect(live()).toContain("Workspace switch is now OFF.");
-    expect(within(document.body).queryByText("Workspace switch is now ON.")).toBeNull();
+    expect(live()).toContain("Agents are no longer paused.");
+    expect(within(document.body).queryByText("All agents are now paused.")).toBeNull();
     expect(sent.map((s) => s.state)).toEqual(["on", "off"]);
     // A key's change is said with the key's name (C9, 8040398776).
     fireEvent.change(screen.getByLabelText(/^Why this key/), { target: { value: "rotated" } });
     fireEvent.click(screen.getByRole("button", { name: "Resume this key" }));
-    await screen.findByText(new RegExp(`^Key ${KEY_B}: switch off since`));
-    expect(live()).toContain("Key switch for sample-agent is now OFF.");
+    await screen.findByText(new RegExp(`^Key ${KEY_B}: not paused since`));
+    expect(live()).toContain("sample-agent is no longer paused.");
   });
 });
 
@@ -92,7 +92,7 @@ describe("pressing an unavailable switch button, in two workspaces (C9, switch-a
     fireEvent.submit(stop.closest("form") as HTMLFormElement);
     await Promise.resolve();
     expect(sent).toEqual([]);
-    expect(screen.getByText(/^Workspace switch OFF/)).toBeTruthy();
+    expect(screen.getByText(/^Agents not paused/)).toBeTruthy();
   });
 });
 
@@ -137,7 +137,7 @@ describe("the key switch button follows its reason, in two workspaces (C9, switc
     const { api, sent } = setup(ORG_B);
     render(<UsageAndSwitch api={api} />);
     const reasonBox = await screen.findByLabelText<HTMLInputElement>(/^Why this key/);
-    const button = screen.getByRole("button", { name: /^Switch this key (on|off)/ });
+    const button = screen.getByRole("button", { name: /^(Pause|Resume) this key/ });
     expect(button.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(button);
     expect(sent).toEqual([]);
@@ -152,7 +152,7 @@ describe("the key switch button follows its reason, in two workspaces (C9, switc
     const { api } = setup(ORG_A);
     render(<UsageAndSwitch api={api} />);
     await screen.findByText("No key to switch.");
-    expect(screen.queryByRole("button", { name: /^Switch this key/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(Pause|Resume) this key/ })).toBeNull();
     expect(screen.queryByText(new RegExp(KEY_B))).toBeNull();
   });
 });
