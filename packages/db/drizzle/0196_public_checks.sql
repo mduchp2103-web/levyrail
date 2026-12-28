@@ -428,10 +428,11 @@ BEGIN
       RAISE EXCEPTION 'public_check_ceiling' USING ERRCODE = 'LRC02';
     END IF;
   END LOOP;
-  -- The first check of all makes the organization and its actor. The counter above is held, so one does.
+  -- The first check of all makes the organization and its actor, once.
   IF NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id = actor) THEN
-    INSERT INTO public.organizations (id, kind, name, internal) VALUES (org, 'platform', 'Levyrail public checks', true);
-    INSERT INTO public.users (id, org_id, display_name, role) VALUES (actor, org, 'Levyrail', 'viewer');
+    INSERT INTO public.organizations (id, kind, name, internal) VALUES (org, 'platform', 'Levyrail public checks', true)
+      ON CONFLICT DO NOTHING;
+    INSERT INTO public.users (id, org_id, display_name, role) VALUES (actor, org, 'Levyrail', 'viewer') ON CONFLICT DO NOTHING;
   END IF;
   INSERT INTO public.verifications (id, org_id, created_by_user_id, type, provider, since, tier, wait,
       idempotency_key, request_sha256, expected_sha256, payload, state, created_at, public_check_id,
