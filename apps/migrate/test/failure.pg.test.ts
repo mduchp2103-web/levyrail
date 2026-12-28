@@ -103,4 +103,33 @@ describe.skipIf(admin === undefined)("migration job: what a failure says (real P
     // the server says why it ended the session; a cut without a word has the driver's error
     expect(text).toBe("migration job stopped: unexpected error (57P01; details withheld)");
   }, 60_000);
+
+  it("a connection that drops inside a migration: it says so, and a new run is safe", async () => {
+    const db = await fresh();
+    const text = await withClient(urlFor(db, owner), async (holder) => {
+      await holder.query("begin");
+      await holder.query("create table organizations (v text)");
+      const job = line(db);
+      await withClient(urlFor(db), async (c) => {
+        for (let i = 0; i < 200; i++) {
+          const r = await c.query(
+            "select pg_terminate_backend(pid) from pg_stat_activity where datname = $1 and usename = $2 and wait_event_type = 'Lock'",
+            [db, owner],
+          );
+          if (r.rowCount === 1) break;
+          await new Promise((done) => setTimeout(done, 25));
+        }
+      });
+      const said = await job;
+      await holder.query("rollback");
+      return said;
+    });
+    expect(text).toBe(
+      "MigrateError: the connection was lost while the migrations ran (no code); all of this run's migrations were applied or none, and a new run is safe",
+    );
+    const rows = await withClient(urlFor(db), (c) =>
+      c.query("select count(*)::int as n from drizzle.__drizzle_migrations"),
+    );
+    expect(rows.rows).toEqual([{ n: 0 }]);
+  }, 60_000);
 });
