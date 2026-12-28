@@ -19,6 +19,9 @@
   - ADR-032 §3.6a: a check is published when it is made, by the system, and its page ends after the
     retention time (§2.5);
   - ADR-032 §3.8: checks count against no org's quota; they have their own counts (§2.7);
+  - ADR-032 §3.9: three new nullable columns (`public_check_id`, `public_check_url`,
+    `check_secret_sha256`), a `null` object id, and the address and the evidence's host cleared
+    after the retention time (§2.8);
   - ADR-017 §2.2: three routes with no role (§2.3, §2.6);
   - ADR-005 §2.11: one more kind of public page;
   - api-spec: §4.20 a new verifiable type, §6.6k an optional `host` in
@@ -105,9 +108,11 @@ receipt with a public page. It is a demonstration of the chain, not a second pro
     `;`, `//`, dot segment, escaped control character or escape that is not valid UTF-8. No
     escape may stand for a character a reader cannot see (`Cc`, `Cf`, `Zl`, `Zp`, the no-break
     space, a default-ignorable character).
-  - Before any count, the host is compared with a list of refused hosts (a host and everything
+  - After Turnstile, the host is compared with a list of refused hosts (a host and everything
     under it), kept for site owners who ask us to stay away (§7 question 2). A refused host is
-    `UNVERIFIABLE`, `blocked_host`, and nothing is read.
+    `422 host_refused`: no row, no job and no read. It spends the per-address count only, so the
+    list cannot be probed for free. A host refused while a check waits ends that check
+    `UNVERIFIABLE`, `blocked_host`.
 - **`contains`:**
   - **20** to 500 characters after NFC and white-space folding (a no-break space and a line
     separator fold as white space). A shorter text stands on half of all pages;
@@ -141,14 +146,31 @@ The reader is the existing `boundedGet` (`packages/bounded-http`); there is no s
   adds does not.
 - **Verdicts.** Each check has exactly one entry in `checks`:
   `{ "check": "page_text", "result", "checked_at" }`. `result` is `pass` for `VERIFIED`, `fail` for
-  `MISMATCH` and `unknown` otherwise.
+  `MISMATCH` and `unknown` otherwise. A check that ends without a read (`switched_off`,
+  `read_interrupted`, `blocked_host`) still has one entry, `unknown`, whose `checked_at` is the
+  moment it ended; the builder never gets an empty list.
 
   | Verdict        | When                                                                                                                                                            | `code`           | `failed` | `matched_by` |
   | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- | -------- | ------------ |
   | `VERIFIED`     | status 200, and the text is there exactly                                                                                                                       | `null`           | `null`   | `reported`   |
   | `MISMATCH`     | status 200, a known type and character set, the whole body with a known end, not a page that only a script fills, and the text is nowhere in it in any spelling | `text`           | `text`   | `reported`   |
-  | `NOT_FOUND`    | status 404 or 410                                                                                                                                               | `page_not_found` | `null`   | `null`       |
-  | `UNVERIFIABLE` | anything else, with one code of the closed list below                                                                                                           | that code        | `null`   | `null`       |
+  | `NOT_FOUND`    | status 404 or 410                                                                                                                                               | `page_not_found` | `null`   | see below    |
+  | `UNVERIFIABLE` | anything else, with one code of the closed list below                                                                                                           | that code        | `null`   | see below    |
+
+  **`matched_by`** is `reported` whenever a `200` body was read, whatever the verdict, and `null`
+  when nothing was read (ADR-032 allows `null` only when nothing was matched).
+
+  **The order.** The first rule that applies decides, so no later finding can turn into a pass:
+  1. ended without a read: `switched_off`, `read_interrupted`, `blocked_host`;
+  2. the address and the connection: `address_refused`, `blocked_address`, `redirect_limit`,
+     `transport`, `timeout`, `too_large`, `compressed`;
+  3. the status: `404` or `410` is `NOT_FOUND`; anything else that is not `200` is `http_status`;
+  4. the body: `content_type`, `charset`, `page_unreadable`;
+  5. `text_in_address`;
+  6. the text is there exactly: `VERIFIED`. A body whose end is unknown can still give this:
+     text that arrived did arrive;
+  7. `body_end_unknown`, `page_needs_script`, `differs_in_form`, `not_in_page_text`;
+  8. otherwise `MISMATCH`.
 
   `text` and `page_not_found` are already codes of ADR-032 §3.3. The `UNVERIFIABLE` codes are new
   and join that row: `http_status`, `timeout`, `too_large`, `transport`, `blocked_host`,
@@ -211,9 +233,12 @@ agent asked. The asker is not identified anywhere: no address, no key, no accoun
 
 - `levyrail.public_verification.v1` gains an optional `host`, present only for
   `web.page_contains`. Every other verification still shows no address.
-- `public_id` is minted when the check is made, not by a later `POST .../publication`. The
-  publishing row is written by the system's actor, in the same organization (same tenant), in the
-  transaction that writes the verdict, and only for `VERIFIED`.
+- A check's `public_id` is minted when the check is made, kept in its own unique column
+  `public_check_id`, and given to the asker at once, whatever the verdict will be. ADR-032 §3.6a's
+  "`public_id` set exactly when the row is public" does not hold for this type: the public read
+  answers the id only while a publishing row stands and the check is eligible. That row is written
+  by the system's actor, in the same organization (same tenant), in the transaction that writes
+  the verdict, and only for `VERIFIED`.
 - Eligibility adds one condition: the retention time (§2.6) has not passed.
 
 **Anchoring.** A check's leaf enters the daily batch with every verification leaf, from January 2027
@@ -253,6 +278,9 @@ All counts are taken in one step, before the read and before any row:
 - per day in total;
 - a ceiling for the whole service.
 
+The asker's read and the withdrawal (§2.6) have their own count per address, so a secret cannot
+be guessed by trying.
+
 A refusal spends none of the other counts. Checks have their own queue share and their own
 counters, so free checks never slow a customer's verifications. At most one or two reads run at a
 time.
@@ -269,9 +297,11 @@ with a fixed date, not fetched at run time. Adding it as a package needs maintai
 - **`idempotency_key`:** a random value the server makes; `request_sha256` as ADR-032 §3.5.
 - **The object rule is new: "address from the caller".** The object id is `null`: the address is
   up to 2048 characters, longer than an `AsciiId`, and it is not a key in the payload (as "found by
-  key" is). `matched_by` is `reported`, because the caller named the object.
+  key" is). `matched_by` follows §2.4: `reported` when a `200` body was read, else `null`.
+- **The `public_id`** goes in a new unique nullable column, `public_check_id` (§2.5).
 - **The address** goes in a new nullable column, `public_check_url`. It is kept for the retention
-  time, then cleared.
+  time, then cleared, together with the evidence's host. The row keeps `object_sha256`, the
+  verdict, the times and the hashes.
 - **The text** is held in the row's `payload` only until the read ends, so the reader can compare
   it. The transaction that writes the verdict clears it, by a read, the sweep or the switch. After
   that only `expected_sha256` stays, and nobody can match it without the salt.
@@ -313,7 +343,10 @@ Each item of C14's lists 8137569597 and 8137607035 is a test, among them:
 - `http`, a query, a fragment or a user name refused;
 - one read, with caps on bytes and time, and a name server that never answers;
 - UNVERIFIABLE, never MISMATCH, on a failed, cut or compressed read, and on `text_in_address`;
-- the asker's read with a wrong secret: the same `404` as a check that does not exist;
+- the asker's read and the withdrawal with a wrong secret, and for a withdrawn, expired or unknown
+  check: the same `404` each time, and both counted per address;
+- a refused host: `422 host_refused`, with no row;
+- each step of the order in §2.4, against the step after it;
 - a public page with no text, no link and `noindex`;
 - the salt never stored;
 - a withdrawal with a wrong secret refused;
@@ -324,7 +357,8 @@ Each item of C14's lists 8137569597 and 8137607035 is a test, among them:
 
 1. This ADR and the contract (C3).
 2. The migration: the system organization with its client and actor, the type, the codes, the
-   columns `public_check_url` and `check_secret_sha256`, and the refused hosts (C1, a window agreed
+   columns `public_check_id` (unique), `public_check_url` and `check_secret_sha256`, and the
+   refused hosts (C1, a window agreed
    with C4).
 3. The read (C16).
 4. The routes and the counts (C2).

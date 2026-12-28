@@ -77,13 +77,13 @@ const utf8Escapes = (u: string): boolean => {
 };
 
 /**
- * The page to read (§2.3): `https` or `http` on the default port, a host name, no user, password,
+ * The page to read (§2.3): `https` on the default port, a host name, no user, password,
  * port, query or fragment, and a path that a server cannot read as another one (spec §4.5).
  */
 export const PublicCheckUrl = z
   .string()
   .max(2048)
-  .regex(PAGE_URL, "an http or https address with a host name, a plain path and nothing after it")
+  .regex(PAGE_URL, "an https address with a host name, a plain path and nothing after it")
   .refine((u) => !/\/\.{1,2}(?:\/|$)/.test(u), { message: "no dot segment in the path" })
   .refine(utf8Escapes, { message: "every escape in the path is valid UTF-8" })
   .refine(publicHost, { message: "a host of at most 253 characters under a public top-level name" })
