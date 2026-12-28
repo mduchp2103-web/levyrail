@@ -175,7 +175,7 @@ describe("publicPageVerdict: not found", () => {
     for (const tag of tags.split(" "))
       expect(says(page(`<p>The lib<${tag}>rary</${tag}> is open until 20:00 on Friday</p>`)), tag).toBe("VERIFIED"); // prettier-ignore
     expect(says(page("<p>The lib<wbr>rary is open until 20:00 on Friday</p>"))).toBe("VERIFIED");
-    for (const tag of ["div", "p", "li", "td"])
+    for (const tag of ["div", "li", "section", "h2"])
       expect(says(page(`<div>The lib<${tag}>rary</${tag}> is open until 20:00 on Friday</div>`)), tag).not.toBe("VERIFIED"); // prettier-ignore
   });
 
