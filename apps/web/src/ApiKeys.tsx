@@ -157,6 +157,10 @@ export function ApiKeys({
   }
 
   const toConfirm = keys.find((k) => k.id === confirming && k.revoked_at === null);
+  function keepKey() {
+    setConfirming(null);
+    title.current?.focus(); // the question and its buttons go away
+  }
   // The question opens above the list and the Revoke button that was pressed is disabled.
   const asking = toConfirm?.id;
   useEffect(() => {
@@ -253,14 +257,31 @@ export function ApiKeys({
       </form>
       {toConfirm !== undefined && (
         // Away from the Revoke button, so the second click of a double click cannot confirm.
-        <p role="alertdialog" aria-label="Confirm revoke" ref={dialog} tabIndex={-1}>
-          Revoke {toConfirm.prefix}… (
-          {toConfirm.kind === "agent" ? toConfirm.agent_name : "human key"})?{" "}
-          {/* ADR-005 §19: the revoke route cancels the not-started actions an agent key proposed, as
-              far as it can in one request; a human key proposes none, so its sentence is unchanged. */}
-          {toConfirm.kind === "agent"
-            ? REVOKE_AGENT_KEY
-            : "Requests with this key are refused at once. This cannot be undone."}{" "}
+        // Its words are its description, so a screen reader says what revoking does, not only
+        // "Confirm revoke"; Escape keeps the key, as "Keep the key" does (C12 on #2800).
+        <p
+          role="alertdialog"
+          aria-label="Confirm revoke"
+          aria-describedby="revoke-words"
+          ref={dialog}
+          tabIndex={-1}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && !busy) {
+              e.preventDefault();
+              keepKey();
+            }
+          }}
+        >
+          <span id="revoke-words">
+            Revoke {toConfirm.prefix}… (
+            {toConfirm.kind === "agent" ? toConfirm.agent_name : "human key"})?{" "}
+            {/* ADR-005 §19: the revoke route cancels the not-started actions an agent key proposed,
+                as far as it can in one request; a human key proposes none, so its sentence is
+                unchanged. */}
+            {toConfirm.kind === "agent"
+              ? REVOKE_AGENT_KEY
+              : "Requests with this key are refused at once. This cannot be undone."}
+          </span>{" "}
           <button
             type="button"
             data-variant="danger"
@@ -269,13 +290,7 @@ export function ApiKeys({
           >
             Confirm: revoke {toConfirm.prefix}
           </button>{" "}
-          <button
-            type="button"
-            onClick={() => {
-              setConfirming(null);
-              title.current?.focus(); // this button goes away
-            }}
-          >
+          <button type="button" onClick={keepKey}>
             Keep the key
           </button>
         </p>
