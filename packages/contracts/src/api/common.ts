@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { normalizeText } from "../cms-snapshot.js";
+import { marksInLimit, normalizeText } from "../cms-snapshot.js";
 
 /** Primitives shared by the public schemas (docs/api-spec-v1.md §1.5). */
 export const Uuid = z.uuid();
@@ -83,6 +83,7 @@ export const freeText = (max: number) =>
         // added after the freeze.
         if (s.length > max * 8) return false;
         if (/\p{Cs}/u.test(s) || HIDING.test(s)) return false;
+        if (!marksInLimit(s)) return false;
         const text = normalizeText(s);
         return (
           Array.from(text).length <= max &&

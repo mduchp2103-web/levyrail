@@ -1,10 +1,39 @@
 import { jcsSha256 } from "./jcs.js";
 
+/** The most combining marks in a row a text may hold. No written language comes near it. */
+export const MAX_MARKS_IN_A_ROW = 64;
+
+/** The two halfwidth sound marks are no marks to Unicode, but NFKC turns them into marks. */
+const MARK = /^[\p{M}\uff9e\uff9f]$/u;
+
+/**
+ * Whether `s` holds more than `MAX_MARKS_IN_A_ROW` combining marks in a row. Normalising takes the
+ * square of such a run, so ask this first. One pass over the characters: a pattern with a count
+ * (`\p{M}{65}`) starts again at every mark.
+ */
+export function tooManyMarks(s: string): boolean {
+  let run = 0;
+  for (const c of s) {
+    if (c < "\u0300" || !MARK.test(c)) run = 0;
+    else if (++run > MAX_MARKS_IN_A_ROW) return true;
+  }
+  return false;
+}
+
 /**
  * Text as it is hashed and compared (ADR-001 §7): Unicode NFC, line endings LF. The same function
- * is used for the approval snapshot and for the CMS read-back, so both sides compare equal.
+ * is used for the approval snapshot and for the CMS read-back, so both sides compare equal. A text
+ * with too many marks in a row keeps its characters as they are; no request may bring one.
  */
-export const normalizeText = (s: string): string => s.normalize("NFC").replace(/\r\n?/g, "\n");
+export const normalizeText = (s: string): string =>
+  (tooManyMarks(s) ? s : s.normalize("NFC")).replace(/\r\n?/g, "\n");
+
+/**
+ * Whether a request may bring `s`: not too many marks in a row, neither as sent nor in NFC, where
+ * one mark can become two or three. So a stored text always passes again.
+ */
+export const marksInLimit = (s: string): boolean =>
+  !tooManyMarks(s) && !tooManyMarks(s.normalize("NFC"));
 
 export const CMS_PUBLISH_SCHEMA = "levyrail.cms_publish.v1";
 
