@@ -27,6 +27,21 @@ describe("erase-account.sh: no address in the operator's note", () => {
     expect(r.out).not.toContain("example.test");
   });
 
+  it("refuses before it does anything with --execute too", () => {
+    const r = run([
+      "--person",
+      PERSON,
+      "--by",
+      "ops:on-call",
+      "--reason",
+      "jane＠example.test",
+      "--execute",
+    ]);
+    expect(r.code).toBe(2);
+    expect(r.out).toContain("must not contain an e-mail address");
+    expect(r.out).not.toContain("example.test");
+  });
+
   it("still gets past the check with a note that holds no @ (it then stops on the missing database setting)", () => {
     const r = run(["--person", PERSON, "--by", "ops:on-call", "--reason", "customer request 4711"]);
     expect(r.code).toBe(2);
