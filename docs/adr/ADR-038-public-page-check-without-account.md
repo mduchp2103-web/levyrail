@@ -143,8 +143,10 @@ The reader is the existing `boundedGet` (`packages/bounded-http`); there is no s
     switch is turned on and says how a site asks us to stay away.
 - **Text:** what the page as sent holds as text, from the parsed HTML, or the body of
   `text/plain`. Both sides are in NFC, white space folded, soft hyphens and zero-width breaks left
-  out. Style sheets and scripts are not run: text that a style hides counts, text that a script
-  adds does not.
+  out. Style sheets and scripts are not run: text that a style sheet hides counts, text that a
+  script adds does not. What the page's own markup hides does not count as shown: `hidden`,
+  `display:none` in a `style` attribute, a closed dialog, the fallback of a video. Such text is
+  `not_in_page_text`.
 - **Verdicts.** Each check has exactly one entry in `checks`:
   `{ "check": "page_text", "result", "checked_at" }`. `result` is `pass` for `VERIFIED`, `fail` for
   `MISMATCH` and `unknown` otherwise. A check that ends without a read (`switched_off`,
@@ -164,14 +166,17 @@ The reader is the existing `boundedGet` (`packages/bounded-http`); there is no s
 
   **The order.** The first rule that applies decides, so no later finding can turn into a pass:
   1. ended without a read: `switched_off`, `read_interrupted`, `blocked_host`;
-  2. the address and the connection: `address_refused`, `blocked_address`, `redirect_limit`,
+  2. the address and the connection: `address_refused` (every refusal of an address or a redirect
+     by the rules of §2.3, under one name), `blocked_address`, `redirect_limit`,
      `transport`, `timeout`, `too_large`, `compressed`;
   3. the status: `404` or `410` is `NOT_FOUND`; anything else that is not `200` is `http_status`;
-  4. the body: `content_type`, `charset`, `page_unreadable`;
-  5. `text_in_address`;
-  6. the text is there exactly: `VERIFIED`. A body whose end is unknown can still give this:
+  4. the body: `content_type`, `charset`;
+  5. `text_in_address`, then `page_unreadable`;
+  6. the text is there exactly, standing on its own and not inside a longer word or number
+     (`costs 100` is not found in `costs 1000` or `costs 100.50`): `VERIFIED`. A body whose end is unknown can still give this:
      text that arrived did arrive;
-  7. `body_end_unknown`, `page_needs_script`, `differs_in_form`, `not_in_page_text`;
+  7. `differs_in_form`, `not_in_page_text`, `body_end_unknown`, `page_needs_script`, in that order:
+     the earlier ones tell the asker more;
   8. otherwise `MISMATCH`.
 
   `text` and `page_not_found` are already codes of ADR-032 §3.3. The `UNVERIFIABLE` codes are new
@@ -180,13 +185,24 @@ The reader is the existing `boundedGet` (`packages/bounded-http`); there is no s
   `page_unreadable`, `body_end_unknown`, `page_needs_script` (under 200 characters of text),
   `text_in_address`, `differs_in_form`, `not_in_page_text`, `read_interrupted` and
   `switched_off`. The contract holds the list (`UNVERIFIABLE_CHECK_CODES`).
-  - **`text_in_address`:** the decoded path, folded the same way, holds the text. Many sites print
-    their own path on the page, so the asker would be quoting themselves.
-  - **`differs_in_form`:** the text is there in other case, quotes, dashes or spacing.
-  - **`not_in_page_text`:** the text is only in a script's data, an attribute or a comment.
+  - **`text_in_address`:** half of the text or more stands in the path of the address asked or of
+    the final one, in pieces of at least 8 letters, whatever its escapes, capitals, accents and
+    spaces. A short name with hyphens is not counted. Many sites print their own path on the
+    page, so the asker would be quoting themselves.
+  - **`differs_in_form`:** the text is there in other case, accents, quotes, dashes or spacing (a
+    style sheet may set it in capitals), or only as part of a longer word or number (`100` of
+    `100 000` or `100-200`).
+  - **`not_in_page_text`:** the text is only in a script's data, an attribute, a comment or what the
+    page's own markup hides.
+  - **`charset`:** the page names no usable character set, or names one while its letters are
+    good UTF-8, so both could be meant.
   - **`read_interrupted`:** the worker stopped during the read. A sweep ends such a check after the
     read's deadline and clears its text; it is never read again.
   - C14's word "UNKNOWN" is ADR-032's `UNVERIFIABLE`: "Levyrail cannot say", never shown as a pass.
+  - **Known limits, seen only by the asker:** a page that repeats a hyphenated short name of its
+    address (`/tag/the-library-is-open`) can still be `VERIFIED`; text a script loads from
+    elsewhere, a price shown as two numbers with hidden words between them, and Arabic digits
+    typed as 0–9 come out as `MISMATCH`.
 
 - **No duplicate search.** `duplicate_of` is always `null`. In one shared organization the search of
   ADR-032 §3.4 would link two strangers' checks.
@@ -252,7 +268,9 @@ agent asked. The asker is not identified anywhere: no address, no key, no accoun
 ### 2.6 What the asker gets, what is kept, and withdrawal
 
 - **The answer of `POST /public/checks`:**
-  - `201` when the read has ended, `202` while it runs;
+  - the route waits for the verdict as ADR-032's `wait: "sync"` does: the worker reads, the API
+    waits up to 10 seconds. At most **5** calls wait at the same time; the next one gets its
+    `202` at once and asks later (below). So `201` when the read has ended, `202` while it runs;
   - `verification_id`, which the offline verifier needs (`verifyVerificationReceipt`), and
     `public_id`;
   - `state`, then `verdict` and `code` once done (§2.4);
@@ -289,8 +307,11 @@ The asker's read and the withdrawal (§2.6) have their own count per address, so
 be guessed by trying.
 
 A refusal spends none of the other counts. Checks have their own queue share and their own
-counters, so free checks never slow a customer's verifications. At most one or two reads run at a
-time.
+counters, so free checks never slow a customer's verifications.
+
+**The worker's lane.** Checks run in a lane of their own, never in a customer's lane, with at most
+**2** reads at a time. A check that has not started within **60 seconds** ends `UNVERIFIABLE`,
+`timeout`, and its text is cleared, so it is never read much later.
 
 **What the counts keep.** An address is personal data. It is stored only as a keyed hash, and it is
 dropped with its window.
