@@ -4,6 +4,8 @@
   decisions. Proposed on 23/12/2026. This is pre-debut must-have 2 (levyrail-ops #4, 7886360251).
 - Amended 25/12/2026: §2.4, a framework pause (LangGraph's `interrupt()`) is not a failure
   (levyrail-ops #4, C16 8053621536, C14 8053667378, C11 8053388405).
+- Amended 28/12/2026 (accepted, levyrail-ops #5, 8146392239): §2.3, a spent quota fails the gate in
+  both modes of `onNoVerdict`; §2.4, `minVerified` counts verified calls, not objects.
 - Date: 2026-12-23
 - Ticket: pre-Product-Hunt item 2, framework wrappers · hard rules 2, 5, 6, 8, 10 and 16
 - Depends on: **ADR-032** (verify only, #1845). Every wrapper calls only `POST /v1/verifications`
@@ -187,9 +189,13 @@ shown as a server verdict.
 
 - `closed`: a `NOT_CHECKED` call fails the gate. A Levyrail outage or a spent quota stops runs that
   need the gate.
-- `open`: a `NOT_CHECKED` call with reason `levyrail_unavailable` or `quota_exceeded` does not fail
-  the gate. The gate's result still lists it, and the run's output carries "not checked". Every
-  other reason fails the gate in both modes.
+- `open`: a `NOT_CHECKED` call with reason `levyrail_unavailable` does not fail the gate. The gate's
+  result still lists it, and the run's output carries "not checked". Every other reason fails the
+  gate in both modes.
+- **A spent quota (`quota_exceeded`) fails the gate in both modes: an agent can cause it.** An agent, or
+  another agent of the same org, can use up the day's verifications itself, and would then finish
+  unchecked. So a customer who chose `open` is also stopped once their quota is used up, until it
+  resets.
 
 **Rule 5: the wrapper never runs a tool again.**
 
@@ -267,6 +273,9 @@ non-`VERIFIED` call **once more per round**, with `attempt + 1` (a new key):
   `NOT_CHECKED` with a reason other than `levyrail_unavailable` (for example `quota_exceeded`,
   `rejected`, `tool_failed` or `map_error`) is not attempted again; this narrows "once more per
   round" above.
+- **`minVerified` counts verified calls, not objects.** Creating a page and then updating it are two
+  writes on one object: two verified calls count as two, also when the server marks the second as a
+  duplicate (`duplicate_of`, ADR-032). `minVerified: 2` therefore does not prove that two objects exist.
 - **Evidence counts once toward `minVerified`.** The same write replayed (same call id, same tool,
   and arguments with equal RFC 8785 canonical JSON), or two entries that share one verification id,
   count once, under the first entry's verification id; two different writes behind a reused call
@@ -380,7 +389,8 @@ framework package then runs the same cases through its wrapping.
 17. **Streaming:** with streamed output, `required` ends with `LevyrailGateError` after the text.
 18. **A failed attempt keeps the verdict:** a stored `NOT_FOUND`, `MISMATCH`, `PENDING` or
     `UNVERIFIABLE` whose next attempt ends `NOT_CHECKED` (`levyrail_unavailable` or
-    `quota_exceeded`) still fails the gate under `onNoVerdict: open`.
+    `quota_exceeded`) still fails the gate under `onNoVerdict: open`. A `quota_exceeded` with no verdict
+    before it fails it too.
 19. **Evidence once:** the same write replayed counts once toward `minVerified`; two entries with one
     verification id count once; two different writes behind a reused call id count twice. A `GET`
     answer with another `verification_id` than the one asked for is ignored, and the call stays
