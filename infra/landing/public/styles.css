@@ -4690,6 +4690,16 @@ html:not(.js) .clip-play {
     font-size: 1.875rem;
   }
 }
+/* From the two-column layout (1024px) to 1059px the column is narrower: one more step, and the
+   accent on its own line as above, so the heading is 4 lines, not 6 (C12 8145883847). */
+@media (min-width: 1024px) and (max-width: 1059px) {
+  #proof h2 {
+    font-size: 1.75rem;
+  }
+  #proof h2 .wide-only {
+    display: inline;
+  }
+}
 @media (max-width: 639px) {
   #proof .pf-hash {
     justify-self: start;
