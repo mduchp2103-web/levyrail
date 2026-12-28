@@ -51,14 +51,5 @@ describe.each(["A", "B"] as const)("a long run of combining marks (org %s)", (na
 
     expect((await send({ ...managed, content: marks(64) })).status).toBe(201);
     expect((await send(generic({}, marks(64)))).status).toBe(201);
-    const reason = await call(
-      t.app,
-      "POST",
-      `/v1/actions/${workflow_id}/cancel`,
-      key,
-      { reason: marks(100) },
-      "c",
-    );
-    expect(reason.status).toBe(400);
   });
 });

@@ -172,9 +172,10 @@ title, content}` after NFC/LF normalisation. Server-generated ids, `expires_at` 
   `client_id` (= `org_id`), `agent_id`, `site_id`, `post_id`, `draft_version` (WordPress
   `modified_gmt` of the draft read at proposal time), `title`, `content`, `expires_at`.
 - **Normalisation.** Title and content: Unicode NFC, line endings LF, before hashing (§3); the
-  same function is used on CMS read-back. A text with more than 64 combining marks in a row is
-  hashed as it is, without NFC, and such a text can never be approved: a request that brings one
-  is refused (`400 validation_failed`), and a page read back with one does not match (28/12/2026).
+  same function is used on CMS read-back. A text with more than 64 combining marks in a row
+  can never be approved: a proposal that brings one is refused (`400 validation_failed`), and a
+  page read back with one does not match. Over 10,000 characters such a text is hashed as it is,
+  without NFC (28/12/2026).
 - **Checked twice:** when the approver decides (the decision stores the hash it saw; mismatch →
   refuse) and in the dispatch transaction (re-read the draft: `modified_gmt`, target and hash).
 - **Mismatch** → authorization `INVALIDATED` with reason (`content_changed`, `target_changed`,

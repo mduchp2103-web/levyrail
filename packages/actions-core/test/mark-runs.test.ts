@@ -2,7 +2,12 @@
 // `string_invalid`, and a page read back with such a text is not seen as the approved one.
 import { type CmsPost, cmsPublishSnapshot } from "@levyrail/contracts";
 import { describe, expect, it } from "vitest";
-import { type AdapterContext, canonicalPayload, cmsPublishAdapter } from "../src/index.js";
+import {
+  type AdapterContext,
+  canonicalPayload,
+  cmsPublishAdapter,
+  evaluatePolicy,
+} from "../src/index.js";
 
 const marks = (n: number) => `a${"\u0300\u0316".repeat(n / 2)}`;
 const quick = async <T>(f: () => T | Promise<T>): Promise<T> => {
@@ -70,4 +75,35 @@ it.each(["a", "b"])("a page read back with one is not seen (org %s)", async (org
   };
   expect(await read("Body")).toMatchObject({ kind: "present" });
   expect(await quick(() => read(marks(250_000)))).toMatchObject({ kind: "not_seen" });
+});
+
+it("an address whose path hides one behind escapes matches no prefix, and quickly", async () => {
+  const run = (path: string) => {
+    const document = {
+      schema: "levyrail.policy.v1",
+      default: "REQUIRE_APPROVAL",
+      rules: [
+        {
+          id: "r",
+          effect: "ALLOW",
+          when: {
+            action_type: ["http.request"],
+            target: { url_prefixes: ["https://a.example/p"] },
+          },
+        },
+      ],
+    };
+    const url = `https://a.example/p/${path}`;
+    return evaluatePolicy(document, {
+      action_type: "http.request",
+      estimate: { state: "known", amount_micros: "0", currency: "USD", basis: "customer_estimate" },
+      target: { host: "a.example", url },
+      now: new Date("2027-01-01T00:00:00Z"),
+    });
+  };
+  expect(run("x").decision).toBe("ALLOW");
+  expect(run(`q${"%CC%81".repeat(64)}`).decision).toBe("ALLOW");
+  expect(run(`q${"%CC%81".repeat(65)}`).decision).not.toBe("ALLOW");
+  const long = `q${"%CC%80%CC%96".repeat(5_000)}`;
+  expect((await quick(() => run(long))).decision).not.toBe("ALLOW");
 });

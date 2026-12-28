@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { marksInLimit, normalizeText } from "../cms-snapshot.js";
+import { normalizeText, tooManyMarks } from "../cms-snapshot.js";
 
 /** Primitives shared by the public schemas (docs/api-spec-v1.md §1.5). */
 export const Uuid = z.uuid();
@@ -83,7 +83,10 @@ export const freeText = (max: number) =>
         // added after the freeze.
         if (s.length > max * 8) return false;
         if (/\p{Cs}/u.test(s) || HIDING.test(s)) return false;
-        if (!marksInLimit(s)) return false;
+        // NFC joins at most three marks to a letter, so with a longer run the text is over `max`
+        // after it: the same answer without the work. Stored text is read by this rule too, so it
+        // takes exactly what it took.
+        if (tooManyMarks(s, max + 3)) return false;
         const text = normalizeText(s);
         return (
           Array.from(text).length <= max &&
