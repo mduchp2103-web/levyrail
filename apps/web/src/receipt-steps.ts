@@ -70,9 +70,18 @@ function approval(r: Receipt): TimelineStep {
   return { ...step, state: "unknown", detail: statusLabel(status) };
 }
 
+/** The decision ended before the action ran (withdrawn while queued, 0028): it never will (F8-8). */
+function willNotRun(r: Receipt): boolean {
+  const e = r.execution.status;
+  return AUTH_STOPPED.has(r.authorization.status) && (e === "NOT_STARTED" || e === "QUEUED");
+}
+const WILL_NOT_RUN = "Will not run";
+
 function execution(r: Receipt): TimelineStep {
   const e = r.execution;
   const step = { id: "execution", label: "Execution" };
+  if (willNotRun(r) && !e.manual_check_required && !e.reconciliation_pending)
+    return { ...step, state: "skipped", detail: WILL_NOT_RUN };
   const at = e.closed_at === null ? {} : { at: e.closed_at };
   if (e.status === "UNKNOWN" || e.manual_check_required || e.reconciliation_pending)
     return { ...step, state: "unknown", detail: "The outcome is not known" };
@@ -92,6 +101,8 @@ function readBack(r: Receipt, erasedAt: string | null): TimelineStep {
   if (verifiedHolds(r.execution.status, status, results, erasedAt))
     return { ...step, state: "done", ...last, detail: "Stored evidence below" };
   if (status === "FAILED") return { ...step, state: "failed", ...last };
+  if (status === "NOT_CHECKED" && willNotRun(r))
+    return { ...step, state: "skipped", detail: WILL_NOT_RUN };
   if (status === "NOT_CHECKED")
     return asksNoCheck(r.snapshot)
       ? { ...step, state: "skipped", detail: NO_CHECK_ASKED }
