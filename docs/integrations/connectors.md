@@ -208,6 +208,10 @@ after the moment your execution token was issued, compared by the whole second a
 (an older refund of the same payment proves nothing; one stamped in the very same second as the
 token cannot be told from an earlier one, so it is not verified); and no other action of your org was already verified by that refund.
 
+**The `reason` is not compared.** It is part of what a person approved, but the read does not check
+it: a refund made with another reason is still `verified`, and the receipt does not say so. The same
+goes for the note, the test flag and the payment gateway of a Shopify refund.
+
 Otherwise the action stays `self_reported` with the reason visible and is **never** `verified`:
 
 | What the read showed                                       | Receipt                                                                         |
