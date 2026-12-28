@@ -48,7 +48,7 @@ describe.each(RECEIPTS)("public receipt $pub", ({ pub, body }) => {
     expect(lead?.textContent).toBe(
       "A record of one action an AI agent took: who allowed it, what happened, and how it was checked.",
     );
-    const how = lead?.nextElementSibling as HTMLElement;
+    const how = document.querySelector(".public-receipt-how") as HTMLElement;
     expect(how.textContent).toBe(
       "Anyone can check this receipt's signature with Levyrail's public keys. How to check it",
     );
