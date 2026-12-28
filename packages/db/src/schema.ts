@@ -5757,7 +5757,7 @@ export const confirmationRequests = pgTable(
     requestedByUserId: uuid("requested_by_user_id")
       .notNull()
       .references(() => users.id),
-    /** Null only once the org is erased. */
+    /** Null once the org is erased, or the retention after `expiresAt` is over (the sweep). */
     email: text("email"),
     /** When that address was checked with its code (§3.3, "Except through the address"). */
     emailCheckedAt: tstz("email_checked_at").notNull(),
@@ -5777,6 +5777,10 @@ export const confirmationRequests = pgTable(
       .on(t.verificationId)
       .where(sql`${t.status} = 'open'`),
     index("confirmation_requests_org_idx").on(t.orgId, t.createdAt),
+    // for the retention sweep: the rows that still hold an address or a link's hash, by their expiry
+    index("confirmation_requests_retire_idx")
+      .on(t.expiresAt)
+      .where(sql`${t.email} IS NOT NULL OR ${t.tokenHash} IS NOT NULL`),
     oneOf("confirmation_requests", t.status, "status", CONFIRMATION_REQUEST_STATUSES),
     check(
       "confirmation_requests_receipt",
