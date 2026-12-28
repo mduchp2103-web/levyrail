@@ -91,6 +91,38 @@ describe("R7-12a: a viewer's decision", () => {
     expect(ok.status).toBe(201);
   });
 
+  it("a viewer's cancel as a person is 403 insufficient_role too; the action stays PENDING; B's approver cancels", async () => {
+    const a = await proposed(t.A, "kd");
+    const b = await proposed(t.B, "ke");
+    await setRole(t.A.user, "viewer");
+    const human = await t.humanKey(t.A);
+    const r = await call(t.app, "POST", `/v1/actions/${String(a.action_id)}/cancel`, human, {});
+    const body = await json(r);
+    expect([r.status, body.code, body.required_role]).toEqual([
+      403,
+      "insufficient_role",
+      "approver",
+    ]);
+    expect(await stateOf(String(a.action_id))).toBe("PENDING/NOT_STARTED");
+    const rb = await call(
+      t.app,
+      "POST",
+      `/v1/actions/${String(b.action_id)}/cancel`,
+      await t.humanKey(t.B),
+      {},
+    );
+    expect(rb.status).toBe(200);
+    // An agent key keeps cancelling its own action: no role applies to it.
+    const ra = await call(
+      t.app,
+      "POST",
+      `/v1/actions/${String(a.action_id)}/cancel`,
+      await t.agentKey(t.A),
+      {},
+    );
+    expect(ra.status).toBe(200);
+  });
+
   it("a role lowered after the route's read meets the trigger: role_refused, never an error", async () => {
     const a = await proposed(t.A, "kc");
     await setRole(t.A.user, "viewer");
