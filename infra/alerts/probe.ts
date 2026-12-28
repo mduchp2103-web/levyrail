@@ -240,6 +240,59 @@ export function parseRules(text: string): Rule[] {
   return rules;
 }
 
+/** Where the API publishes the keys that sign receipts (api-spec §6.6d). */
+export const KEY_LIST_PATH = "/.well-known/levyrail-receipt-keys.json";
+
+/**
+ * The pinned kids of `LEVYRAIL_PROBE_PINNED_KIDS` (R9-9): comma-separated key ids, the signing keys
+ * this deployment is meant to publish. Unset or empty: the check is off (nothing to compare, and
+ * nothing printed). Set but with a malformed id: the run stops, so a typo cannot pass as a pin.
+ */
+export function pinnedKids(
+  env: Readonly<Record<string, string | undefined>>,
+): ReadonlySet<string> | null {
+  const raw = env.LEVYRAIL_PROBE_PINNED_KIDS;
+  if (raw === undefined || raw.trim() === "") return null;
+  const kids = raw.split(",").map((k) => k.trim());
+  if (kids.some((k) => !/^[A-Za-z0-9._-]{1,64}$/.test(k)))
+    throw new ProbeError("LEVYRAIL_PROBE_PINNED_KIDS is not a comma-separated list of key ids");
+  return new Set(kids);
+}
+
+/**
+ * How many kids the published key list holds that are not pinned (R9-9). `null`: the list could not
+ * be read or is not the expected shape, which is a breach like any other unusable answer. A pinned
+ * kid that is not (yet) listed is not counted: a key is pinned before it is added.
+ */
+export async function unpinnedKids(
+  base: URL,
+  pinned: ReadonlySet<string>,
+  options: ObserveOptions = {},
+): Promise<number | null> {
+  const o: Required<ObserveOptions> = {
+    fetch: options.fetch ?? fetch,
+    clock: options.clock ?? (() => performance.now()),
+    timeoutMs: options.timeoutMs ?? 5_000,
+  };
+  const res = await get(base, KEY_LIST_PATH, o);
+  const keys = (res.json as { keys?: unknown } | null)?.keys;
+  if (res.status !== 200 || !Array.isArray(keys)) return null;
+  let unpinned = 0;
+  for (const k of keys) {
+    const kid = (k as { kid?: unknown } | null)?.kid;
+    if (typeof kid !== "string") return null;
+    if (!pinned.has(kid)) unpinned += 1;
+  }
+  return unpinned;
+}
+
+const UNPINNED_BREACH: Breach = {
+  id: "receipt_keys_unpinned",
+  severity: "critical",
+  message:
+    "the published receipt key list holds a key that is not in LEVYRAIL_PROBE_PINNED_KIDS (or the list could not be read): somebody added a signing key, or a new one was not pinned first",
+};
+
 export interface ProbeResult {
   readonly breaches: readonly Breach[];
   readonly exitCode: 0 | 1;
@@ -268,10 +321,17 @@ export async function runProbe(
   const base = probeUrl(env);
   const sleep =
     options.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
-  let breaches = evaluate(rules, await observe(base, options));
+  const pinned = pinnedKids(env);
+  const look = async (): Promise<Breach[]> => {
+    const found = evaluate(rules, await observe(base, options));
+    if (pinned !== null && (await unpinnedKids(base, pinned, options)) !== 0)
+      found.push(UNPINNED_BREACH);
+    return found;
+  };
+  let breaches = await look();
   if (breaches.length > 0) {
     await sleep(RETRY_AFTER_MS);
-    breaches = evaluate(rules, await observe(base, options));
+    breaches = await look();
   }
   // A rule that is off must be visible: "ok" must not read as full coverage.
   const off = rules.filter((r) => !r.enabled).map((r) => r.id);

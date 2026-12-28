@@ -174,6 +174,11 @@ signal into a failed cron run:
 - `infra/alerts/probe.ts` fetches `GET /ready` and `GET /health` of `LEVYRAIL_PROBE_API_URL` and
   evaluates the rules; exit code 1 when a rule is breached, printing only rule ids and fixed
   messages (no tenant data, no URL with secrets). `LEVYRAIL_PROBE_API_URL` is an origin only.
+  **Pinned signing keys (R9-9, optional):** when `LEVYRAIL_PROBE_PINNED_KIDS` (comma-separated key
+  ids, not a secret) is set on the probe, the run also reads `/.well-known/levyrail-receipt-keys.json`
+  and is red (`receipt_keys_unpinned`) when the list holds a kid that is not pinned or cannot be read;
+  a pinned kid that is not listed yet is no alarm, so a new key is pinned first and added after. Unset:
+  the check is off and nothing is printed. The ids are never printed.
 - **Now:** API answers `200` within 2 s; the worker heartbeat in `/ready`
   (`worker.heartbeat_age_ms`, LEV-005 §1.6) is no older than 2 minutes. The worker beats before each
   claim and a claimed batch may run for a whole 60 s lease, so a threshold of three polls (3 s)
