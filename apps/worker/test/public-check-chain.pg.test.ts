@@ -137,7 +137,7 @@ describePg("a check of a public page, from the request to the page (real Postgre
     expect(await withdrawPublicCheck(pgx.app, c.publicId, H)).toBe(true);
     expect(await signAll()).toBe(1);
     expect(await queryRows(pgx.admin, sql`select 1 from verification_signatures where verification_id = ${c.id}::uuid`)).toEqual([]); // prettier-ignore
-    expect(await open(c.id)).not.toContain("queued");
+    expect(await open(c.id)).toEqual(["cancelled"]); // once, and never tried again
     expect(await publicVerification(pgx.app, c.publicId)).toBeNull();
   });
 });
