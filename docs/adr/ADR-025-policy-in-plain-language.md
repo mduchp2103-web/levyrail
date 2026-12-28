@@ -53,7 +53,9 @@ The output is a list of **parts**, never one free string, so a client renders id
 and never as prose. It has:
 
 1. **A summary line.** "When several rules match, the most restrictive wins: deny, then ask a
-   person, then allow. The order of the rules does not matter."
+   person, then allow. The order of the rules does not matter." When a rule has a cost limit, it
+   goes on (F14-15): "A cost limit caps what an action may cost to run, not the amount it moves.
+   A refund of any size passes it. For stablecoin payments, set the limits of the wallet."
 2. **One sentence per rule, in document order,** each with its `id`, because receipts cite rules by
    id (spec §4.9).
    - The effect comes first: "Deny", "Ask a person before", "Allow without asking".
