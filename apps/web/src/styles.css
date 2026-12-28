@@ -955,7 +955,12 @@ main.auth-card {
 .setup-checklist li[data-state="done"] .setup-mark {
   color: var(--ok);
 }
+/* A step's state has a line of its own, under the label (R7-C6-1, C6 8160883284): at 390 px
+   "…first action: Checking…" took two lines and "…: Done" one, so the list jumped when the
+   answer came. The padding is the mark's width and the space after it. */
 .setup-state {
+  display: block;
+  padding-inline-start: calc(1.25rem + 0.25em);
   color: var(--muted);
 }
 
