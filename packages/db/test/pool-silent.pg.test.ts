@@ -113,7 +113,9 @@ describePg("a pool of Levyrail, when a path goes silent (real Postgres)", () => 
     const from = performance.now();
     await expect(read(orgs[0] ?? "")).rejects.toThrow();
     expect(performance.now() - from).toBeLessThan(1.8 * SILENT_MS);
-    expect(pool.totalCount).toBe(0);
+    // The one that was never used is gone; the lost one gives its place back as its socket closes.
+    expect(pool.idleCount).toBe(0);
+    await expect.poll(() => pool.totalCount).toBe(0);
   });
 
   it("right after the login, before the pool hands it out", async () => {
