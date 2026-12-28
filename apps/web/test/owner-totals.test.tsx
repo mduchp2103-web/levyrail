@@ -1,92 +1,15 @@
-// The owner's service totals (ops #5 8137919352, 8137951338; look C12 8138145385; access C2's
-// ADR-005 §18): the shape check, the figures of a range, the rule of 20 for shares, the code step,
-// and the dashboard's own code never naming the page or its route. The figures are made up.
+// The owner's service totals, part 2 (ops #5 8137919352, 8137951338; look C12 8138145385; access
+// C2's ADR-005 §18): the page. The code step, the drawing of the figures, the rule of 20 in words,
+// the step's end, and the dashboard's own code never naming the page or its route. The reading
+// and the figures are part 1 (owner-totals-read.test.tsx). The figures are made up.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OwnerPage } from "../src/owner/OwnerPage.js";
-import { figures, type OwnerTotals, readTotals, shareOf } from "../src/owner/totals.js";
+import { sample } from "./owner-sample.js";
 
 afterEach(cleanup);
-
-function sample(days = 90, accounts0 = 100): OwnerTotals {
-  return {
-    generated_at: "2026-12-28T04:52:00Z",
-    days: Array.from({ length: days }, (_, i) => ({
-      day: new Date(Date.UTC(2026, 8, 30 + i)).toISOString().slice(0, 10),
-      accounts: accounts0 + i,
-      new_accounts: 1,
-      checks_verified: 10,
-      checks_mismatch: 2,
-      checks_other: 1,
-      receipts_signed: 9,
-      receipts_public: 1,
-      receipts_anchored: 8,
-      jobs_waiting: 0,
-      errors: 0,
-    })),
-    now: {
-      accounts: accounts0 + days - 1,
-      new_today: 1,
-      active_7d: 57,
-      active_prev_7d: 53,
-      anchor_waiting: 28,
-      jobs_waiting: 3,
-      jobs_stuck: 0,
-      errors_24h: 0,
-    },
-    funnel: { accounts: 145, first_check: 61, first_signed_receipt: 48, made_public: 19 },
-    sources: [
-      { source: "notion", checks_7d: 70, checks_30d: 300, checks_90d: 900 },
-      { source: "shopify", checks_7d: 0, checks_30d: 0, checks_90d: 0 },
-      { source: "wordpress", checks_7d: 21, checks_30d: 90, checks_90d: 270 },
-    ],
-    apart: { test_orgs: 4, sandbox_accounts: 11, checks: 3206 },
-  };
-}
-
-describe("the answer's shape", () => {
-  it("reads the proposed shape", () => {
-    expect(readTotals(JSON.parse(JSON.stringify(sample())))).not.toBeNull();
-  });
-  it.each([
-    ["no days", { ...sample(), days: [] }],
-    [
-      "a count that is not a whole number",
-      { ...sample(), now: { ...sample().now, accounts: 1.5 } },
-    ],
-    ["a negative count", { ...sample(), funnel: { ...sample().funnel, first_check: -1 } }],
-    ["a count as a string", { ...sample(), apart: { ...sample().apart, checks: "3" } }],
-    ["a missing part", { ...sample(), sources: undefined }],
-    ["a bad day", { ...sample(), days: [{ ...sample().days[0], day: "28 Dec" }] }],
-  ])("refuses %s", (_name, body) => {
-    expect(readTotals(body)).toBeNull();
-  });
-});
-
-describe("the figures of a range", () => {
-  it("adds the range's days, and the last 7 for the change", () => {
-    const f = figures(sample(), 30);
-    expect(f.days).toHaveLength(30);
-    expect(f.checks).toBe(30 * 13);
-    expect(f.checksWeek).toBe(7 * 13);
-    expect(f.signed).toBe(270);
-    expect(f.accountsWeek).toBe(7);
-    expect(f.accountsRange).toBe(29);
-  });
-  it("takes the source's window of the range, leaves a source with 0 out, largest first", () => {
-    expect(figures(sample(), 7).sources).toEqual([
-      { source: "notion", checks: 70 },
-      { source: "wordpress", checks: 21 },
-    ]);
-    expect(figures(sample(), 90).sourcesTotal).toBe(1170);
-  });
-  it("shows a share only from a base of 20", () => {
-    expect(shareOf(3, 19)).toBeNull();
-    expect(shareOf(5, 20)).toBe("25%");
-  });
-});
 
 function api(totals: unknown, opts: { owner?: boolean } = {}) {
   let stepped = opts.owner === true;
