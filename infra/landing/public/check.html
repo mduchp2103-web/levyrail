@@ -70,6 +70,9 @@
           <form class="form" method="post" action="/api/check">
             <div>
               <label for="url">Page address</label>
+              <p id="url-note" class="hint">
+                Do not give an address that is itself a secret, such as an invitation link.
+              </p>
               <input
                 id="url"
                 name="url"
@@ -79,19 +82,20 @@
                 placeholder="https://"
                 required
                 maxlength="2048"
+                aria-describedby="url-note"
               />
             </div>
             <div>
-              <label for="expected"
-                >What should be on it <span class="hint">(20 to 1000 characters)</span></label
+              <label for="contains"
+                >What should be on it <span class="hint">(8 to 500 characters)</span></label
               >
               <textarea
-                id="expected"
-                name="expected"
+                id="contains"
+                name="contains"
                 rows="3"
                 required
-                minlength="20"
-                maxlength="1000"
+                minlength="8"
+                maxlength="500"
               ></textarea>
             </div>
             <div class="hp" aria-hidden="true">
@@ -101,13 +105,17 @@
             <!-- prettier-ignore -->
             <div class="cf-turnstile" data-sitekey="" data-language="en" data-theme="light" data-size="flexible"></div>
             <div>
-              <button class="btn btn-p" type="submit">Check the page</button>
+              <button class="btn btn-p" type="submit" aria-describedby="check-note">
+                Check the page
+              </button>
             </div>
+            <p id="check-note" class="note">
+              Levyrail reads the page once, now, and looks for this text on it. If it is there, the
+              check gets a public page with the site&#x27;s name, the time and the result: never the
+              rest of the address, never the text, never who asked. Levyrail keeps the check for 90
+              days; its signature stays for good. You get a code, shown once, to take the page down.
+            </p>
           </form>
-          <p class="note">
-            The receipt names the page, the time it was read and the text that was checked. It never
-            names who asked.
-          </p>
         </div>
       </div>
     </main>
