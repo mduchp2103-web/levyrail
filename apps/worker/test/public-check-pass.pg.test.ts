@@ -120,7 +120,7 @@ describePg("the lane of the public checks (real Postgres)", () => {
     expect((await result(first))?.verdict).toBe("VERIFIED");
   });
 
-  it("a read that fails is not read again: its check ends once its lease is over", async () => {
+  it("a read that fails ends its check at once, unread, and is not read again", async () => {
     const m = await make();
     let reads = 0;
     const run = pass(() => {
@@ -128,13 +128,33 @@ describePg("the lane of the public checks (real Postgres)", () => {
       return Promise.reject(new Error(`secret ${m.url}`));
     });
     expect(await run(pgx.worker, go)).toBe(0);
-    expect(log).toHaveLength(1);
-    expect(log[0]).toMatch(/^public check: not stored class=\w+$/);
-    expect(await run(pgx.worker, go)).toBe(0);
-    await w.expire(m.id);
     expect(await run(pgx.worker, go)).toBe(0);
     expect(reads).toBe(1);
-    expect(await result(m)).toMatchObject({ state: "done", code: "read_interrupted" });
+    expect(log).toEqual(["public check: read_interrupted answer=none class=Error"]);
+    expect(await result(m)).toMatchObject({ verdict: "UNVERIFIABLE", code: "read_interrupted" });
+    expect(await w.verification(m.id)).toMatchObject({ payload: null, matched_by: null });
+  });
+
+  it("so does an answer the database does not take; the line names the case, not the page", async () => {
+    const m = await make();
+    const run = pass(() => Promise.resolve({ ...trace, kind: "unread", code: "http_status", status: 1000 })); // prettier-ignore
+    expect(await run(pgx.worker, go)).toBe(0);
+    expect(log).toEqual(["public check: read_interrupted answer=http_status class=VerificationDbError 23514"]); // prettier-ignore
+    expect(await result(m)).toMatchObject({ verdict: "UNVERIFIABLE", code: "read_interrupted" });
+  });
+
+  it("a check whose lease is over is left to the next claim", async () => {
+    const m = await make();
+    const run = pass(async () => {
+      await w.expire(m.id);
+      return page(`${TEXT}. ${filler}`);
+    });
+    const only = { claims: 0 };
+    expect(await run(pgx.worker, () => only.claims++ > 0)).toBe(0);
+    expect(log).toEqual(["public check: not stored answer=page class=VerificationDbError 55P03"]);
+    expect((await result(m))?.state).toBe("reading");
+    expect(await run(pgx.worker, go)).toBe(0);
+    expect(await result(m)).toMatchObject({ code: "read_interrupted" });
   });
 
   it("switched off: reads nothing and ends what waits, once a minute; stopped: claims nothing", async () => {

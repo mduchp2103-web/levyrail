@@ -1,8 +1,8 @@
 /**
  * The lane of the checks of a public page (ADR-038 §2.4, §2.7): apart from every customer's reads,
  * at most two at a time over all workers (the database counts). Each check is claimed and read once:
- * one that is cut off, or whose record failed, ends `read_interrupted` at a later claim and is never
- * read again. With the switch off nothing is read, and what waits is ended.
+ * one whose answer cannot be stored ends `read_interrupted` at once, one that is cut off at a later
+ * claim, and neither is read again. With the switch off nothing is read, and what waits is ended.
  */
 import {
   type PublicPageOptions,
@@ -85,10 +85,30 @@ export function publicCheckPass(deps: PublicCheckPassDeps) {
   let expiredAt = -Infinity;
   const due = (last: number, every: number) => now() - last >= every || now() < last;
 
-  const one = async (db: Db, job: PublicCheckJob) => {
+  /** Whether the verdict of the one read is stored. */
+  const one = async (db: Db, job: PublicCheckJob): Promise<boolean> => {
     const asked = { address: job.url, expected: job.contains };
-    const page = await read(job.url);
-    await recordPublicCheck(db, job, publicCheckRecord(page, asked, new Date(now())));
+    let answer = "none";
+    try {
+      const page = await read(job.url);
+      answer = page.kind === "unread" ? page.code : page.kind;
+      await recordPublicCheck(db, job, publicCheckRecord(page, asked, new Date(now())));
+      return true;
+    } catch (e) {
+      // The lane is freed and the text goes now, not when the lease is over. If this is not stored
+      // either (the claim is no longer this one's, or the database is away), a later claim ends it.
+      const ended = await recordPublicCheck(db, job, {
+        verdict: "UNVERIFIABLE",
+        code: "read_interrupted",
+        evidence: {},
+        checkedAt: new Date(now()),
+      }).then(
+        () => "read_interrupted",
+        () => "not stored",
+      );
+      deps.log?.(`public check: ${ended} answer=${answer} class=${errorLabel(e)}`);
+      return false;
+    }
   };
 
   /** The number of checks read and stored. */
@@ -120,10 +140,7 @@ export function publicCheckPass(deps: PublicCheckPassDeps) {
         }
         reading += 1;
         try {
-          await one(db, job);
-          done += 1;
-        } catch (e) {
-          deps.log?.(`public check: not stored class=${errorLabel(e)}`);
+          if (await one(db, job)) done += 1;
         } finally {
           reading -= 1;
         }
