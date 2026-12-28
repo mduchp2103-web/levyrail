@@ -2,6 +2,7 @@ import type { MouseEvent } from "react";
 import { go, Link } from "./router.js";
 import { buttonClass } from "./ui/Button.js";
 import { Icon, type IconName } from "./ui/Icon.js";
+import { CONNECTORS_PATH } from "./connectors.js";
 import { BUDGETS_PATH, GENERAL_PATH } from "./routes.js";
 
 const DOCS = "https://levyrail.com/docs-quickstart";
@@ -9,6 +10,14 @@ const INSTALL = "/install";
 
 /** What a new workspace can do, each with the page that does it (IA v2 point 8). */
 const CASES: readonly { icon: IconName; title: string; line: string; to: string; go: string }[] = [
+  // The path that needs no plan comes first (maintainer 8135868321; C9's words 8137037674, 8137410799).
+  {
+    icon: "verified",
+    title: "Check what your agent wrote",
+    line: "Connect Notion. After your agent writes there, it calls verify; Levyrail reads the source and gives a receipt.",
+    to: CONNECTORS_PATH,
+    go: "Connect a source",
+  },
   {
     icon: "approvals",
     title: "Approve before it runs",
@@ -33,7 +42,7 @@ const CASES: readonly { icon: IconName; title: string; line: string; to: string;
 ];
 
 /**
- * The use cases under an empty Approvals queue of a new workspace (Render Webhooks pattern): three
+ * The use cases under an empty Approvals queue of a new workspace (Render Webhooks pattern): four
  * cards, one primary button and the docs. Shown beside the empty state, never inside it: that box
  * keeps its one drawing and its one sentence.
  */
