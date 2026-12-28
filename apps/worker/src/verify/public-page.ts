@@ -2,6 +2,7 @@ import type { PublicPageRead, UnreadCode } from "@levyrail/bounded-http";
 import {
   EDGES,
   foreign,
+  JOINED,
   looseText,
   MAYBE_EDGE,
   pageText,
@@ -93,11 +94,14 @@ const AROUND = 64;
  * quotes and the end of a sentence, and a note's number ("[2]") change nothing.
  */
 const standsAlone = (text: string) => (start: number, end: number) => {
-  const notes = (around: string) => around.replace(/\[[1-9]\p{Nd}{0,2}\]/gu, "");
-  const before = text.slice(Math.max(0, start - AROUND), start);
-  const after = text.slice(end, end + AROUND);
-  const left = notes(before).replaceAll(MAYBE_EDGE, " ");
-  const right = notes(after).replaceAll(MAYBE_EDGE, " ");
+  const around = (from: number, to: number) =>
+    text
+      .slice(Math.max(0, from), to)
+      .replaceAll(JOINED, "")
+      .replaceAll(MAYBE_EDGE, " ")
+      .replace(/\[[1-9]\p{Nd}{0,2}\]/gu, "");
+  const left = around(start - AROUND, start);
+  const right = around(end, end + AROUND);
   const first = text.slice(start, Math.min(end, start + AROUND));
   const last = text.slice(Math.max(start, end - AROUND), end);
   const touchingLeft = left.split(BREAK).at(-1) ?? "";
@@ -108,9 +112,6 @@ const standsAlone = (text: string) => (start: number, end: number) => {
     // A mark belongs to the sign before it, in every writing.
     /^\p{M}/u.test(right) ||
     /^\p{M}/u.test(first) ||
-    // Two components side by side, or one word in two: a small letter goes on.
-    (before.endsWith(MAYBE_EDGE) && /^\p{Ll}/u.test(first)) ||
-    (after.startsWith(MAYBE_EDGE) && /^.\p{Ll}/u.test(after)) ||
     (goesOn(touchingLeft) && !STARTS_WITHOUT_SPACES.test(first)) ||
     (goesOn(touchingRight) && !ENDS_WITHOUT_SPACES.test(last)) ||
     (STARTS_AS_NUMBER.test(first) && ENDS_AS_NUMBER.test(left)) ||

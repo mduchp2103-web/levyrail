@@ -40,20 +40,29 @@ export const MAYBE_EDGE = "\ufdd2";
 export const UNREAD = "\ufffc";
 /** The same for text that may be shown there, or is crossed out: beside it a word may go on. */
 export const UNREAD_TEXT = "\ufdd0";
-export const EDGES = /[\ufdd1\ufdd2]/g;
-const OWN = /[\ufdd0-\ufdd2]/g;
+/** The same, where what stands around it shows that a word or a number goes on. */
+export const JOINED = "\ufdd3";
+/**
+ * "open|ing", "can|'t", "1,|000", "-|5", "bank.com|.evil.net". A point, a colon or a quote before or
+ * after a capital letter is the end of a sentence, or a quotation.
+ */
+const GOES_ON =
+  /\ufdd2(?=\p{Ll}|\p{M}|[-\u2010-\u2013\u2212,/_][\p{L}\p{N}]|[.:'\u2019][\p{Ll}\p{N}])|(?<=[-\u2010-\u2013\u2212,/_])\ufdd2(?=[\p{L}\p{N}])|(?<=[.:'\u2019])\ufdd2(?=\p{N})/gu;
+export const EDGES = /[\ufdd1-\ufdd3]/g;
+const OWN = /[\ufdd0-\ufdd3]/g;
 
 /** A text without this reader's own signs. */
 export const foreign = (text: string) => text.replace(OWN, " ");
 
-/** `pageText`, of the same length, with the spaces at elements as `EDGE` and `MAYBE_EDGE`. */
+/** `pageText`, of the same length, with the spaces at elements as the signs above. */
 export const withEdges = (text: string) =>
   refuseMarkRuns(text.replace(/[\u00ad\u200b\u2060\ufeff]/g, ""))
     .normalize("NFC")
     .replace(/[\s\ufdd1\ufdd2]+/g, (space) =>
       space.includes(EDGE) ? EDGE : /\s/.test(space) ? " " : MAYBE_EDGE,
     )
-    .replace(/^[\s\ufdd1\ufdd2]|[\s\ufdd1\ufdd2]$/g, "");
+    .replace(/^[\s\ufdd1\ufdd2]|[\s\ufdd1\ufdd2]$/g, "")
+    .replace(GOES_ON, JOINED);
 
 /**
  * The letters alone, in one form: without what typography, a style sheet, a keyboard or copying
@@ -61,7 +70,7 @@ export const withEdges = (text: string) =>
  * texts are the same; it only shows where that may be. Throws past `MAX_LOOSE`.
  */
 export function looseText(text: string): string {
-  const seen = text.replace(/[\p{Default_Ignorable_Code_Point}\0\u0640\ufffc\ufdd0-\ufdd2]/gu, ""); // U+0640 stretches a word
+  const seen = text.replace(/[\p{Default_Ignorable_Code_Point}\0\u0640\ufffc\ufdd0-\ufdd3]/gu, ""); // U+0640 stretches a word
   const plain = foldTitle(refuseMarkRuns(seen)).normalize("NFKD");
   if (plain.length > MAX_LOOSE) throw new Error("the text grows too large");
   // Upper case, as a style sheet writes it: `ß` is `SS` there, and both forms of a sigma are one.

@@ -334,6 +334,22 @@ describe("publicPageVerdict: not found", () => {
         "The ticket price is 100",
       ],
       ["Our library shop is open<s>ing soon</s>", "Our library shop is open"],
+      [
+        "Visitors with a ticket for the day can<x-a>'t</x-a> enter",
+        "Visitors with a ticket for the day can",
+      ],
+      [
+        "Balance today -<x-a>5</x-a> degrees in the whole of Warsaw",
+        "5 degrees in the whole of Warsaw",
+      ],
+      ["The full price today is 1,<x-a>000</x-a>", "The full price today is 1"],
+      ["The full price today is 1<x-a>,000</x-a>", "The full price today is 1"],
+      ["The one true address is bank.com<x-a>.evil.net</x-a>", "The one true address is bank.com"],
+      ["The one true address is bank.com.<x-a>evil.net</x-a>", "The one true address is bank.com"],
+      [
+        "We all sing the song of non-<x-a>Smoking rooms on every floor</x-a>",
+        "Smoking rooms on every floor",
+      ],
       ["Our library shop is re<x-more>open again today</x-more>", "open again today"],
       ["Our library shop is open<x-more>ing soon</x-more>", "Our library shop is open"],
     ] as const)
@@ -342,6 +358,14 @@ describe("publicPageVerdict: not found", () => {
 
   it("pages of components, without a space between their tags, are read by their parts", () => {
     const cards = "<my-card><my-title>We launched on 28 December</my-title><my-text>The town was glad of it.</my-text></my-card>"; // prettier-ignore
+    const ends = "<my-card><my-text>The town was glad of it.</my-text><my-title>Next came the day of the fair</my-title><my-text>'Come early' they said</my-text></my-card>"; // prettier-ignore
+    for (const asked of [
+      "The town was glad of it.",
+      "The town was glad of it",
+      "Next came the day of the fair",
+      "'Come early' they said",
+    ])
+      expect(says(page(ends), asked), asked).toBe("VERIFIED");
     for (const asked of [
       "We launched on 28 December",
       "The town was glad of it.",
