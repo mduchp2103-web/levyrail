@@ -79,3 +79,15 @@ export async function checkHistory(
   const problem = historyProblem(local, recorded, phase);
   if (problem !== null) throw new MigrateError(problem);
 }
+
+/** The time of the newest recorded row: drizzle runs the files later than it. 0: none recorded. */
+export async function newestRecorded(c: pg.ClientBase): Promise<number> {
+  const table = await c.query<{ t: string | null }>(
+    "select to_regclass('drizzle.__drizzle_migrations')::text as t",
+  );
+  if (table.rows[0]?.t == null) return 0;
+  const r = await c.query<{ m: string | null }>(
+    "select max(created_at)::text as m from drizzle.__drizzle_migrations",
+  );
+  return Number(r.rows[0]?.m ?? 0);
+}

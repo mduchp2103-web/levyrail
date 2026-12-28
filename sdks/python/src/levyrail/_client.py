@@ -67,7 +67,8 @@ class Actions(_Routes):
 
     def list_all(self, query: s.ListActionsQuery | None = None) -> Iterator[s.ActionStatusV1]:
         """Every page of ``list``, following ``next_cursor``; raises ``invalid_response`` at a
-        cursor the server repeats or leaves empty, after handing over what the pages held."""
+        cursor the server repeats or leaves empty, or at a page that is not a page, after handing
+        over what the earlier pages held."""
         followed: set[str] = set()
         cursor: str | None = None
         while True:
@@ -75,8 +76,15 @@ class Actions(_Routes):
             if cursor is not None:
                 q["cursor"] = cursor
             page = cast("s.ListActionsResponse", self._get("/v1/actions", q))
-            yield from page["data"]
-            cursor = page.get("next_cursor")
+            # A page that is not an object with a list in ``data`` and a text or null cursor is
+            # the server's mistake, not a crash in the caller's loop (R6PY-5).
+            data = page.get("data") if isinstance(page, dict) else None
+            cursor = page.get("next_cursor") if isinstance(page, dict) else None
+            if not isinstance(data, list) or not (cursor is None or isinstance(cursor, str)):
+                raise LevyrailError(
+                    status=200, code="invalid_response", retryable=False, attempts=1
+                )
+            yield from data
             if cursor is None:
                 return
             # An empty cursor, or one already followed, would loop for ever: the server is wrong.

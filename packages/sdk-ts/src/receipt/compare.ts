@@ -204,7 +204,12 @@ export const compareReceipt = (
   if (options?.fixedOnly !== true) {
     const v = payload.verification;
     const status = at(receipt, "verification", "status");
-    const showsStatus = !isPublic || cmsPost || connector || status !== undefined;
+    // A signed status that is not VERIFIED must be shown (R6PY-1, ADR-018 §6): otherwise a page
+    // that drops `provider`, the level and the status together would match a signed FAILED,
+    // UNKNOWN or NOT_CHECKED on its passing checks alone. The API publishes a public receipt only
+    // for a VERIFIED action, so no honest page changes.
+    const showsStatus =
+      !isPublic || cmsPost || connector || v.status !== "VERIFIED" || status !== undefined;
     if (showsStatus) differ("verification.status", status === v.status);
     // The private receipt shows the level at its top; the public one inside `verification`, and
     // only on a connector receipt: whenever it is shown, it is compared (F4-13).

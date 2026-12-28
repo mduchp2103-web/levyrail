@@ -243,9 +243,14 @@ amended #1404). Reads only
     or `verification.evidence_level` (a connector receipt, ADR-037 §3) must also show
     `verification.status`; its `execution` is compared when shown. A shown `evidence_level` is always
     compared. A public receipt must show at least one check: an absent or empty `checks` is a
-    mismatch. This only refuses more: nothing that was `valid` against an honest page changes. A page
-    that shows no status claims none. A renderer shows "verified" only for a status and a level that
-    the page shows and the verdict covered.
+    mismatch. This only refuses more: nothing that was `valid` against an honest page changes.
+    Amended, R6PY-1 (Fable audit round 6), 28/12/2026: the same applies when the signed
+    `verification.status` is not `VERIFIED`, whatever the page shows: a public receipt must show
+    `verification.status` then, so that dropping `provider`, the level and the status together
+    cannot hide a signed `FAILED`, `UNKNOWN` or `NOT_CHECKED`. A page over a signed `VERIFIED` that
+    shows no status still claims none. The API publishes a public receipt only for a `SUCCEEDED`
+    and `VERIFIED` action with level `verified`, so no honest page changes. A renderer shows
+    "verified" only for a status and a level that the page shows and the verdict covered.
 - **The receipt-level verdict** `verifyReceiptSignatures(receipt, jwks, options)`:
   1. `signatures: []` gives `unsigned`, never `invalid` (with the receipt's `unsigned_reason`);
   2. each entry is verified; an entry whose `receipt_version` or `kid` label differs from the JWS's
