@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { isDefiniteRefusal, type ApiClient } from "./api.js";
 import { fillPath } from "./levyrail-api.js";
 import { LoadFailed, Loading } from "./PageState.js";
@@ -6,7 +6,7 @@ import { ReceiptSignature } from "./ReceiptSignature.js";
 import { RECEIPT_KEYS_PATH, type SignatureCheck } from "./receipt-verdict.js";
 import { SignatureNote, unsignedVerdict } from "./SignatureNote.js";
 import { absoluteUtc } from "./ui/Time.js";
-import { VerifiedBadge } from "./VerifiedBadge.js";
+import { BadgeCode, VerifiedBadge } from "./VerifiedBadge.js";
 import { checkWords } from "./check-words.js";
 import { EvidencePackButton } from "./EvidencePackButton.js";
 import { createPackApi, type PackApi } from "./evidence-pack.js";
@@ -188,6 +188,7 @@ export function PublicReceiptPage({
   const [state, setState] = useState<State>({ kind: "loading" });
   // The receipt whose signature this page's check passed; another receipt has not passed.
   const [passedFor, setPassedFor] = useState<unknown>(null);
+  const yourselfId = useId();
   // A read that failed (not a 404) is read again by the button; the count restarts the effect.
   const [attempt, setAttempt] = useState(0);
   // The attempt whose read last answered; 0 until a retried read answers. Each answer is a new
@@ -269,28 +270,15 @@ export function PublicReceiptPage({
   const limit = connectorLimit(receipt, signatureCheck !== undefined && passedFor === receipt);
   return (
     <main>
-      {/* The pack button beside the title, as on /v and the owner's receipt (C12 8050227041). */}
-      <div className="lr-page-header-row">
-        <div className="lr-page-header-text">
-          <h1>Levyrail receipt</h1>
-        </div>
-        <div className="lr-page-header-actions">
-          <EvidencePackButton pack={pack} target={{ kind: "public", publicId }} />
-        </div>
-      </div>
+      {/* R7-12d (C12 8135942890): what the page is comes first; what to download, and the
+          owner's badge code, come last under "Check it yourself". */}
+      <h1>Levyrail receipt</h1>
       {/* C5 walk 15, W15-5 and W15-6; words: C9 8037728945. */}
       <p className="public-receipt-lead">
         A record of one action an AI agent took: who allowed it, what happened, and how it was
         checked.
       </p>
-      {/* Only when there is a signature to check (C7 8052412117); `host_private` says why not. */}
-      {signed && (
-        <p className="public-receipt-how">
-          Anyone can check this receipt&apos;s signature with Levyrail&apos;s{" "}
-          <a href={PUBLIC_KEYS_URL}>public keys</a>. <a href={STANDARD_URL}>How to check it</a>
-        </p>
-      )}
-      <VerifiedBadge publicId={publicId} checks={passed} copy={copy} />
+      <VerifiedBadge checks={passed} />
 
       <dl>
         <dt>Action</dt>
@@ -359,6 +347,21 @@ export function PublicReceiptPage({
         ))}
       </ul>
       {limit !== null && <p className="public-receipt-limit">{limit}</p>}
+      <section aria-labelledby={yourselfId}>
+        <h2 id={yourselfId}>Check it yourself</h2>
+        <EvidencePackButton pack={pack} target={{ kind: "public", publicId }} />
+        {/* Only when there is a signature to check (C7 8052412117); `host_private` says why not. */}
+        {signed && (
+          <p className="public-receipt-how">
+            Anyone can check this receipt&apos;s signature with Levyrail&apos;s{" "}
+            <a href={PUBLIC_KEYS_URL}>public keys</a>. <a href={STANDARD_URL}>How to check it</a>
+          </p>
+        )}
+        <details className="public-receipt-badge">
+          <summary>Show this badge on your site</summary>
+          <BadgeCode publicId={publicId} copy={copy} />
+        </details>
+      </section>
     </main>
   );
 }
