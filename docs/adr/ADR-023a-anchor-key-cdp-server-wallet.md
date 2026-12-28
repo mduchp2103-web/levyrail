@@ -190,15 +190,41 @@ The harm of any leak is bounded as in ADR-023 §5.4:
 
 ## 6. Policy, rotation and publication
 
-- **The policy** (C2's runbook gives the portal steps; C13 checks them). It is attached to the
-  anchor account (or the project, which holds only that account):
-  - one `accept` rule for `signEvmTransaction`: `evmAddress` (the destination) in
-    `[anchor address]` and `ethValue` `<=` `0`;
-  - a network restriction to Base (or Base Sepolia on staging), where the portal offers one for
-    signing;
-  - no rule for any other operation. This relies on default deny (§7 item 1): `sendEvmTransaction`,
-    hash, message and typed-data signing, user operations, EIP-7702 authorizations, export and any
-    transfer must all be refused.
+- **The policy** (C2's runbook gives the portal steps; C13 checks them). **Amended 28/12/2026
+  (CDP-1):** CDP does not deny by default. An operation that no rule names is **accepted**
+  (`no_rule_for_operation`); only an operation that some rule names, and that no rule matches, is
+  refused (`no_rule_matched`). That is CDP's own text in its API description
+  (`@coinbase/cdp-sdk` 1.65.0, `coinbaseDeveloperPlatformAPIs.schemas.ts:9573-9574`). So every
+  operation a rule can name is named, in **one project policy** that holds every rule, the accept
+  included: CDP evaluates the project policy first and stops at the policy whose rule matches, so
+  an accept and its rejects are never split across two policies.
+
+  | Action | Operation              | Criteria                                                    |
+  | ------ | ---------------------- | ----------------------------------------------------------- |
+  | accept | `signEvmTransaction`   | `evmAddress` in `[anchor address]`, and `ethValue` `<=` `0` |
+  | reject | `sendEvmTransaction`   | `ethValue` `>=` `0`                                         |
+  | reject | `signEvmHash`          | none (this rule takes no criteria)                          |
+  | reject | `signEvmMessage`       | `evmMessage` matches `(?s).*`                               |
+  | reject | `signEvmTypedData`     | `evmTypedDataVerifyingContract` not in `[anchor address]`   |
+  | reject | `prepareUserOperation` | `ethValue` `>=` `0`                                         |
+  | reject | `sendUserOperation`    | `ethValue` `>=` `0`                                         |
+  | reject | `transfer`             | `transferAmount` `usd` `>=` `0`                             |
+  - A `signEvmTransaction` that is not to the anchor address, or carries value, is refused because
+    the operation is named and the accept does not match. The same holds for typed data with no
+    verifying contract, or with the anchor address as one, and for a `transfer` with no leg in
+    `usd`: the operation is named, nothing matches, so it is refused.
+  - **No network criterion exists for `signEvmTransaction`** (its criteria are `ethValue`,
+    `evmAddress`, `evmData` and `netUSDChange` only). The worker's guard fixes the chain id
+    (§4), so the chain is bound there, not by CDP.
+  - **Two things no rule can name:** key export (`POST /v2/evm/accounts/{address}/export`) and the
+    EIP-7702 delegation call. Neither is an operation of any rule. They are not refused by the
+    policy; §1 and §5 already treat a leak of both credentials as a leak of the key, and §7 item 3
+    turns export off if the portal can.
+  - **The check that settles it, before any funding** (§7 item 1): CDP's policy simulation, which
+    signs and sends nothing. For the anchor account: `signEvmTransaction` to itself with value 0 is
+    `rule_accepted`; the same with value 1, and to another address, is `no_rule_matched`; every
+    other operation the simulation offers is refused. **An answer `no_rule_for_operation` anywhere
+    means the policy is incomplete: the wallet is not funded.**
 
   A policy cannot read the record's bytes: CDP's data rules apply to function calls, and the record
   is not one. So "only our anchor data" is enforced by the worker's guard and by the verifiers, not
@@ -229,14 +255,15 @@ The harm of any leak is bounded as in ADR-023 §5.4:
    - the `signEvmTransaction` rules on `evmAddress` and `ethValue`;
    - that `signEvmTransaction` only signs and never submits the transaction, in the API and in the
      SDK if one is used (§3);
-   - **default deny**: an operation with no `accept` rule is refused, and whether an account
-     policy or a project policy is evaluated first;
+   - ~~**default deny**~~ settled by CDP's own text (28/12, CDP-1): it does **not** hold, so §6
+     names every operation; the simulation of §6 replaces this point, and its answers go on #4;
    - **export**: whether this account's key can be exported, and whether a policy or a portal
      setting can deny it (assumed possible, §1).
 
    The answers from CDP's documentation are on #4 (8004575067); the maintainer confirms in the
-   portal what only the portal shows. If custody, sign-only or default deny does not hold, this ADR
-   is reopened before the first transaction. Export being possible does not reopen it: §5 already
+   portal what only the portal shows. If custody or sign-only does not hold, or the simulation of
+   §6 answers `no_rule_for_operation` for any operation, this ADR is reopened before the first
+   transaction. Default deny was found not to hold (28/12); §6 was amended for it. Export being possible does not reopen it: §5 already
    treats a leak of both credentials as a leak of the key.
 
 2. Create a **new CDP project** for anchoring only, with 2FA by a security key (not SMS). Create one
