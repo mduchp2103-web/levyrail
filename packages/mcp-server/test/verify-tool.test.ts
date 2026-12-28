@@ -351,6 +351,15 @@ describe("verify is offered only when the API serves verifications", () => {
       expect(t.description, t.name).toBe((def?.description ?? "") + extra);
     }
   });
+
+  // R11-9: a source is readable only once the person connected it; Shopify cannot be connected yet
+  it("verify names its sources as ones the person connected, never as readable by default", async () => {
+    const c = await connect(stub(() => Promise.resolve(null)).sdk);
+    const { tools } = await c.listTools();
+    const verify = tools.find((t) => t.name === "verify")?.description ?? "";
+    expect(verify).toContain("through a source you connected to Levyrail");
+    expect(verify).not.toContain("something Levyrail can read (");
+  });
 });
 
 // the agent can correct its own input only if it is told what is wrong with it: `detail` is passed on
