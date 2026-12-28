@@ -240,7 +240,9 @@ export function registerPublicCheckRoutes(app: Hono<Env>, deps: PublicChecksDeps
     if (!parsed.success) return invalid(c, "the body does not match the request");
     const body = parsed.data;
     // The domain of the host, before anything is spent: a name that the contract's form lets through
-    // but the URL parser refuses (`xn--a.com`) can never work, so it is a 400, not a retry.
+    // but the URL parser refuses can never work, so it is a 400, not a retry. (Whether a parser refuses
+    // `xn--a.com` depends on the Node version; with one that takes it, the check is made and ends
+    // `transport`, and one ask is spent. No test depends on the parser.)
     let site: string;
     try {
       site = registrableDomain(new URL(body.url).hostname);

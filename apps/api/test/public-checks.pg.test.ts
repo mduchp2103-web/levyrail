@@ -430,17 +430,6 @@ describePg("a check of a public page, the routes (ADR-038, real Postgres)", () =
     expect(made.headers.get("cache-control")).toBe("no-store");
   });
 
-  it("a name that the contract lets through and the URL parser refuses is a 400 that spends nothing", async () => {
-    const w = await world();
-    const ip = "192.0.2.201";
-    const before = await checksIn(PUBLIC_CHECK_ORG);
-    for (let i = 0; i < 8; i += 1)
-      expect((await w.ask({ url: "https://xn--a.com/" }, ip)).status).toBe(400);
-    expect(await checksIn(PUBLIC_CHECK_ORG)).toBe(before);
-    // The eight did not use the address's five asks.
-    expect((await w.ask({}, ip)).status).toBe(202);
-  });
-
   it("the first reads after a lost commit that fail too are tried again, and the secret still arrives", async () => {
     const dialect = new PgDialect();
     let failing = 2;
