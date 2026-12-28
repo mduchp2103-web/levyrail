@@ -147,7 +147,7 @@ The reader is the existing `boundedGet` (`packages/bounded-http`); there is no s
   out. Style sheets and scripts are not run: text that a style sheet hides counts, text that a
   script adds does not. What the page's own markup hides does not count as shown: `hidden`,
   `display:none` in a `style` attribute, a closed dialog, the fallback of a video. Such text is
-  `not_in_page_text`.
+  `not_in_page_text`. A closed `<details>` counts as shown: a reader opens it with one click.
 - **Verdicts.** Each check has exactly one entry in `checks`:
   `{ "check": "page_text", "result", "checked_at" }`. `result` is `pass` for `VERIFIED`, `fail` for
   `MISMATCH` and `unknown` otherwise. A check that ends without a read (`switched_off`,
@@ -173,8 +173,8 @@ The reader is the existing `boundedGet` (`packages/bounded-http`); there is no s
   3. the status: `404` or `410` is `NOT_FOUND`; anything else that is not `200` is `http_status`;
   4. the body: `content_type`, `charset`;
   5. `text_in_address`, then `page_unreadable`;
-  6. the text is there exactly, standing on its own and not inside a longer word or number
-     (`costs 100` is not found in `costs 1000` or `costs 100.50`): `VERIFIED`. A body whose end is unknown can still give this:
+  6. the text is there exactly, standing on its own and not inside a longer word or number;
+     a sign, a unit or a hyphenated part that touches it belongs to it (`costs 100` is not found in `costs 1000` or `costs 100.50`): `VERIFIED`. A body whose end is unknown can still give this:
      text that arrived did arrive;
   7. `differs_in_form`, `not_in_page_text`, `body_end_unknown`, `page_needs_script`, in that order:
      the earlier ones tell the asker more;
@@ -197,13 +197,15 @@ The reader is the existing `boundedGet` (`packages/bounded-http`); there is no s
     page's own markup hides.
   - **`charset`:** the page names no usable character set, or names one while its letters are
     good UTF-8, so both could be meant.
-  - **`read_interrupted`:** the worker stopped during the read. A sweep ends such a check after the
+  - **`read_interrupted`:** the worker stopped during the read, or its result could not be stored. A sweep ends such a check after the
     read's deadline and clears its text; it is never read again.
   - C14's word "UNKNOWN" is ADR-032's `UNVERIFIABLE`: "Levyrail cannot say", never shown as a pass.
   - **Known limits, seen only by the asker:** a page that repeats a hyphenated short name of its
     address (`/tag/the-library-is-open`) can still be `VERIFIED`; text a script loads from
     elsewhere, a price shown as two numbers with hidden words between them, and Arabic digits
-    typed as 0–9 come out as `MISMATCH`.
+    typed as 0–9 come out as `MISMATCH`. A part of a sentence can be `VERIFIED` although the whole
+    sentence says the opposite (`offer refunds` in `we do not offer refunds`): the words are there,
+    their meaning is not checked.
 
 - **No duplicate search.** `duplicate_of` is always `null`. In one shared organization the search of
   ADR-032 §3.4 would link two strangers' checks.
@@ -247,13 +249,18 @@ agent asked. The receipt and the page do not identify the asker: no address, no 
   their number).
 - It is served `noindex`.
 - **It always says one fixed sentence:** "Other people may be able to publish on this host."
+- **The host is not in the signed payload.** The signature binds the whole address by its hash
+  (`object_sha256`), so checking it proves "some address", not "this host". Beside the signature
+  the page says: "The signature covers a hash of the full address. This page shows only its host;
+  whoever has the full address can check that they belong together."
 - Only a `VERIFIED` check has a public page. `MISMATCH`, `NOT_FOUND` and `UNVERIFIABLE` go to the
   asker only (§2.6, §7 question 3).
 
 **What this amends in ADR-032 §3.6a and spec §6.6k, for this type only:**
 
 - `levyrail.public_verification.v1` gains an optional `host`, present only for
-  `web.page_contains`. Every other verification still shows no address.
+  `web.page_contains`, described as "the host of the checked address; not signed: the signature
+  covers a hash of the full address". Every other verification still shows no address.
 - A check's `public_id` is minted when the check is made, kept in its own unique column
   `public_check_id`, and given to the asker at once, whatever the verdict will be. ADR-032 §3.6a's
   "`public_id` set exactly when the row is public" does not hold for this type: the public read
