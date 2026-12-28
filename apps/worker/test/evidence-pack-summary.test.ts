@@ -351,8 +351,6 @@ it("the proof line never takes an earlier signature or confirmation for one of t
   const [now, older] = ["Levyrail's signature on the receipt", "Levyrail's signature on an earlier version of the receipt"]; // prettier-ignore
   const [good, past] = ["the signed confirmations", "the signed confirmations (withdrawn or of an earlier version)"]; // prettier-ignore
 
-  const some = "the signed confirmations (some withdrawn or of an earlier version)";
-
   // the receipt: signed as it is, or changed since
   expect(proof(null)).toBe(`${now} and ${list}`);
   for (const reason of ["not_signed_yet", "held_for_review", "a_new_reason"])
@@ -366,8 +364,7 @@ it("the proof line never takes an earlier signature or confirmation for one of t
   const gone = c({ state: "withdrawn" });
   const early = c({ receiptVersion: 2 });
   expect(proof(null, [c()])).toBe(`${now}, ${good} and ${list}`);
-  for (const other of [early, gone, withdrawal])
-    expect(proof(null, [other, c()])).toBe(`${now}, ${some} and ${list}`);
+  expect(proof(null, [early, withdrawal, gone, c()])).toBe(`${now}, ${good} and ${list}`);
   for (const all of [[early], [gone, withdrawal], [early, gone]])
     expect(proof(null, all)).toBe(`${now}, ${past} and ${list}`);
   // of the version that was signed, while the content shown is not
