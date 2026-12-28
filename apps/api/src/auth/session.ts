@@ -51,6 +51,9 @@ const tagOfRequest = new WeakMap<Request, string>();
 export function sessionTagOnAnswers(): MiddlewareHandler {
   return async (c, next) => {
     await next();
+    // Not under /v1/owner/ (ADR-005 §18): a tag on the 404 of that path would tell the owner's session
+    // from a stranger's.
+    if (c.req.path.startsWith("/v1/owner/")) return;
     const tag = tagOfRequest.get(c.req.raw);
     if (tag !== undefined) c.res.headers.set(SESSION_TAG_HEADER, tag);
   };
