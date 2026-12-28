@@ -12,7 +12,7 @@ import { VerificationDbError, verificationDbCause } from "./index.js";
 export type PublicCheckRefusal =
   /** The owner of the site asked not to be read. */
   | "host_refused"
-  /** The database's own ceiling: 1,000 checks in 24 hours, 50 of one host. */
+  /** The database's own ceiling: 1,000 checks a UTC day, 50 of one site. */
   | "ceiling";
 
 const REFUSALS: Readonly<Record<string, PublicCheckRefusal>> = {
@@ -176,7 +176,7 @@ export const recordPublicCheck = (
     () => undefined,
   );
 
-/** Clears the addresses of up to `limit` checks whose 90 days are over; how many it cleared. */
+/** Clears the addresses of up to `limit` checks, 90 days old or of a host refused now; how many. */
 export const expirePublicChecks = (db: Db, limit = 500): Promise<number> =>
   call(
     "expire_public_checks",

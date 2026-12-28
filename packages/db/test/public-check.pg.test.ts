@@ -94,7 +94,9 @@ describePg("a check of a public page, the functions (ADR-038, real Postgres)", (
     try {
       await p;
     } catch (e) {
-      return e instanceof VerificationDbError ? e.code : (e as Error).message;
+      return e instanceof VerificationDbError
+        ? e.code
+        : (((e as Error).cause as Error | undefined)?.message ?? (e as Error).message);
     }
     return "accepted";
   };
@@ -134,7 +136,7 @@ describePg("a check of a public page, the functions (ADR-038, real Postgres)", (
     expect(await code(make({ url: "https://not-stay-away.com/x" }))).toBe("accepted");
   });
 
-  it("makes at most 50 of one host and 1,000 in all in 24 hours, also from callers at once", async () => {
+  it("makes at most 50 of one site and 1,000 in all a day, also from callers at once", async () => {
     const many = async (k: number, url: (i: number) => string) => {
       const out = await Promise.all(Array.from({ length: k }, (_, i) => code(make({ url: url(i) })))); // prettier-ignore
       return { ok: out.filter((x) => x === "accepted").length, ceiling: out.filter((x) => x === "ceiling").length }; // prettier-ignore
@@ -142,17 +144,53 @@ describePg("a check of a public page, the functions (ADR-038, real Postgres)", (
     // `www.` is the same site; a name under it is another
     expect(await many(56, (i) => `https://${i % 2 === 0 ? "www." : ""}busy.example.net/${String(i)}`)).toEqual({ ok: 50, ceiling: 6 }); // prettier-ignore
     expect(await code(make({ url: "https://quiet.example.net/" }))).toBe("accepted");
-    const [had] = await queryRows<{ n: number }>(pgx.admin, sql`select count(*)::int as n from verifications where org_id = ${PUBLIC_CHECK_ORG}::uuid`); // prettier-ignore
-    const left = 1000 - (had?.n ?? 0);
-    await quiet(sql`insert into verifications (id, org_id, created_by_user_id, type, provider, since, tier, wait,
-        idempotency_key, request_sha256, expected_sha256, state, verdict, code, decided_at, created_at, public_check_id, public_check_url, check_secret_sha256)
-      select gen_random_uuid(), ${PUBLIC_CHECK_ORG}::uuid, ${PUBLIC_CHECK_ACTOR}::uuid, 'web.page_contains', 'web', now(), 'lite', 'sync',
-        'user:' || ${PUBLIC_CHECK_ACTOR} || ':' || i, ${H}, ${H}, 'done', 'UNVERIFIABLE', 'timeout', now(), now(),
-        rpad('fill' || i, 21, '-') || 'A', 'https://fill' || i || '.example.net/', ${H} from generate_series(1, ${left - 3}) i`);
+    // A refusal spends nothing, and the names of the counters hold no host.
+    const counters = await queryRows<{ bucket: string; count: number }>(pgx.admin, sql`select bucket, count from rate_limit_buckets where bucket like 'public_check%' order by count desc`); // prettier-ignore
+    expect(counters.filter((c) => c.count === 50)).toHaveLength(1);
+    expect(counters.every((c) => /^public_check_(?:site|all):[0-9a-f]{64}$/.test(c.bucket))).toBe(true); // prettier-ignore
+    await pgx.admin.execute(sql`update rate_limit_buckets set count = 997 where bucket like 'public_check_all:%'`); // prettier-ignore
     expect(await many(8, (i) => `https://last${String(i)}.example.net/`)).toEqual({ ok: 3, ceiling: 5 }); // prettier-ignore
-    // the window moves
-    await quiet(sql`update verifications set created_at = now() - interval '25 hours' where org_id = ${PUBLIC_CHECK_ORG}::uuid`); // prettier-ignore
+    // the next day
+    await pgx.admin.execute(sql`update rate_limit_buckets set window_start = window_start - interval '1 day' where bucket like 'public_check%'`); // prettier-ignore
     expect(await code(make({ url: "https://busy.example.net/next" }))).toBe("accepted");
+  });
+
+  it("a withdrawal gives no place back: the site was read", async () => {
+    for (let i = 0; i < 50; i++) {
+      const m = await make({ url: `https://victim.example.net/${String(i)}` });
+      await recordPublicCheck(pgx.worker, await claim(), verified());
+      expect(await withdrawPublicCheck(pgx.app, m.publicId, m.secret)).toBe(true);
+    }
+    expect(await code(make({ url: "https://victim.example.net/again" }))).toBe("ceiling");
+  });
+
+  it("takes an address with a plain public name only, so no spelling is a second site", async () => {
+    for (const url of [
+      "https://stay-away.com./x",
+      "https://www.stay-away.com./x",
+      "https://a..b.com/",
+      "https://.a.com/",
+      "https://-/",
+      "https://-a.com/",
+      "https://a-.com/",
+      "https://127.0.0.1/x",
+      "https://localhost/",
+      "https://A.com/",
+      "https://a.com:444/",
+      "https://u@a.com/",
+      "http://a.com/",
+      "https://a.com?q",
+      "https://a.com/\u00e9",
+    ])
+      // prettier-ignore
+      expect(await code(make({ url })), url).toBe("22023");
+    for (const url of [
+      "https://xn--bcher-kva.example.net/",
+      "https://1.example.net",
+      "https://example.xn--p1ai/a",
+    ])
+      // prettier-ignore
+      expect(await code(make({ url })), url).toBe("accepted");
   });
 
   it("gives out the oldest one, two at a time over all workers, each once", async () => {
@@ -222,15 +260,13 @@ describePg("a check of a public page, the functions (ADR-038, real Postgres)", (
       ["FAILED", null, evidence()],
     ];
     for (const [v, c, ev] of table) expect(await rec(v, c, ev), `${v} ${String(c)}`).toBe("22023");
-    for (const extra of [
-      { url: "https://x.example" },
-      { host: "x" },
-      { type: "t".repeat(200) },
-      { type: ["x"] },
-      { type: null },
-    ])
-      // prettier-ignore
-      expect(await rec("VERIFIED", null, { ...evidence(), ...extra })).toBe("23514");
+    const forms = [{ url: "https://x.example" }, { host: "x" }, { type: "https://x.example/secret" }, { type: ["x"] }, { type: null }, { type: undefined }, { fetched_at: "/etc/passwd" }, { fetched_at: undefined }, { status: 200.5 }, { bytes: -1 }, { bytes: "9" }, { bytes: undefined }, { redirects: 4 }, { redirects: 1.5 }, { address_class: "The library is open" }]; // prettier-ignore
+    for (const extra of forms)
+      expect(await rec("VERIFIED", null, { ...evidence(), ...extra }), JSON.stringify(extra)).toMatch(/^(?:23514|22023)$/); // prettier-ignore
+    for (const status of [0, -5, 600, 1e9])
+      expect(await rec("UNVERIFIABLE", "http_status", { status }), String(status)).toBe("23514");
+    // the customers' record function does not take this job
+    expect(await code(queryRows(pgx.worker, sql`select * from record_verification_read(${job.jobId}::uuid, ${job.claimToken}::uuid, '[{"check":"anything","result":"pass","code":null,"evidence":{"text":"x"},"checked_at":"2026-12-24T12:00:03.120Z"}]'::jsonb, 'VERIFIED', null, null, 'search', null)`))).toMatch(/not a live claim/); // prettier-ignore
     expect(await code(recordPublicCheck(pgx.worker, { ...job, claimToken: randomUUID() }, verified()))).toBe("55P03"); // prettier-ignore
     // a customer's job, with its live claim, is not this function's
     const own = await w.create(a);
@@ -240,21 +276,24 @@ describePg("a check of a public page, the functions (ADR-038, real Postgres)", (
     expect(await rec("VERIFIED", null, evidence()), "twice").toBe("55P03");
   });
 
-  it("works out matched_by, and keeps the time of the read within the check's life", async () => {
-    const cases = [
-      ["MISMATCH", "text", 200, "reported", "fail"],
-      ["NOT_FOUND", "page_not_found", 410, null, "unknown"],
-      ["UNVERIFIABLE", "http_status", 503, null, "unknown"],
-      ["UNVERIFIABLE", "too_large", 200, null, "unknown"],
-      ["UNVERIFIABLE", "page_needs_script", 200, "reported", "unknown"],
-    ] as const;
-    for (const [i, [verdict, c, status, matched, res]] of cases.entries()) {
+  it("works out matched_by for every code of §2.4, and keeps the time of the read within the check's life", async () => {
+    const none = ["timeout", "too_large", "transport", "blocked_host", "blocked_address", "address_refused", "redirect_limit", "compressed"]; // prettier-ignore
+    const read = ["content_type", "charset", "text_in_address", "page_unreadable", "differs_in_form", "not_in_page_text", "body_end_unknown", "page_needs_script"]; // prettier-ignore
+    const cases: [PublicCheckRecord["verdict"], string, number | null, string | null][] = [
+      ["MISMATCH", "text", 200, "reported"],
+      ["NOT_FOUND", "page_not_found", 404, null],
+      ["NOT_FOUND", "page_not_found", 410, null],
+      ["UNVERIFIABLE", "http_status", 503, null],
+      ...none.map((c) => ["UNVERIFIABLE", c, null, null] as [PublicCheckRecord["verdict"], string, null, null]), // prettier-ignore
+      ...read.map((c) => ["UNVERIFIABLE", c, 200, "reported"] as [PublicCheckRecord["verdict"], string, number, string]), // prettier-ignore
+    ];
+    for (const [i, [verdict, c, status, matched]] of cases.entries()) {
       const m = await make();
       const checkedAt = new Date(Date.now() + (i % 2 === 0 ? 1 : -1) * 3_600_000);
-      await recordPublicCheck(pgx.worker, await claim(), { verdict, code: c, evidence: evidence(status), checkedAt }); // prettier-ignore
+      await recordPublicCheck(pgx.worker, await claim(), { verdict, code: c, evidence: status === null ? {} : evidence(status), checkedAt }); // prettier-ignore
       expect(await w.verification(m.id), c).toMatchObject({ verdict, code: c, matched_by: matched, failed: verdict === "MISMATCH" ? "text" : null, payload: null }); // prettier-ignore
       const [ch] = await w.rows("verification_checks", m.id);
-      expect(ch, c).toMatchObject({ check: "page_text", result: res, code: c });
+      expect(ch, c).toMatchObject({ check: "page_text", result: verdict === "MISMATCH" ? "fail" : "unknown", code: c }); // prettier-ignore
       expect(Math.abs(new Date(String(ch?.["checked_at"])).getTime() - Date.now()), c).toBeLessThan(60_000); // prettier-ignore
       expect(await w.rows("verification_publications", m.id), c).toEqual([]);
       await sign(m.id);
@@ -323,16 +362,93 @@ describePg("a check of a public page, the functions (ADR-038, real Postgres)", (
     expect(await result(m)).toBeNull();
   });
 
+  it("withdrawn before it is read: it is never handed out, and its address and text go", async () => {
+    const m = await make();
+    expect(await withdrawPublicCheck(pgx.app, m.publicId, m.secret)).toBe(true);
+    expect(await claimPublicCheck(pgx.worker, ON)).toBeNull();
+    expect(await w.verification(m.id)).toMatchObject({ state: "done", code: "read_interrupted", public_check_url: null, payload: null }); // prettier-ignore
+  });
+
+  it("a claim waits for the one before it, and one whose lease is over records nothing", async () => {
+    await make();
+    const holder = await pgx.adminPool.connect();
+    let job: PublicCheckJob | null | undefined;
+    try {
+      await holder.query("begin");
+      await holder.query("select pg_advisory_xact_lock(hashtextextended('public_check_lane', 0))");
+      const waiting = claimPublicCheck(pgx.worker, ON).then((j) => (job = j));
+      await new Promise((r) => setTimeout(r, 300));
+      expect(job, "it waits").toBeUndefined();
+      await holder.query("commit");
+      await waiting;
+    } finally {
+      holder.release();
+    }
+    if (job === null || job === undefined) throw new Error("nothing claimed");
+    await w.expire(job.verificationId);
+    expect(await code(recordPublicCheck(pgx.worker, job, verified()))).toBe("55P03");
+    for (const leaseSeconds of [14, 121])
+      expect(await code(claimPublicCheck(pgx.worker, { on: true, leaseSeconds }))).toBe("23514");
+  });
+
+  it("VERIFIED for a host refused during the read: the verdict stands, and no page comes", async () => {
+    const m = await make({ url: "https://during.example.net/a" });
+    const job = await claim();
+    await pgx.admin.execute(sql`insert into public_check_refused_hosts (host) values ('during.example.net')`); // prettier-ignore
+    await recordPublicCheck(pgx.worker, job, verified());
+    expect(await result(m)).toMatchObject({ verdict: "VERIFIED" });
+    expect(await w.rows("verification_publications", m.id)).toEqual([]);
+  });
+
+  it("queues no evidence pack for a check; a customer's still gets its own", async () => {
+    const m = await make();
+    await recordPublicCheck(pgx.worker, await claim(), verified());
+    const own = await w.create(b);
+    await quiet(sql`update verifications set state = 'done', verdict = 'VERIFIED', matched_by = 'reported', decided_at = now() where id = ${own.id}::uuid`); // prettier-ignore
+    for (const [org, id] of [
+      [PUBLIC_CHECK_ORG, m.id],
+      [b.org, own.id],
+    ] as const)
+      // prettier-ignore
+      await pgx.admin.execute(sql`select queue_evidence_packs(${org}::uuid, null, ${id}::uuid)`);
+    expect(await w.rows("evidence_pack_sign_jobs", m.id)).toEqual([]);
+    expect(await w.rows("evidence_pack_sign_jobs", own.id)).toHaveLength(2);
+  });
+
   it("clears an address after 90 days, and nothing of a customer's", async () => {
     await expirePublicChecks(pgx.worker, 1000);
     const [old, young] = [await make(), await make()];
     await claimPublicCheck(pgx.worker, { on: false, leaseSeconds: 30 });
     await age(old.id, 90);
     await age(young.id, 89);
+    const reading = await make();
+    await age(reading.id, 90);
     expect(await expirePublicChecks(pgx.worker)).toBe(1);
     expect(await expirePublicChecks(pgx.worker)).toBe(0);
     expect((await w.verification(old.id))?.["public_check_url"]).toBeNull();
     expect((await w.verification(young.id))?.["public_check_url"]).not.toBeNull();
+    expect((await w.verification(reading.id))?.["public_check_url"], "its lane ends it first").not.toBeNull(); // prettier-ignore
+  });
+
+  it("clears the address of a host refused after its check, for good", async () => {
+    await expirePublicChecks(pgx.worker, 1000);
+    const [gone, stays] = [await make({ url: "https://www.gone.example.net/a" }), await make({ url: "https://stays.example.net/a" })]; // prettier-ignore
+    await claimPublicCheck(pgx.worker, { on: false, leaseSeconds: 30 });
+    expect(await expirePublicChecks(pgx.worker)).toBe(0);
+    await pgx.admin.execute(sql`insert into public_check_refused_hosts (host) values ('gone.example.net')`); // prettier-ignore
+    expect(await expirePublicChecks(pgx.worker)).toBe(1);
+    expect((await w.verification(gone.id))?.["public_check_url"]).toBeNull();
+    expect((await w.verification(stays.id))?.["public_check_url"]).not.toBeNull();
+    await pgx.admin.execute(sql`delete from public_check_refused_hosts where host = 'gone.example.net'`); // prettier-ignore
+    expect(await result(gone), "the asker still has the verdict").toMatchObject({ code: "switched_off" }); // prettier-ignore
+  });
+
+  it("a hundred waiting checks hold up no customer: theirs is claimed at the first ask", async () => {
+    await w.claim();
+    await Promise.all(Array.from({ length: 100 }, () => make()));
+    const [mine, theirs] = [await w.create(a), await w.create(b)];
+    const [first, , , second] = await Promise.all([w.claim(1), claimPublicCheck(pgx.worker, ON), claimPublicCheck(pgx.worker, ON), w.claim(1)]); // prettier-ignore
+    expect([first[0]?.verification_id, second[0]?.verification_id].sort()).toEqual([mine.id, theirs.id].sort()); // prettier-ignore
   });
 
   it("the secret and the id of a customer's verification open nothing here", async () => {

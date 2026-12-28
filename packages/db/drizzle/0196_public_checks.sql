@@ -15,19 +15,20 @@ ALTER TABLE "verifications" ADD CONSTRAINT "verifications_public_check" CHECK ((
         AND ("verifications"."type" = 'web.page_contains' OR "verifications"."public_check_url" IS NULL)
         AND ("verifications"."public_check_id" IS NULL OR "verifications"."public_check_id" ~ '^[A-Za-z0-9_-]{21}[AQgw]$')
         AND ("verifications"."check_secret_sha256" IS NULL OR "verifications"."check_secret_sha256" ~ '^[0-9a-f]{64}$')
-        AND ("verifications"."public_check_url" IS NULL OR ("verifications"."public_check_url" ~ '^https://[a-z0-9.-]+(/[!-~]*)?$' AND octet_length("verifications"."public_check_url") <= 2048)));
+        AND ("verifications"."public_check_url" IS NULL OR ("verifications"."public_check_url" ~ '^https://([a-z0-9]([a-z0-9-]*[a-z0-9])?[.])+[a-z]([a-z0-9-]*[a-z0-9])?(/[!-~]*)?$' AND octet_length("verifications"."public_check_url") <= 2048)));
 --> statement-breakpoint
 -- Hand-written from here. ADR-038: checks of a public page without an account.
 -- * One organization holds every such check, with one user, the system actor. It has no person, key
 --   or session, so nobody signs in to it and no request can name it (hard rule 2). `internal` keeps it
 --   out of the public numbers. verifications_public_check (above) ties the type to this organization
 --   both ways: no other org has such a row, and this one has no other.
--- * The address stays 90 days, or until the asker withdraws the check; then it only becomes null. The
---   public id and the hash of the asker's secret never change.
+-- * The address stays 90 days, or until the asker withdraws the check or its host is refused; then it
+--   only becomes null. The public id and the hash of the asker's secret never change.
 -- * public_check_refused_hosts: no tenant data. Only the owner reads and writes it.
--- * Four functions are replaced, each with its last body and one change for this type:
+-- * Six functions are replaced, each with its last body and one change for this type:
 --   verification_payload_core (0163), verification_publishable and stamp_verification_publication
---   (0185), claim_verification_job (0153). Owner and grants stay.
+--   (0185), claim_verification_job (0153), record_verification_read (0154), evidence_pack_signable
+--   (0177). Owner and grants stay.
 INSERT INTO "organizations" ("id", "kind", "name", "internal")
   VALUES ('00000000-0000-4000-8000-000000000038', 'platform', 'Levyrail public checks', true);
 --> statement-breakpoint
@@ -63,7 +64,7 @@ LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   IF TG_OP = 'INSERT' THEN
     IF NEW.type = 'web.page_contains'
-       AND (NEW.public_check_url IS NULL OR NEW.rechecks_of IS NOT NULL OR NEW.tier <> 'lite'
+       AND (NEW.public_check_url IS NULL OR NEW.rechecks_of IS NOT NULL OR NEW.tier <> 'lite' OR NEW.provider <> 'web'
             OR num_nonnulls(NEW.object_id, NEW.account_id, NEW.external, NEW.api_key_id) > 0) THEN
       RAISE EXCEPTION 'verifications: a check of a public page has an address, and no object, account, key or external id'
         USING ERRCODE = 'check_violation';
@@ -74,8 +75,9 @@ BEGIN
      OR (NEW.public_check_url IS DISTINCT FROM OLD.public_check_url
          AND (NEW.public_check_url IS NOT NULL
               OR (OLD.created_at > pg_catalog.clock_timestamp() - interval '90 days'
-                  AND public.public_check_withdrawn(OLD.id) IS NOT TRUE))) THEN
-    RAISE EXCEPTION 'verifications: a check keeps its id and secret, and its address for 90 days or until withdrawn'
+                  AND public.public_check_withdrawn(OLD.id) IS NOT TRUE
+                  AND NOT public.public_check_host_refused(public.public_check_host(OLD.public_check_url))))) THEN
+    RAISE EXCEPTION 'verifications: a check keeps its id and secret, and its address for 90 days, until withdrawn or its host refused'
       USING ERRCODE = 'restrict_violation';
   END IF;
   RETURN NEW;
@@ -250,14 +252,129 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
+-- 0154's body; new: the job of a check of a public page is recorded by record_public_check only.
+CREATE OR REPLACE FUNCTION record_verification_read(p_job uuid, p_claim uuid, p_checks jsonb, p_verdict text,
+  p_code text, p_failed text, p_matched_by text, p_object_key text)
+RETURNS TABLE (outcome text, duplicate_of uuid)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  j public.verification_jobs%ROWTYPE;
+  v public.verifications%ROWTYPE;
+  c jsonb;
+  now_ timestamptz := pg_catalog.clock_timestamp();
+  reads integer;
+  dup uuid;
+  verdict_ text := p_verdict;
+  failed_ok boolean := p_verdict = 'MISMATCH' OR coalesce(p_code = 'object_older_than_token', false);
+BEGIN
+  SELECT * INTO j FROM public.verification_jobs x WHERE x.id = p_job FOR UPDATE;
+  IF NOT FOUND OR p_claim IS NULL OR j.org_id = '00000000-0000-4000-8000-000000000038' OR j.status <> 'claimed' OR j.claim_token IS DISTINCT FROM p_claim
+     OR j.lease_until <= now_ THEN
+    RAISE EXCEPTION 'verification job %: not a live claim for this token', p_job
+      USING ERRCODE = 'lock_not_available';
+  END IF;
+  SELECT * INTO v FROM public.verifications y WHERE y.id = j.verification_id FOR UPDATE;
+  IF v.state <> 'reading' THEN
+    RAISE EXCEPTION 'verification %: the verdict is already written', v.id USING ERRCODE = 'restrict_violation';
+  END IF;
+  -- the closed table of §3.3 (#1862); a NULL anywhere is a refusal, never a pass
+  IF coalesce(p_verdict NOT IN ('VERIFIED', 'MISMATCH', 'NOT_FOUND', 'PENDING', 'UNVERIFIABLE')
+       OR (p_verdict = 'VERIFIED') <> (p_code IS NULL)
+       OR (p_verdict = 'VERIFIED' AND p_matched_by IS NULL)
+       OR (p_verdict = 'MISMATCH' AND p_code NOT IN ('title', 'status', 'text', 'properties', 'wrong_parent', 'author', 'amount', 'currency'))
+       OR (p_verdict = 'NOT_FOUND' AND p_code NOT IN ('item_not_found', 'page_not_found', 'reported_not_in_channel', 'reported_not_in_payment'))
+       OR (p_verdict = 'PENDING' AND p_code NOT IN ('pending', 'not_published', 'provider_unavailable'))
+       OR (failed_ok AND p_failed IS DISTINCT FROM p_code) OR (NOT failed_ok AND p_failed IS NOT NULL), true) THEN
+    RAISE EXCEPTION 'record_verification_read: verdict % with code % is not in the table of §3.3', p_verdict, p_code
+      USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  IF p_checks IS NULL OR pg_catalog.jsonb_typeof(p_checks) <> 'array'
+     OR pg_catalog.jsonb_array_length(p_checks) > 32 THEN
+    RAISE EXCEPTION 'record_verification_read: checks are an array of at most 32' USING ERRCODE = 'check_violation';
+  END IF;
+  FOR c IN SELECT * FROM pg_catalog.jsonb_array_elements(p_checks) LOOP
+    INSERT INTO public.verification_checks (id, org_id, verification_id, job_id, "check", result, code,
+        evidence, checked_at, recorded_at)
+      VALUES (pg_catalog.gen_random_uuid(), v.org_id, v.id, j.id, c ->> 'check', c ->> 'result',
+        c ->> 'code', c -> 'evidence', (c ->> 'checked_at')::timestamptz, now_);
+  END LOOP;
+  -- Rule 6: a pass needs stored reads of this job, every one a pass with evidence, judged against
+  -- the payload (an erased one is never a pass, §3.5).
+  IF verdict_ = 'VERIFIED' AND NOT (
+       EXISTS (SELECT 1 FROM public.verification_checks k WHERE k.job_id = j.id)
+       AND NOT EXISTS (SELECT 1 FROM public.verification_checks k WHERE k.job_id = j.id
+                        AND (k.result <> 'pass' OR k.evidence = '{}'::jsonb))
+       AND v.payload IS NOT NULL AND v.payload <> '{"erased":true}'::jsonb) THEN
+    RAISE EXCEPTION 'record_verification_read: VERIFIED needs reads of this job that all passed'
+      USING ERRCODE = 'check_violation';
+  END IF;
+  -- a MISMATCH names a failed check of this job
+  IF verdict_ = 'MISMATCH' AND NOT EXISTS (SELECT 1 FROM public.verification_checks k
+       WHERE k.job_id = j.id AND k.result = 'fail' AND k.code = p_code) THEN
+    RAISE EXCEPTION 'record_verification_read: MISMATCH needs a failed check of this job with its code'
+      USING ERRCODE = 'check_violation';
+  END IF;
+  UPDATE public.verification_jobs x SET status = 'done', lease_until = NULL, claim_token = NULL
+   WHERE x.id = j.id;
+  IF verdict_ = 'PENDING' AND v.tier = 'full' THEN
+    SELECT count(*)::int INTO reads FROM public.verification_jobs x WHERE x.verification_id = v.id;
+    IF reads <= 3 THEN
+      INSERT INTO public.verification_jobs (id, org_id, verification_id, status, run_after, claims, created_at)
+        VALUES (pg_catalog.gen_random_uuid(), v.org_id, v.id, 'queued',
+                now_ + (ARRAY[interval '2 minutes', interval '5 minutes', interval '15 minutes'])[reads], 0, now_);
+      outcome := 'reread'; duplicate_of := NULL;
+      RETURN NEXT;
+      RETURN;
+    END IF;
+    verdict_ := 'UNVERIFIABLE';
+  END IF;
+  IF verdict_ = 'VERIFIED' AND p_object_key IS NOT NULL THEN
+    -- one decision at a time per object (§3.4): a concurrent VERIFIED of it waits, then sees this one
+    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+      'verification_object:' || v.org_id::text || ':' || v.provider || ':' || p_object_key, 0));
+    SELECT d.id INTO dup FROM public.verifications d
+     WHERE d.org_id = v.org_id AND d.provider = v.provider AND d.object_key = p_object_key
+       AND d.account_id IS NOT DISTINCT FROM v.account_id
+       AND d.verdict = 'VERIFIED' AND d.decided_at >= now_ - interval '30 days'
+       AND coalesce(d.rechecks_of, d.id) <> coalesce(v.rechecks_of, v.id)
+       AND (v.agent_id IS NULL OR d.agent_id = v.agent_id)
+     ORDER BY d.decided_at, d.id
+     LIMIT 1;
+  END IF;
+  UPDATE public.verifications y
+     SET state = 'done', verdict = verdict_, code = p_code,
+         failed = p_failed,
+         matched_by = p_matched_by, object_key = p_object_key, duplicate_of = dup, payload = NULL
+   WHERE y.id = v.id;
+  INSERT INTO public.verification_events (id, org_id, verification_id, type, data, occurred_at)
+    VALUES (pg_catalog.gen_random_uuid(), v.org_id, v.id, 'verify_only.completed',
+            pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object(
+              'verdict', verdict_, 'code', p_code, 'duplicate_of', dup)), now_);
+  outcome := 'done'; duplicate_of := dup;
+  RETURN NEXT;
+END
+$$;
+--> statement-breakpoint
+-- 0177's body; new: no evidence pack for a check of a public page. Nobody has an account to ask for it.
+CREATE OR REPLACE FUNCTION evidence_pack_signable(p_action uuid, p_verification uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT EXISTS (SELECT 1 FROM public.actions a WHERE a.id = p_action AND a.sandbox IS FALSE
+                    AND a.execution_status IN ('SUCCEEDED', 'FAILED', 'UNKNOWN'))
+      OR EXISTS (SELECT 1 FROM public.verifications v WHERE v.id = p_verification AND v.state = 'done'
+                    AND v.type <> 'web.page_contains')
+$$;
+--> statement-breakpoint
 -- The functions. None takes an organization: the system one is fixed here (hard rule 2).
 --
 -- create_public_check (the app, no org in the session): the check in `reading`, its event and its job
 -- in one transaction (hard rule 3). The route has checked the request and taken its own counts; the
--- database keeps a last ceiling, whatever the route does: 1,000 checks in 24 hours and 50 of one
--- host (`www.` is the same site; one whose address is cleared no longer counts for it), under a lock. Errors: LRC01 host_refused, LRC02
--- public_check_ceiling; nothing is stored. request_sha256 is over the address and expected_sha256,
--- never over the text: a plain hash of a short text could be guessed.
+-- database keeps a last ceiling, whatever the route does: 1,000 checks a UTC day and 50 of one site
+-- (`www.` is the same site). The two counters are rows of rate_limit_buckets, by hash, dropped with
+-- their day; one caller at a time holds them, and a refusal undoes its own count. A withdrawal gives
+-- nothing back. Errors: LRC01 host_refused, LRC02 public_check_ceiling; nothing is stored.
+-- request_sha256 is over the address and expected_sha256, never over the text: a plain hash of a short
+-- text could be guessed. The form of the address is checked here first, so that the CHECK's own error,
+-- which carries the row, does not come up.
 CREATE FUNCTION create_public_check(p_id uuid, p_public_id text, p_url text, p_contains text,
                                     p_expected_sha256 text, p_secret_sha256 text)
 RETURNS timestamptz
@@ -266,23 +383,31 @@ DECLARE
   org constant uuid := '00000000-0000-4000-8000-000000000038';
   actor constant uuid := '00000000-0000-4000-8000-000000000138';
   host constant text := public.public_check_host(p_url);
-  site constant text := pg_catalog.regexp_replace(host, '^www[.]', '');
-  now_ timestamptz;
+  now_ constant timestamptz := pg_catalog.clock_timestamp();
+  counter record;
+  n integer;
 BEGIN
-  IF (pg_catalog.char_length(p_contains) BETWEEN 20 AND 500) IS NOT TRUE THEN
-    RAISE EXCEPTION 'create_public_check: a text of 20 to 500 characters' USING ERRCODE = 'invalid_parameter_value';
+  IF (pg_catalog.char_length(p_contains) BETWEEN 20 AND 500 AND pg_catalog.octet_length(p_url) <= 2048
+      AND p_url ~ '^https://([a-z0-9]([a-z0-9-]*[a-z0-9])?[.])+[a-z]([a-z0-9-]*[a-z0-9])?(/[!-~]*)?$') IS NOT TRUE THEN
+    RAISE EXCEPTION 'create_public_check: an address of a public name, and a text of 20 to 500 characters'
+      USING ERRCODE = 'invalid_parameter_value';
   END IF;
   IF public.public_check_host_refused(host) THEN
     RAISE EXCEPTION 'host_refused' USING ERRCODE = 'LRC01';
   END IF;
-  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('public_check_create', 0));
-  now_ := pg_catalog.clock_timestamp();
-  IF (SELECT count(*) >= 1000
-          OR count(*) FILTER (WHERE public.public_check_host(v.public_check_url) IN (site, 'www.' || site)) >= 50
-        FROM public.verifications v
-       WHERE v.org_id = org AND v.created_at > now_ - interval '24 hours') THEN
-    RAISE EXCEPTION 'public_check_ceiling' USING ERRCODE = 'LRC02';
-  END IF;
+  FOR counter IN SELECT * FROM (VALUES
+      (1, 'public_check_all:', '', 1000),
+      (2, 'public_check_site:', pg_catalog.regexp_replace(host, '^www[.]', ''), 50)) c (place, kind, of, most) ORDER BY place
+  LOOP
+    INSERT INTO public.rate_limit_buckets AS b (bucket, window_seconds, window_start, count)
+      VALUES (counter.kind || pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(counter.of, 'UTF8')), 'hex'), 86400,
+              pg_catalog.to_timestamp(pg_catalog.floor(extract(epoch FROM now_) / 86400) * 86400), 1)
+      ON CONFLICT (bucket, window_seconds, window_start) DO UPDATE SET count = b.count + 1
+      RETURNING b.count INTO n;
+    IF n > counter.most THEN
+      RAISE EXCEPTION 'public_check_ceiling' USING ERRCODE = 'LRC02';
+    END IF;
+  END LOOP;
   INSERT INTO public.verifications (id, org_id, created_by_user_id, type, provider, since, tier, wait,
       idempotency_key, request_sha256, expected_sha256, payload, state, created_at, public_check_id,
       public_check_url, check_secret_sha256)
@@ -290,13 +415,12 @@ BEGIN
       'user:' || actor::text || ':' || p_id::text,
       pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to('web:' || p_url || ' ' || p_expected_sha256, 'UTF8')), 'hex'),
       p_expected_sha256, pg_catalog.jsonb_build_object('contains', p_contains), 'reading', now_, p_public_id,
-      p_url, p_secret_sha256)
-    RETURNING created_at INTO now_;
+      p_url, p_secret_sha256);
   INSERT INTO public.verification_events (id, org_id, verification_id, type, data, occurred_at)
     VALUES (pg_catalog.gen_random_uuid(), org, p_id, 'verify_only.created', '{"tier":"lite","wait":"sync"}'::jsonb, now_);
   INSERT INTO public.verification_jobs (id, org_id, verification_id, run_after, created_at)
     VALUES (pg_catalog.gen_random_uuid(), org, p_id, now_, now_);
-  RETURN now_;
+  RETURN (SELECT v.created_at FROM public.verifications v WHERE v.id = p_id);
 END
 $$;
 --> statement-breakpoint
@@ -349,7 +473,7 @@ END
 $$;
 --> statement-breakpoint
 -- claim_public_check (the worker): the lane of its own (§2.7), one caller at a time. First it ends every
--- check that will not be read: a lost lease (`read_interrupted`, never read again: hard rule 5),
+-- check that will not be read: a lost lease or a withdrawal (`read_interrupted`; hard rule 5),
 -- the switch off (`switched_off`), a host refused meanwhile (`blocked_host`), 60 seconds without a
 -- start (`timeout`). Then, with the switch on and fewer than two reads running, it gives out the
 -- oldest one. Each check is claimed for a read at most once.
@@ -374,7 +498,7 @@ BEGIN
      ORDER BY x.run_after, x.id FOR UPDATE OF x SKIP LOCKED
   LOOP
     SELECT * INTO STRICT v FROM public.verifications y WHERE y.id = j.verification_id;
-    why := CASE WHEN j.status = 'claimed' THEN 'read_interrupted'
+    why := CASE WHEN j.status = 'claimed' OR public.public_check_withdrawn(v.id) THEN 'read_interrupted'
                 WHEN NOT p_on THEN 'switched_off'
                 WHEN public.public_check_host_refused(public.public_check_host(v.public_check_url)) THEN 'blocked_host'
                 WHEN v.created_at <= now_ - interval '60 seconds' THEN 'timeout' END;
@@ -409,7 +533,7 @@ $$;
 -- record_public_check (the worker, the live claim of the job): the verdict of the one read, by the
 -- closed table of §2.4. The database works out `matched_by` from it, and holds the status of the answer
 -- against it: no verdict on a text without a 200 (hard rule 6). The evidence has the named members
--- only, so no address, path or text gets in. The time of the read is kept within the check's own life.
+-- in their own forms only, so no address, path or text gets in. The time of the read is kept within the check's own life.
 CREATE FUNCTION record_public_check(p_job uuid, p_claim uuid, p_verdict text, p_code text,
                                     p_evidence jsonb, p_checked_at timestamptz)
 RETURNS void
@@ -445,12 +569,21 @@ BEGIN
     RAISE EXCEPTION 'record_public_check: verdict %, code %, status % is not in the table of ADR-038 §2.4',
       p_verdict, p_code, status USING ERRCODE = 'invalid_parameter_value';
   END IF;
+  -- What the evidence may hold, by name and by form; a page that was read has all of its facts.
   IF (pg_catalog.jsonb_typeof(p_evidence) = 'object' AND p_checked_at IS NOT NULL
-      AND p_evidence - ARRAY['fetched_at', 'status', 'type', 'bytes', 'address_class', 'redirects'] = '{}'::jsonb
-      AND NOT EXISTS (SELECT 1 FROM pg_catalog.jsonb_each(p_evidence) e
-                       WHERE pg_catalog.jsonb_typeof(e.value) NOT IN ('string', 'number')
-                          OR pg_catalog.octet_length(e.value::text) > 100)) IS NOT TRUE THEN
-    RAISE EXCEPTION 'record_public_check: not the evidence of a read' USING ERRCODE = 'check_violation';
+      AND NOT EXISTS (
+        SELECT 1 FROM pg_catalog.jsonb_each(p_evidence) e
+         WHERE (CASE e.key
+                  WHEN 'fetched_at' THEN e.value::text ~ '^"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z"$'
+                  WHEN 'status' THEN e.value::text ~ '^[1-5][0-9]{2}$'
+                  WHEN 'type' THEN e.value IN ('"text/html"', '"text/plain"')
+                  WHEN 'bytes' THEN e.value::text ~ '^[0-9]{1,7}$'
+                  WHEN 'redirects' THEN e.value::text ~ '^[0-3]$'
+                  WHEN 'address_class' THEN e.value IN ('"public"', '"dev_allowed"')
+                END) IS NOT TRUE)
+      AND (NOT matched OR p_evidence ? 'fetched_at')
+      AND (NOT matched OR p_evidence ?& ARRAY['type', 'bytes'] OR coalesce(p_code IN ('content_type', 'charset'), false))) IS NOT TRUE THEN
+    RAISE EXCEPTION 'record_public_check: not the evidence of this read' USING ERRCODE = 'check_violation';
   END IF;
   SELECT v.created_at INTO STRICT asked_at FROM public.verifications v WHERE v.id = j.verification_id;
   PERFORM public.public_check_decide(j.id, p_verdict, p_code, CASE WHEN matched THEN 'reported' END, p_evidence,
@@ -501,7 +634,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
     FROM public.public_verification(p_public_id) p JOIN public.verifications v ON v.id = p.verification_id;
 $$;
 --> statement-breakpoint
--- expire_public_checks (the worker): clears the addresses whose 90 days are over; how many it cleared.
+-- expire_public_checks (the worker): clears the addresses of ended checks whose 90 days are over or
+-- whose host is refused now; how many it cleared.
 CREATE FUNCTION expire_public_checks(p_limit integer) RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -513,7 +647,9 @@ BEGIN
   UPDATE public.verifications y SET public_check_url = NULL
    WHERE y.id IN (SELECT v.id FROM public.verifications v
                    WHERE v.public_check_url IS NOT NULL AND v.state = 'done'
-                     AND v.created_at <= pg_catalog.clock_timestamp() - interval '90 days'
+                     AND (v.created_at <= pg_catalog.clock_timestamp() - interval '90 days'
+                          OR EXISTS (SELECT 1 FROM public.public_check_refused_hosts)
+                             AND public.public_check_host_refused(public.public_check_host(v.public_check_url)))
                    ORDER BY v.created_at LIMIT p_limit FOR UPDATE SKIP LOCKED);
   GET DIAGNOSTICS n = ROW_COUNT;
   RETURN n;

@@ -1,5 +1,5 @@
 {
-  "id": "cc4c9864-bea9-41d6-ae8a-e8741b8c5e70",
+  "id": "4181ba3f-3b2c-4f13-b5c1-b65fda9e95f7",
   "prevId": "8bec0b08-ebbd-417f-852b-d5e0951960b7",
   "version": "7",
   "dialect": "postgresql",
@@ -19813,7 +19813,7 @@
         },
         "verifications_public_check": {
           "name": "verifications_public_check",
-          "value": "(\"verifications\".\"type\" = 'web.page_contains') = (\"verifications\".\"org_id\" = '00000000-0000-4000-8000-000000000038'::uuid)\n        AND (\"verifications\".\"type\" = 'web.page_contains') = (\"verifications\".\"public_check_id\" IS NOT NULL)\n        AND (\"verifications\".\"type\" = 'web.page_contains') = (\"verifications\".\"check_secret_sha256\" IS NOT NULL)\n        AND (\"verifications\".\"type\" = 'web.page_contains' OR \"verifications\".\"public_check_url\" IS NULL)\n        AND (\"verifications\".\"public_check_id\" IS NULL OR \"verifications\".\"public_check_id\" ~ '^[A-Za-z0-9_-]{21}[AQgw]$')\n        AND (\"verifications\".\"check_secret_sha256\" IS NULL OR \"verifications\".\"check_secret_sha256\" ~ '^[0-9a-f]{64}$')\n        AND (\"verifications\".\"public_check_url\" IS NULL OR (\"verifications\".\"public_check_url\" ~ '^https://[a-z0-9.-]+(/[!-~]*)?$' AND octet_length(\"verifications\".\"public_check_url\") <= 2048))"
+          "value": "(\"verifications\".\"type\" = 'web.page_contains') = (\"verifications\".\"org_id\" = '00000000-0000-4000-8000-000000000038'::uuid)\n        AND (\"verifications\".\"type\" = 'web.page_contains') = (\"verifications\".\"public_check_id\" IS NOT NULL)\n        AND (\"verifications\".\"type\" = 'web.page_contains') = (\"verifications\".\"check_secret_sha256\" IS NOT NULL)\n        AND (\"verifications\".\"type\" = 'web.page_contains' OR \"verifications\".\"public_check_url\" IS NULL)\n        AND (\"verifications\".\"public_check_id\" IS NULL OR \"verifications\".\"public_check_id\" ~ '^[A-Za-z0-9_-]{21}[AQgw]$')\n        AND (\"verifications\".\"check_secret_sha256\" IS NULL OR \"verifications\".\"check_secret_sha256\" ~ '^[0-9a-f]{64}$')\n        AND (\"verifications\".\"public_check_url\" IS NULL OR (\"verifications\".\"public_check_url\" ~ '^https://([a-z0-9]([a-z0-9-]*[a-z0-9])?[.])+[a-z]([a-z0-9-]*[a-z0-9])?(/[!-~]*)?$' AND octet_length(\"verifications\".\"public_check_url\") <= 2048))"
         }
       },
       "isRLSEnabled": false

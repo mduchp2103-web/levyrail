@@ -1,6 +1,6 @@
 // The schema of a check of a public page without an account (ADR-038), beside two customer orgs:
 // whose rows may be of its type, what of a row may change, and what the four replaced functions do
-// for it. Its own functions come with the next migration, so rows are written here by the owner.
+// for it. Rows are written here by the owner; its own functions are in public-check.pg.test.ts.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -33,17 +33,21 @@ describePg("a check of a public page, the schema (ADR-038, real Postgres)", () =
     publicId: string | null;
     secret: string | null;
     object: string | null;
+    tier: string;
+    provider: string;
+    rechecks: string | null;
+    external: string | null;
   }
   const insert = async (over: Partial<Row> = {}) => {
-    const r: Row = { org: PUBLIC_CHECK_ORG, user: PUBLIC_CHECK_ACTOR, type: "web.page_contains", url: URL_, publicId: publicId(), secret: H2, object: null, ...over }; // prettier-ignore
+    const r: Row = { org: PUBLIC_CHECK_ORG, user: PUBLIC_CHECK_ACTOR, type: "web.page_contains", url: URL_, publicId: publicId(), secret: H2, object: null, tier: "lite", provider: "web", rechecks: null, external: null, ...over }; // prettier-ignore
     const id = randomUUID();
     await pgx.admin
       .execute(sql`insert into verifications (id, org_id, created_by_user_id, type, provider,
         object_id, since, tier, wait, idempotency_key, request_sha256, expected_sha256, payload, state, created_at,
-        public_check_id, public_check_url, check_secret_sha256)
-      values (${id}::uuid, ${r.org}::uuid, ${r.user}::uuid, ${r.type}, 'web', ${r.object}, now(), 'lite', 'sync',
+        public_check_id, public_check_url, check_secret_sha256, rechecks_of, external)
+      values (${id}::uuid, ${r.org}::uuid, ${r.user}::uuid, ${r.type}, ${r.provider}, ${r.object}, now(), ${r.tier}, 'sync',
         ${`user:${r.user}:${id}`}, ${H}, ${H}, '{"contains":"The library is open today"}'::jsonb, 'reading', now(),
-        ${r.publicId}, ${r.url}, ${r.secret})`);
+        ${r.publicId}, ${r.url}, ${r.secret}, ${r.rechecks}::uuid, ${r.external}::jsonb)`);
     return { id, publicId: r.publicId ?? "" };
   };
   const refusal = async (p: Promise<unknown>): Promise<string> => {
@@ -107,6 +111,9 @@ describePg("a check of a public page, the schema (ADR-038, real Postgres)", () =
       expect(await refusal(insert(over)), JSON.stringify(over).slice(0, 60)).toBe("verifications_public_check"); // prettier-ignore
     for (const over of [{ url: null }, { object: "x" }])
       expect(await refusal(insert(over))).toContain("has an address, and no object");
+    // nor may it be a deeper check, a re-check, or carry a caller's id
+    for (const [column, value] of [["tier", "full"], ["provider", "notion"], ["external", '{"source":"n8n"}']] as const) // prettier-ignore
+      expect(await refusal(insert({ [column]: value })), column).toContain("has an address, and no object"); // prettier-ignore
     const one = await insert();
     expect(await refusal(insert({ publicId: one.publicId }))).toBe("verifications_public_check_id_unique"); // prettier-ignore
   });
