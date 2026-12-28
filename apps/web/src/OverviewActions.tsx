@@ -2,6 +2,7 @@ import { actionTypeWords, hasTypeWords } from "./action-type-words.js";
 import type { ActionStatus } from "./levyrail-api.js";
 import { noAccessState, LoadFailed, NoAccess } from "./PageState.js";
 import type { PlannedApi } from "./planned.js";
+import { rateLimitedLine } from "./rate-limited.js";
 import { useRead } from "./read-cache.js";
 import { Link } from "./router.js";
 import { StatusBadge } from "./ui/Badge.js";
@@ -18,9 +19,14 @@ type Load = readonly ActionStatus[] | "loading" | "failed" | "no-role" | "no-sco
  * (api-spec §4.9); anything else claimed as VERIFIED reads UNKNOWN (hard rule 6).
  */
 
+/** Decisions after which an action never runs; one still queued was withdrawn (F8-8). */
+const ENDED = new Set(["DENIED", "REJECTED", "EXPIRED", "INVALIDATED", "CANCELLED"]);
+
 export function resultOf(a: ActionStatus): string {
   const { authorization, execution } = a.status;
   if (execution === "NOT_STARTED") return authorization;
+  // Withdrawn while queued (0028): it will never run, so the decision is its result.
+  if (execution === "QUEUED" && ENDED.has(authorization)) return authorization;
   if (execution !== "SUCCEEDED") return execution;
   return shownVerification(a);
 }
@@ -116,7 +122,9 @@ export function OverviewActions({
       {rows === "no-role" || rows === "no-scope" ? (
         <NoAccess what="the actions" reason={rows === "no-role" ? "role" : "scope"} />
       ) : rows === "failed" ? (
-        <LoadFailed onRetry={read}>Could not load the actions.</LoadFailed>
+        <LoadFailed onRetry={read}>
+          {(r.kind === "failed" && rateLimitedLine(r.error)) || "Could not load the actions."}
+        </LoadFailed>
       ) : (
         <Table
           caption={title}

@@ -366,6 +366,10 @@ describePg("only the worker's role records a verification (0107, real Postgres)"
         what: "finish_confirmation_mail(uuid,integer,text,text,integer)",
         privilege: "EXECUTE",
       },
+      {
+        what: "note_site_read(uuid,uuid,boolean,timestamp with time zone,integer)",
+        privilege: "EXECUTE",
+      },
       { what: "queue_anchor_build()", privilege: "EXECUTE" },
       { what: "queue_weekly_report(uuid)", privilege: "EXECUTE" },
       { what: "receipt_sign_input(uuid,uuid)", privilege: "EXECUTE" },

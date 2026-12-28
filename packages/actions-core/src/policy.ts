@@ -1,3 +1,4 @@
+import { tooManyMarks } from "@levyrail/contracts";
 import { PolicyDocument, type PolicyCondition, type PolicyRule } from "@levyrail/contracts/api";
 import {
   ACTION_TYPE_PATTERN,
@@ -63,6 +64,42 @@ function hostMatches(pattern: string, host: string): boolean {
  */
 const UNCOMPARABLE_PATH = /%2e|%2f|%5c|%25|\\|;|%(?![0-9a-f]{2})/i;
 
+/** A control character escaped (`%00` to `%1f`, `%7f`): no prefix is compared with it (L1-2). */
+const CONTROL_ESCAPE = /%(?:[01][0-9a-f]|7f)/i;
+
+/**
+ * A decoded character a server may drop or fold (R7API-4): a control (C0 and C1), a format
+ * character (bidi overrides and isolates, zero-width characters, U+FEFF), any other default
+ * ignorable character (variation selectors, U+034F, the Hangul fillers), a separator other than
+ * the plain space U+0020 (U+00A0, U+2028, U+2029 and the other spaces), or a slash look-alike
+ * that best-fit conversion maps to `/` (U+2044, U+2215, U+29F8).
+ */
+const DROPPED_OR_FOLDED =
+  /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\u2044\u2215\u29f8]/u;
+
+/**
+ * True when no prefix can be compared with this path: the forms above, an escaped control
+ * character, escapes that are not valid UTF-8 (overlong `%c0%ae` is `.` to a broken decoder;
+ * L1-2), or a decoded path with a character a server may drop or fold, or that NFKC changes
+ * (fullwidth `／` and `．` are `/` and `.` to a server that normalises; R7API-4).
+ * `decodeURIComponent` refuses exactly the escapes that are not valid UTF-8.
+ */
+function uncomparable(path: string): boolean {
+  if (UNCOMPARABLE_PATH.test(path) || CONTROL_ESCAPE.test(path)) return true;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(path);
+  } catch {
+    return true;
+  }
+  // too many marks in a row to normalise: not compared either
+  return (
+    DROPPED_OR_FOLDED.test(decoded) ||
+    tooManyMarks(decoded) ||
+    decoded.normalize("NFKC") !== decoded
+  );
+}
+
 /**
  * The one normalisation of docs/api-spec-v1.md §4.5, applied to both sides: an escape of an
  * unreserved character is decoded (`%61` is `a`), the hex of every other escape is upper-cased.
@@ -105,7 +142,7 @@ function targetMatches(
   if ((c.hosts ?? []).some((h) => hostMatches(h, url.hostname))) return "match";
   if (c.url_prefixes === undefined) return "no";
   const rawPath = target.url.split(/[?#]/, 1)[0] ?? "";
-  if (UNCOMPARABLE_PATH.test(rawPath) || UNCOMPARABLE_PATH.test(url.pathname)) return "unknown";
+  if (uncomparable(rawPath) || uncomparable(url.pathname)) return "unknown";
   if (url.pathname.includes("//")) return "unknown";
   const path = normalisedPath(url.pathname);
   return c.url_prefixes.some((p) => prefixMatches(p, url, path)) ? "match" : "no";
