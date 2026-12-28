@@ -247,7 +247,13 @@ function prefixPlace(prefix: string, alone: boolean): PolicyTextPart[] {
     url.hostname === host &&
     url.port === (port === defaultPort ? "" : (port ?? "")) &&
     base === path.replace(/\/$/, "");
-  const uncomparable = [";", "%25"].filter((s) => path.includes(s));
+  // The evaluator's forms a stored path itself can hold (spec-policy-evaluator, L1-2): a path with
+  // one of them can never be compared, so no target matches this entry by prefix.
+  const uncomparable: PolicyTextPart[][] = [
+    ...[";", "%25"].filter((s) => path.includes(s)).map((s) => [code(s)]),
+    ...(CONTROL_ESCAPE.test(path) ? [[text("an escaped control character")]] : []),
+    ...(validUtf8Escapes(path) ? [] : [[text("escapes that are not valid UTF-8")]]),
+  ];
   return [
     code(shown),
     ...(same ? [] : [text(" (read as "), code(read), text(")")]),
@@ -269,7 +275,7 @@ function prefixPlace(prefix: string, alone: boolean): PolicyTextPart[] {
           text(
             "; no target can match this entry by prefix: this path and every path below it have ",
           ),
-          ...uncomparable.flatMap((s, i) => [...(i > 0 ? [text(" and ")] : []), code(s)]),
+          ...uncomparable.flatMap((s, i) => [...(i > 0 ? [text(" and ")] : []), ...s]),
           text(", which cannot be compared"),
         ]),
   ];
@@ -324,6 +330,18 @@ const WHOLE_TARGET =
   "or password in the URL, a scheme other than http or https, a target host that is not the " +
   "URL's host and port, or a host name that ends with a dot";
 /** Fresh parts on each call: a line never shares a part object with another line. */
+/** An escaped control character (`%00` to `%1f`, `%7f`), as the evaluator reads it (L1-2). */
+const CONTROL_ESCAPE = /%(?:[01][0-9a-f]|7f)/i;
+/** Whether every escape of a path decodes as UTF-8 (the evaluator's `decodeURIComponent` test). */
+const validUtf8Escapes = (path: string): boolean => {
+  try {
+    decodeURIComponent(path);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 const uncomparablePath = (): PolicyTextPart[] => [
   text("the target's URL before "),
   code("?"),
@@ -339,9 +357,15 @@ const uncomparablePath = (): PolicyTextPart[] => [
   code("\\"),
   text(" or "),
   code("%"),
-  text(", or a "),
+  text(", a "),
   code("%"),
-  text(" without two hex digits, or its path has "),
+  text(" without two hex digits, an escaped control character ("),
+  code("%00"),
+  text(" to "),
+  code("%1f"),
+  text(", "),
+  code("%7f"),
+  text(") or escapes that are not valid UTF-8, or its path has "),
   code("//"),
 ];
 
