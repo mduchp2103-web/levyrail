@@ -1373,6 +1373,13 @@
       "when": 1798417153233,
       "tag": "0195_confirmation_cap",
       "breakpoints": true
+    },
+    {
+      "idx": 196,
+      "version": "7",
+      "when": 1798443407298,
+      "tag": "0196_owner_totals",
+      "breakpoints": true
     }
   ]
 }
