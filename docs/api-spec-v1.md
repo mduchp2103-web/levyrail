@@ -130,6 +130,9 @@ client the credential does not allow is the same generic 404 (§6.3a).
   spelling and an idempotent retry has one fingerprint; `"00"`, `"-0"`, `"1e3"` and `" 1"` are
   `400`. Response amounts can be negative where the field says so (an overdrawn `available`).
 - Text is normalised to NFC with LF line ends before length limits apply and before it is hashed.
+  In a proposal, a run of more than 64 combining marks in a row, as sent or after NFC, is
+  refused: in a managed `title` or `content` it is `400 validation_failed`, and in any string or
+  key of a generic payload `422 invalid_payload`. Other free text is not limited this way.
 - **Requests are strict:** an unknown field is `400 validation_failed`. **Responses may gain
   fields** (§1.9): clients must ignore response fields they do not know.
 
@@ -1005,8 +1008,11 @@ A document that fails any of this is `422 invalid_policy` on publish. Only the c
 - **A condition that cannot be evaluated is read against the caller:** it does not match an `ALLOW`
   rule and it matches a `DENY` or `REQUIRE_APPROVAL` rule. For `url_prefixes` that is a target URL
   whose path contains an encoded `.`, `/`, `\` or `%`, a backslash, a `;`, a `%` not followed by two
-  hex digits or an empty segment (`//`): a server may read such a path as another one, so no prefix
-  is trusted to have matched it (a `DENY` prefix still holds). Host entries are evaluated anyway.
+  hex digits, an escaped control character (`%00` to `%1f`, `%7f`), escapes that are not valid
+  UTF-8 (an overlong `%c0%ae` is `.` to a broken decoder) or an empty segment (`//`): a server may
+  read such a path as another one, so no prefix is trusted to have matched it (a `DENY` prefix
+  still holds). A stored prefix whose path holds one of these forms can match no target by prefix,
+  and its plain text says so. Host entries are evaluated anyway.
 - A path is compared byte for byte after the one normalisation above, so `/Admin` is not `/admin`;
   a `DENY` for a server that treats paths case-insensitively is written as a host rule. A host
   entry names the host on every port.
@@ -3367,7 +3373,9 @@ verification of its own. The contracts are in `packages/contracts/src/api/confir
   in the account org and a row of `approver` or above in the receipt's client org, both read at
   each call. `{ "withdraws": <id> }` withdraws an agency confirmation; it is a new row,
   never an edit. A second agency confirmation while one is active is `409 already_confirmed`; a
-  `withdraws` that names no active agency confirmation is `409 not_withdrawable`. A role below
+  `withdraws` that names no active agency confirmation is `409 not_withdrawable`. A version the agency
+  confirmed ten times, or a client org with 1,000 agency confirmations, in the last 24 hours is `429 rate_limited` with `Retry-After: 86400`; a
+  withdrawal is never refused for it. A role below
   `approver` is `403 insufficient_role`, and a person with no row in the account org is
   `403 not_agency_member` (no `required_role`), both before the receipt is read. When the database is busy (a lock or statement timeout, a serialisation failure or a
   deadlock), the answer is the retryable `503 service_unavailable` with `Retry-After: 1`, and

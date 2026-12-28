@@ -16,6 +16,12 @@ const at = (s: string) => {
   return text.indexOf(s);
 };
 
+it("links the receipt also from an address without its last slash", () => {
+  expect(prompt("https://app.example.com")).toContain(
+    "in place of ID: https://app.example.com/v/ID\n",
+  );
+});
+
 describe("the install prompt starts with a check", () => {
   it("names the two verify tools, before the others", () => {
     expect([...VERIFY_TOOLS]).toEqual(["verify", "get_verification"]);
@@ -30,7 +36,7 @@ describe("the install prompt starts with a check", () => {
 
   it("writes nothing before the person says where, and never twice", () => {
     expect(text).toMatch(/wait for my answer/);
-    expect(text).toMatch(/one that this connection\s+can read/); // else NOT_FOUND for a page that exists
+    expect(text).toMatch(/one that Levyrail's Notion\s+connection can read/); // else NOT_FOUND for a page that exists
     expect(text).toMatch(/do not make the page again/i);
   });
 

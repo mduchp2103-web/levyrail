@@ -245,6 +245,13 @@ describe("get_verification and the instructions", () => {
     expect(r.content[0]?.text).toContain("[levyrail] VERIFIED notion.create_page");
   });
 
+  it("lists the check first: verify, get_verification, then the proposal tools", async () => {
+    const c = await connect(stub(() => Promise.resolve(null)).sdk);
+    const names = (await c.listTools()).tools.map((t) => t.name);
+    expect(names.slice(0, 3)).toEqual(["verify", "get_verification", "propose_action"]);
+    expect(new Set(names).size).toBe(names.length);
+  });
+
   it("tells the model when to call verify, and report_result not to", async () => {
     const c = await connect(stub(() => Promise.resolve(null)).sdk);
     expect(c.getInstructions()).toBe(INSTRUCTIONS);

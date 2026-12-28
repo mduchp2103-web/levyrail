@@ -4,7 +4,7 @@ import { actions, approvals, jobs } from "../schema.js";
 import { ActionError } from "./errors.js";
 import { releaseActionHold } from "./hold-release.js";
 import type { UserPrincipal } from "./principals.js";
-import { stopBeforeDispatch, transition } from "./transitions.js";
+import { lockAction, stopBeforeDispatch, transition } from "./transitions.js";
 import { X402_PAYMENT_ACTION_TYPE, recheckWallet } from "./wallets.js";
 
 const SYSTEM = { kind: "system" } as const;
@@ -33,6 +33,12 @@ export async function decideApproval(
   d: Decision,
   now: Date,
 ): Promise<"approved" | "rejected"> {
+  // R6-14a: the action lock first, as the cancel, the resolution and the job outcomes take it. A
+  // decision that meets a cancel then reads the state the cancel committed (→ not_pending), and a
+  // cancel that meets a decision waits for it and cancels after it. Held to the end of the caller's
+  // transaction (`withOrg`). Not every writer takes this lock: `expire_action` (0053) takes only
+  // the row, so an expiry that commits between this read and the event still ends in a 40001.
+  await lockAction(db, actionId);
   const [a] = await db
     .select()
     .from(actions)
