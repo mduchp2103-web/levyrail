@@ -61,6 +61,26 @@ export function publicPageAddress(
   return { url, host };
 }
 
+/**
+ * The refused hosts of a configuration value: names separated by commas, each in the form a URL gives
+ * it. Each stands for everything under it too, so an owner who writes about `www.example.com` is
+ * entered as `example.com`. Throws `refused_host_invalid` on an entry that is no public name: one
+ * that refuses nothing must not pass in silence.
+ */
+export function refusedHostList(value: string | undefined): ReadonlySet<string> {
+  const hosts = new Set<string>();
+  for (const entry of (value ?? "").split(",").map((e) => e.trim().replace(/\.$/, ""))) {
+    if (entry === "") continue;
+    const read = /[:/?#@*%]/.test(entry)
+      ? { refused: "address_invalid" as const }
+      : publicPageAddress(`https://${entry}/`, { refusedHosts: hosts });
+    if ("refused" in read && read.refused !== "address_host_refused")
+      throw new Error("refused_host_invalid");
+    if ("host" in read) hosts.add(read.host);
+  }
+  return hosts;
+}
+
 export interface PublicPageOptions extends Pick<
   BoundedGetOptions,
   "devPrivateHosts" | "timeoutMs" | "maxBytes" | "ca" | "lookup" | "env"
@@ -78,12 +98,15 @@ export type UnreadCode =
   | "content_type"
   | "charset";
 
-export type PublicPageRead =
+export type PublicPageRead = {
+  /** `dev_allowed` when a local address was read in development; null when no address passed. */
+  readonly addressClass: "public" | "dev_allowed" | null;
+  readonly redirects: number;
+} & (
   | {
       readonly kind: "page";
       readonly host: string;
       readonly status: 200;
-      readonly redirects: number;
       /** Where the page was in the end: origin and path. */
       readonly finalUrl: string;
       readonly type: "text/html" | "text/plain";
@@ -94,19 +117,14 @@ export type PublicPageRead =
       /** False when nothing said where the body ends: text that is missing may have been cut off. */
       readonly wholeBody: boolean;
     }
-  | {
-      readonly kind: "not_found";
-      readonly host: string;
-      readonly status: number;
-      readonly redirects: number;
-    }
+  | { readonly kind: "not_found"; readonly host: string; readonly status: number }
   | {
       readonly kind: "unread";
       readonly code: UnreadCode;
       readonly host: string | null;
       readonly status: number | null;
-      readonly redirects: number;
-    };
+    }
+);
 
 /** The page's own word for its character set, in its first 1,024 bytes and outside a comment. */
 const ownCharset = (body: Buffer) =>
@@ -117,22 +135,30 @@ const ownCharset = (body: Buffer) =>
       .replace(/<!--[^]*?(?:-->|$)/g, ""),
   )?.[1];
 
-/** The text, or null when the character set is unknown or the bytes are not in it: never a guess. */
-function decoded(body: Buffer, named: string | undefined, html: boolean): string | null {
-  const mark = body.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf]))
-    ? "utf-8"
-    : /^(?:fffe|feff)/.exec(body.subarray(0, 2).toString("hex"))?.[0];
-  const label =
-    mark === "fffe"
-      ? "utf-16le"
-      : mark === "feff"
-        ? "utf-16be"
-        : (mark ?? named ?? (html ? ownCharset(body) : undefined) ?? "utf-8");
+function decodeAs(label: string, body: Buffer): string | null {
   try {
     return new TextDecoder(label, { fatal: true }).decode(body);
   } catch {
-    return null;
+    return null; // an unknown name, or bytes that are not in it
   }
+}
+
+/**
+ * The text by the order a browser has: the mark at the start, the header, the page's own word, UTF-8.
+ * Null when the character set is unknown or the bytes are not in it, and when the page's own word is
+ * another one but its letters are good UTF-8: then either could be meant, and this never guesses.
+ */
+function decoded(body: Buffer, named: string | undefined, html: boolean): string | null {
+  const start = body.subarray(0, 3).toString("hex");
+  if (start === "efbbbf") return decodeAs("utf-8", body);
+  if (start.startsWith("fffe")) return decodeAs("utf-16le", body);
+  if (start.startsWith("feff")) return decodeAs("utf-16be", body);
+  if (named !== undefined) return decodeAs(named, body);
+  const own = html ? ownCharset(body) : undefined;
+  // A page whose first letters can be read as this word is not in UTF-16.
+  if (own === undefined || /^utf-?(?:8|16(?:le|be)?)$/i.test(own)) return decodeAs("utf-8", body);
+  if (body.some((byte) => byte > 0x7f) && decodeAs("utf-8", body) !== null) return null;
+  return decodeAs(own, body);
 }
 
 /**
@@ -152,7 +178,14 @@ export async function readPublicPage(
     : { refusedHosts };
   const first = publicPageAddress(address, rules);
   if ("refused" in first)
-    return { kind: "unread", code: first.refused, host: null, status: null, redirects: 0 };
+    return {
+      kind: "unread",
+      code: first.refused,
+      host: null,
+      status: null,
+      redirects: 0,
+      addressClass: null,
+    };
   const { host } = first;
   const twin = host.startsWith("www.") ? host.slice("www.".length) : `www.${host}`;
   const dns = opts.lookup === undefined ? resolverLookup(dnsServers) : undefined;
@@ -163,32 +196,44 @@ export async function readPublicPage(
         ...rest,
         ...(dns !== undefined ? { lookup: dns.lookup } : {}),
         allowedHosts: new Set([host, twin]),
-        acceptUrl: (url) => !("refused" in publicPageAddress(url.href, rules)),
+        acceptUrl: (url) => {
+          // A place in the page is never sent, so a redirect may name one.
+          const page = new URL(url);
+          page.hash = "";
+          return !("refused" in publicPageAddress(page.href, rules));
+        },
         userAgent: PAGE_READER,
         keepHeaders: ["content-encoding", "content-type"],
         withFacts: true,
       },
       "text/html, text/plain;q=0.5",
     );
-    const redirects = read.redirects.length;
+    const trace = {
+      host,
+      redirects: read.redirects.length,
+      addressClass: read.classified ? read.addressClass : null,
+    };
     const unread = (code: UnreadCode, status: number | null = null): PublicPageRead => ({
+      ...trace,
       kind: "unread",
       code,
-      host,
       status,
-      redirects,
     });
     if (read.kind === "error") {
       if (read.error === "http_error")
         return read.status === 404 || read.status === 410
-          ? { kind: "not_found", host, status: read.status, redirects }
+          ? { ...trace, kind: "not_found", status: read.status }
           : unread("http_status", read.status);
       return unread(read.error === "invalid_url" ? "address_invalid" : read.error);
     }
     if (read.status !== 200) return unread("http_status", read.status);
     const repeated = read.facts?.repeatedHeaders ?? [];
     const encoding = read.headers?.["content-encoding"]?.trim().toLowerCase() ?? "";
-    if (repeated.includes("content-encoding") || (encoding !== "" && encoding !== "identity"))
+    if (
+      repeated.includes("content-encoding") ||
+      (encoding !== "" && encoding !== "identity") ||
+      read.facts?.transferCoded === true
+    )
       return unread("compressed", 200);
     const [type = "", ...params] = (read.headers?.["content-type"] ?? "")
       .split(";")
@@ -202,10 +247,9 @@ export async function readPublicPage(
     const text = decoded(read.body, named, kind === "text/html");
     if (text === null) return unread("charset", 200);
     return {
+      ...trace,
       kind: "page",
-      host,
       status: 200,
-      redirects,
       finalUrl: read.finalUrl,
       type: kind,
       text,
