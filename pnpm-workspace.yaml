@@ -11,6 +11,10 @@ packages:
 overrides:
   # drizzle-kit pulls an old esbuild through @esbuild-kit (GHSA-67mh-4wv8-2f99, dev-only).
   "@esbuild-kit/core-utils>esbuild": "^0.25.0"
+  # The lockfile held cross-spawn 7.0.6 (advisories fixed in 7.1.1; one critical, two high; Windows
+  # command-line handling, not reachable: nothing here spawns a child process through it). The
+  # packages that depend on it ask for ^7.0.5, so this keeps the lock on the fixed 7.x line.
+  "cross-spawn@<7.1.1": "^7.1.1"
 
 # The Claude Agent SDK ships the Claude Code CLI as one binary package per platform (about 310 MB
 # each). `packages/claude-agent-sdk` needs only its types, so none of them is installed.
