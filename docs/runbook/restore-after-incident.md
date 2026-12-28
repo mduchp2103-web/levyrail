@@ -126,3 +126,38 @@ forbids. So the order is: the switch, then C1's move, then the worker.
 8. When C1 has read the actions in `UNKNOWN` and the maintainer agrees on #5, C1 turns the switch off.
 9. Write on #5: the time of the backup, the time of the restore, what was lost, and every action
    someone must check by hand.
+
+## 6. If the Render account itself is lost or taken (R9-6)
+
+`render.yaml` does not bring a service back on its own. A Blueprint Sync is never run (services deploy only by
+"Deploy a specific commit"), and a good part of the settings was **typed by hand** in Render and exists in no file
+of the repository. After a lost account, those values come only from the password manager, so keep one line per
+name there, with the value, and check once a month that the list below is still complete.
+
+**Only in Render (not in `render.yaml`).** The names, never the values:
+
+- `levyrail-api`: `DATABASE_URL`, `DATABASE_URL_AUTH`, `LEVYRAIL_OWNER_DATABASE_URL` (when set),
+  `LEVYRAIL_API_KEY_PEPPER`, `LEVYRAIL_SESSION_SECRET`, `LEVYRAIL_IP_HASH_KEY`, `LEVYRAIL_CONNECTOR_SECRET_KEY` and its
+  id `LEVYRAIL_CONNECTOR_SECRET_KEY_ID`, `LEVYRAIL_PII_KEK`, `LEVYRAIL_VERIFY_HASH_KEY`, `LEVYRAIL_TOKEN_KEYS` and
+  `LEVYRAIL_TOKEN_ACTIVE_KID`, `LEVYRAIL_EMAIL_PROVIDER` (with `LEVYRAIL_RESEND_API_KEY` and `LEVYRAIL_EMAIL_FROM`),
+  `LEVYRAIL_TURNSTILE_SECRET`, `LEVYRAIL_APP_ORIGIN`, `LEVYRAIL_RECEIPT_ISSUER`, the two forward secrets
+  (`LEVYRAIL_WEB_FORWARD_SECRET`, `LEVYRAIL_MCP_FORWARD_SECRET`), and every switch that is on (for example
+  `LEVYRAIL_ENV`).
+- `levyrail-worker`: the same `DATABASE_URL`, `LEVYRAIL_PII_KEK`, `LEVYRAIL_TOKEN_KEYS`, `LEVYRAIL_TOKEN_ACTIVE_KID`,
+  `LEVYRAIL_CONNECTOR_SECRET_KEY` and its id, the e-mail values, `LEVYRAIL_RECEIPT_ISSUER`, the receipt signing key
+  `LEVYRAIL_RECEIPT_SIGNING_KEY` with its `LEVYRAIL_RECEIPT_SIGNING_KID`, and `LEVYRAIL_ENV`.
+- `levyrail-migrate`: `MIGRATION_DATABASE_URL` and the login passwords it sets (`LEVYRAIL_RUNTIME_ROLE_PASSWORD`,
+  `LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD`, `LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD` and, when the owner page is on,
+  `LEVYRAIL_OWNER_READ_RUNTIME_ROLE_PASSWORD`).
+
+A value that is **lost** cannot be read back from a service that is gone. The ones that cannot be made again
+(`LEVYRAIL_CONNECTOR_SECRET_KEY`, `LEVYRAIL_PII_KEK`, `LEVYRAIL_TOKEN_KEYS`, `LEVYRAIL_RECEIPT_SIGNING_KEY`,
+`LEVYRAIL_RECEIPT_ISSUER`) are the ones to keep in two places. There is no rotation of the two sealing keys yet
+([pii-key.md](pii-key.md)): a lost key means the connector tokens and webhook secrets sealed under it are
+re-entered by their owners.
+
+**The backup credential can delete.** `levyrail-backup` holds the owner's connection string and an off-site
+credential that can delete (`infra/backup/daily.sh` removes old copies with `rclone deletefile`). Without object
+lock on the bucket, someone who takes the Render account can erase the database and its off-site copies together.
+Turning on object lock (or a second copy under a credential that cannot delete) is a decision for the
+maintainer; until it is made, treat the Render account's login and its second factor as the key to the backups.
