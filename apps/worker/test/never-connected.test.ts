@@ -66,4 +66,25 @@ for (const [name, send] of Object.entries(senders)) {
       fetch(`http://127.0.0.1:${String(port)}/`, init)) as unknown as typeof fetch);
     expect(a).toMatchObject({ outcome: "network_error", stage: "connect" });
   });
+  it(`${name}: the provider reads the request, then the connection breaks: unknown`, async () => {
+    let got = "";
+    const s = createServer((c) => {
+      c.on("error", () => undefined);
+      c.once("data", (d: Buffer) => {
+        got = d.toString();
+        c.resetAndDestroy();
+      });
+    });
+    await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
+    const { port } = s.address() as AddressInfo;
+    try {
+      const a = await send(((_: string, init: RequestInit) =>
+        fetch(`http://127.0.0.1:${String(port)}/`, init)) as unknown as typeof fetch);
+      expect(got).toMatch(/^POST /);
+      expect(a).toMatchObject({ outcome: "network_error", stage: "after_connect" });
+      expect(classifyDelivery(a).result).toBe("unknown");
+    } finally {
+      s.close();
+    }
+  });
 }

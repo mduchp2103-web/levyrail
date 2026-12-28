@@ -19,7 +19,7 @@ const proves = (e: object): boolean => {
   return typeof code === "string" && NOT_CONNECTED.test(code);
 };
 
-/** Whether `fetch` failed before any byte of the request was written. Reads at most five causes. */
+/** Whether `fetch` failed before the request was sent (name, connection, certificate). Reads at most five causes. */
 export const neverConnected = (e: unknown): boolean => {
   let x = e;
   for (let i = 0; i < 5 && isObject(x); i += 1) {
