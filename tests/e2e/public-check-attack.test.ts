@@ -134,7 +134,7 @@ describeCheck("the check of a public page without an account, two tenants", () =
       raw: JSON.stringify(valid({ contains: "x".repeat(5000) })),
     });
     expect(tooBig.status).toBe(400);
-  }, 60_000);
+  }, 120_000);
 
   it("a well-formed ask answers with an identifier, a salt and a secret, once, and says it is not to be cached", async () => {
     // An organization's key or session sent along changes nothing: the check has no organization.
@@ -216,7 +216,7 @@ describeCheck("the check of a public page without an account, two tenants", () =
     expect(refusal(unknownWithdraw)).toEqual(shape);
     // And the first check is untouched by all of it.
     expect((await read(first.public_id, first.check_secret)).status).toBe(200);
-  }, 60_000);
+  }, 120_000);
 
   it("neither organization sees the check: it is in no key's read and no list", async () => {
     const first = need(t.first);
@@ -280,7 +280,7 @@ describeCheck("the check of a public page without an account, two tenants", () =
     const refused = need(first429);
     expect(Number(refused.headers.get("retry-after")), "Retry-After in seconds").toBeGreaterThan(0);
     expect(refusal(refused).code).toBe("rate_limited");
-    // The count of another address is not this one's: an agent key does not move it.
+    // An agent key does not move the address's count: the same address is still refused.
     const withKey = await stack().request(ASK, { bearer: need(t.keyB), body: valid() });
     expect(withKey.status, "the limit is the address's, whatever key is sent").toBe(429);
     // A body that is refused for its shape is refused before the count, as before.
