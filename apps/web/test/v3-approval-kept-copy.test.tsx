@@ -73,7 +73,9 @@ async function firstVisit(cache: ReadCache, fake: FakeApi, id = ACTION_A1) {
       <ActionDetail api={fake} id={id} />
     </ReadCacheProvider>,
   );
-  await screen.findByRole("button", { name: "Approve this version" });
+  await waitFor(() => {
+    expect(approve()?.hasAttribute("disabled")).toBe(false);
+  });
   unmount();
 }
 
@@ -106,7 +108,9 @@ describe("v3 approval page: a kept copy is drawn, decisions wait for fresh reads
     act(() => {
       gates[1]?.open();
     });
-    await screen.findByRole("button", { name: "Approve this version" });
+    await waitFor(() => {
+      expect(approve()?.hasAttribute("disabled")).toBe(false);
+    });
     expect(screen.queryByText("Checking for changes…")).toBeNull();
     expect(approve()?.hasAttribute("disabled")).toBe(false);
     expect(reject()?.hasAttribute("disabled")).toBe(false);
@@ -131,7 +135,9 @@ describe("v3 approval page: a kept copy is drawn, decisions wait for fresh reads
       gates[2]?.open();
       gates[3]?.open();
     });
-    await screen.findByRole("button", { name: "Approve this version" });
+    await waitFor(() => {
+      expect(approve()?.hasAttribute("disabled")).toBe(false);
+    });
     expect(approve()?.hasAttribute("disabled")).toBe(false);
   });
 
@@ -184,7 +190,9 @@ describe("v3 approval page: a kept copy is drawn, decisions wait for fresh reads
       gates[0]?.open();
       gates[1]?.open();
     });
-    await screen.findByRole("button", { name: "Approve this version" });
+    await waitFor(() => {
+      expect(approve()?.hasAttribute("disabled")).toBe(false);
+    });
     fireEvent.click(approve() as HTMLElement);
     // The reload after the decision asks again; the pre-decision copy is not drawn meanwhile.
     expect(screen.queryByText("Checking for changes…")).toBeNull();
