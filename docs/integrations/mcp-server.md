@@ -413,7 +413,7 @@ Tests: `test/confirmations-tool.test.ts`.
 
 A failed call is a tool result with `isError: true` whose text is JSON with `code`, `status` (`null`
 for a network failure), `retryable`, `outcome_unknown`, `attempts`, `idempotency_key` and, when the
-API sent them, `retry_after_seconds`, the field `errors`, `scope` (of a `kill_switch_active`), and
+API sent them, `retry_after_seconds`, `detail` when it is a code such as `invalid_title` (never a sentence), the field `errors`, `scope` (of a `kill_switch_active`), and
 `limit` and `held` (of a `wallet_limit_exceeded`; `held` only for `per_day` or `per_month`, a
 decimal string of atomic units), and `reason` (of a `not_undoable`). It never contains the key, the request body or the URL's
 credentials.
