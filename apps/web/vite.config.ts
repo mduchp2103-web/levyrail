@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
@@ -10,7 +11,17 @@ export default defineConfig({
   // Only VITE_* variables reach the bundle, and only public values may be VITE_* (ADR-002).
   envPrefix: "VITE_",
   server: { proxy: { "/v1": api, "/public": api, "/health": api } },
-  build: { sourcemap: false },
+  build: {
+    sourcemap: false,
+    // Two entries: the dashboard, and the owner's page of totals (ops #5 8137919352), which nothing
+    // in the dashboard imports, so the bundle every customer loads never names it.
+    rolldownOptions: {
+      input: {
+        main: fileURLToPath(new URL("index.html", import.meta.url)),
+        owner: fileURLToPath(new URL("owner.html", import.meta.url)),
+      },
+    },
+  },
   test: {
     environment: "jsdom",
     include: ["test/**/*.test.{ts,tsx}"],

@@ -23,7 +23,12 @@ export type PublishedPolicy = components["schemas"]["PublishPolicyResponse"];
  * before it sends anything again (docs/lev-005/screen-policy.md, PR 2).
  */
 export interface PolicyPublishApi {
-  publishPolicy(document: unknown): Promise<PublishedPolicy>;
+  /**
+   * `ifVersion` is the version the document was made from (`null` for no policy): the server
+   * refuses with `409 policy_version_conflict` when another version is active (R10-F3). The screen
+   * always names it; a caller that leaves it out publishes on top of whatever is there.
+   */
+  publishPolicy(document: unknown, ifVersion?: number | null): Promise<PublishedPolicy>;
 }
 
 /** A path template that must exist in the OpenAPI document. */
@@ -91,10 +96,14 @@ export function createPolicyApi(client: ApiClient): PolicyApi & PolicyPublishApi
       if (!isPolicyVersion(answer)) throw new ApiProblem({ status: 200, code: "invalid_response" });
       return answer;
     },
-    publishPolicy: async (document) => {
-      const answer = await client.request<unknown>("POST", route("/v1/policy/versions"), {
-        document,
-      });
+    publishPolicy: async (document, ifVersion) => {
+      const answer =
+        ifVersion === undefined
+          ? await client.request<unknown>("POST", route("/v1/policy/versions"), { document })
+          : await client.request<unknown>("PUT", route("/v1/policy"), {
+              if_version: ifVersion,
+              document,
+            });
       return readPublished(answer);
     },
   };

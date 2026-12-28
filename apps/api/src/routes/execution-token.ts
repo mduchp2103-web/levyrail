@@ -18,6 +18,7 @@ import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import { notFound, parseBody } from "./actions.js";
 import { agentPrincipal } from "./agent-principal.js";
+import { busyAnswer, databaseBusy } from "./database-busy.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_TTL_SECONDS = 600;
@@ -139,6 +140,7 @@ export function registerExecutionTokenRoute(app: Hono<Env>, deps: ApiDeps): void
       // never answered with a new token.
       if (e instanceof TokenKeyError)
         return fail(c, "service_unavailable", "the signing key of this token is not configured");
+      if (databaseBusy(e)) return busyAnswer(c);
       if (!(e instanceof ExecutionTokenError)) throw e;
       switch (e.code) {
         case "action_not_found":
