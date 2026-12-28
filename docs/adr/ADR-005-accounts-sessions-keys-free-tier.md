@@ -1132,6 +1132,22 @@ the token exists and a new sign-in error code in the closed list of ADR-011 §2.
 
 **Rejected.** (a) Holding the slot until the handler ends, not until the answer: after a database stall the answers would all be refusals for a full budget longer, and the pool timeout above already bounds the abandoned work. (b) A cap per address for slow senders: the web's callers still share one address (§13), so it would refuse everyone behind it. (c) A ceiling per tenant or per key: it needs the credential, which is read after the work this rule must avoid. (d) Queuing the surplus: a queue is the memory growth again. (e) A limit on the size of the request body alone, without receiving it first: the 3,000-request run died on many small requests, not on large ones (a body limit may follow as its own change). (f) Exempting the kill switch: the ceiling comes before the credential is read, so an exempt path would let anyone past it by naming that path; a kill switch call refused for load is sent again, and the ceiling is reached by in-flight work, which ends within the request budget.
 
+## 17. Amendment of 28/12/2026: nothing under `/v1` is kept by a cache (F13-27, F10-3, F8-7)
+
+**Status:** accepted for implementation by the coordinator's rule that every finding of rounds 1 to 4 is fixed or dated (levyrail-ops #5, 8116993404); findings F13-27 (ops #2 8096361861), F10-3 (8091199855) and F8-7 (8093284053). Adds a response header to answers that already exist; no route, table or contract changes.
+
+**The problem.** Several private answers carry no `Cache-Control`: `GET /v1/actions`, `/v1/policy`, `/v1/kill-switch`, `/v1/notifications/settings`, `/v1/wallets/limits`, `/v1/anomaly/*`, `/v1/report/branding`, `/v1/chat/identities`. A browser may keep them and show them again (the back button of a shared computer), and a cache in between may store them. Routes that already say `no-store` (the report, the export, the keys) are not affected; the rest depend on each route's author remembering.
+
+**Decision.**
+
+1. **One rule for the whole prefix.** An answer to a request whose path (decoded, as the router reads it) starts with `/v1/` carries `Cache-Control: no-store` **unless its route set a `Cache-Control` of its own**. It applies to every status: a refusal, a `404`, the `503` of the time budget and of the closed gate, a `500`. A route's own value wins, so an answer that is cacheable on purpose keeps its value. Paths outside `/v1/` (`/health`, `/ready`, `/openapi.json`, `/.well-known/*`, `/public/*`, the anchor and receipt-key lists) are not touched.
+2. **Where.** One middleware in `apps/api/src/app.ts`, at the layer of the security headers (outside the time budget and the limiters), in `apps/api/src/no-store.ts`. The header is set in place; an answer with immutable headers is copied, as for the security headers.
+3. **What it does not do.** It adds no `Vary` (a `no-store` answer is not stored, so the cache key does not matter), changes no status or body, and reads no tenant data (two tenants: not applicable). A new route under `/v1` is covered without anyone remembering it.
+
+**Acceptance (C2).** (a) A `401`, a `404` and the `503` of the time budget under `/v1/` carry `no-store`. (b) A route under `/v1/` that sets `public, max-age=60` keeps it. (c) `/openapi.json` keeps `public, max-age=300` and a `404` outside `/v1/` has no `Cache-Control`. (d) Every existing test of the API still passes.
+
+**Rejected.** (a) Adding the header route by route: that is how eight routes went without it. (b) `no-store` on every path: the public lists are cacheable for five minutes on purpose (§2.11, anchor addresses). (c) `Cache-Control: private`: a cache that honours `private` may still keep the answer in the browser, which is the case of a shared computer.
+
 ## 18. Amendment of 28/12/2026: the owner's page of totals (access and second step)
 
 **Status:** accepted for implementation by the coordinator's assignment (levyrail-ops #5, 8137919352 and 8137951338); design on levyrail-ops #5 (8138073313); the gate (C14, 8138114752, 8138981369) said yes with four changes, which are in the text below. The maintainer asked for one private page with the totals of the whole service (levyrail-ops #5, 8137919352 and 8137951338). This section is only about **who may read it and how**. The read itself (one function, its own database role, totals only) is a database change of its own; the page is a web change of its own. No table of this section.
