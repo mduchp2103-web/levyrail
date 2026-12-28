@@ -25,7 +25,7 @@ export interface CancelKeyActionsResult {
   readonly cancelled: number;
   /**
    * The actions looked at and NOT cancelled: claimed by the worker, decided or given a token in
-   * the meantime. They may still be dispatched; the caller reports them (they are not retried).
+   * the meantime, or still locked when the caller's `lock_timeout` ran out. They may still be dispatched; the caller reports them (they are not retried).
    */
   readonly skipped: readonly string[];
   /** Null: every open action of the key was looked at. Otherwise the cursor for the next call. */

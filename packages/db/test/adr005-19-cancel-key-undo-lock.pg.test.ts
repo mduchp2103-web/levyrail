@@ -112,6 +112,8 @@ describePg(
       const bUndone = await propose("B", 0);
       const bUndo = await propose("B", 0);
       await asPersonsUndo("B", bUndo, bUndone);
+      // A's person reaches nothing of B's key.
+      expect(await cancelAs("A", ten.B.keys[0])).toEqual({ cancelled: 0, skipped: [], next: null });
       const first = await cancelAs("A", ten.A.keys[0]);
       expect(first.cancelled).toBe(2);
       expect(first.skipped).toEqual([]);
