@@ -2382,3 +2382,12 @@ article.is-sending > :not(.decision-bar) {
     animation: none;
   }
 }
+
+/* F13-28: the sign-in link's question. No address, however long, widens the card (C12). */
+.callback-ask strong {
+  overflow-wrap: anywhere;
+}
+.callback-ask .lr-btn.lr-btn {
+  white-space: normal;
+  max-inline-size: 100%;
+}

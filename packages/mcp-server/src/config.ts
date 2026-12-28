@@ -67,10 +67,18 @@ export const REPORT_START_LIMIT_MS = 20_000;
 /** The documented shape (spec §1.2): it also keeps the redaction from matching ordinary text. */
 const KEY_SHAPE = /^lr_(test|live)_[A-Za-z0-9_-]+$/;
 
+/**
+ * The API's address: `LEVYRAIL_API_URL`, else `LEVYRAIL_BASE_URL`, the name that the SDKs' examples
+ * use, so one environment serves both. When both are set, `LEVYRAIL_API_URL` is the one.
+ */
+export const apiUrlOf = (env: Readonly<Record<string, string | undefined>>): string =>
+  env.LEVYRAIL_API_URL || env.LEVYRAIL_BASE_URL || "";
+
 export function loadConfig(env: Readonly<Record<string, string | undefined>>): Config {
-  const baseUrl = env.LEVYRAIL_API_URL ?? "";
+  const baseUrl = apiUrlOf(env);
   const apiKey = env.LEVYRAIL_API_KEY ?? "";
-  if (baseUrl === "") throw new ConfigError("LEVYRAIL_API_URL is not set");
+  if (baseUrl === "")
+    throw new ConfigError("LEVYRAIL_API_URL is not set (LEVYRAIL_BASE_URL is read too)");
   if (apiKey === "") throw new ConfigError("LEVYRAIL_API_KEY is not set");
   if (!KEY_SHAPE.test(apiKey))
     throw new ConfigError(
@@ -84,7 +92,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
   } catch {
     // the key and the limits are valid: only the address can be refused here
     throw new ConfigError(
-      "LEVYRAIL_API_URL must be an https address (or http to localhost) with no user name, query or fragment",
+      "LEVYRAIL_API_URL (or LEVYRAIL_BASE_URL) must be an https address (or http to localhost) with no user name, query or fragment",
     );
   }
 }
