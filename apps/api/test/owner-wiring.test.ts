@@ -163,13 +163,13 @@ describe("ownerFromEnv", () => {
     );
     await expect(r?.readTotals()).rejects.toThrow(); // a rejection, not a throw out of the call
     await expect(r?.readTotals()).rejects.toThrow();
-    // The pool's own limit (QUERY_TIMEOUT_MS) ends a call that never answers; here the pool is a fake,
-    // so the third call stays pending and joins; the contract is that a rejection frees the slot.
+    // A call that never answers is ended by the pool's own limit (owner-wiring-stall.test.ts, a real
+    // pool); here the pool is a fake: the contract is that a throw or a rejection frees the slot.
     onError(new Error("idle canary-pw-77"));
     expect(lines).toEqual(["owner totals pool error"]); // the listener is there, and logs one fixed line
   });
 
-  it("the real pool is made with one connection, a 3 s statement limit and a client limit above it", () => {
+  it("the client's limit is above the statement limit of 3 s and under 5 s", () => {
     expect(QUERY_TIMEOUT_MS).toBeGreaterThan(3_000);
     expect(QUERY_TIMEOUT_MS).toBeLessThanOrEqual(5_000);
   });
