@@ -185,9 +185,9 @@ describe("the client's report (/report/client)", () => {
     render(<ClientReport api={clientApi("a")} now={DEC_8} />);
     const tr = await trOf("type.n2");
     expect(tr.textContent).toContain("Succeeded");
-    expect(tr.textContent).toContain("but the independent read did not match");
-    expect((await trOf("type.n1")).textContent).not.toContain("did not match");
-    expect((await trOf("type.n4")).textContent).not.toContain("did not match");
+    expect(tr.textContent).toContain("but the check did not find what was declared");
+    expect((await trOf("type.n1")).textContent).not.toContain("did not find what was declared");
+    expect((await trOf("type.n4")).textContent).not.toContain("did not find what was declared");
   });
 
   it("shows the 'Read did not match' tile with the agency page's number, and B its own", async () => {
