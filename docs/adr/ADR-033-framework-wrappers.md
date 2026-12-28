@@ -4,6 +4,7 @@
   decisions. Proposed on 23/12/2026. This is pre-debut must-have 2 (levyrail-ops #4, 7886360251).
 - Amended 25/12/2026: §2.4, a framework pause (LangGraph's `interrupt()`) is not a failure
   (levyrail-ops #4, C16 8053621536, C14 8053667378, C11 8053388405).
+- Amended 28/12/2026: §2.3 and §2.5, a refused check also says what is wrong, when the API names it by a code
 - Amended 28/12/2026 (accepted, levyrail-ops #5, 8146392239): §2.3, a spent quota fails the gate in
   both modes of `onNoVerdict`; §2.4, `minVerified` counts verified calls, not objects.
 - Amended 28/12/2026 (accepted, levyrail-ops #5, 8150709470): §2.3 and §2.4, every `429` fails the
@@ -175,7 +176,8 @@ Each mapped call goes through three steps.
 
 **The table is closed.** Any answer that is not one of ADR-032's verdicts and not named above
 (`400 validation_failed`, `404` for an unknown or foreign `account`, `409 idempotency_key_mismatch`,
-any other status) is `NOT_CHECKED` with reason `rejected`, carrying its status and code. A
+any other status) is `NOT_CHECKED` with reason `rejected`, carrying its status and code, and the problem's `detail`
+when it is a code too, such as `invalid_parent` (amended 28/12/2026). A
 `NOT_CHECKED` call never passes the gate except as §2.3's `onNoVerdict: open` allows, and `rejected`
 never does.
 
@@ -328,6 +330,10 @@ After each mapped call the wrapper adds one line to the tool's result:
   holds through ADR-032), and does not wait for the signature. The developer reads the signed
   receipt later with `getVerification()`.
 - **No URL:** ADR-032's answer carries no page URL, so the line carries only the id.
+- **A refusal says what is wrong** (amended 28/12/2026), for example
+  `Levyrail refused the check (422 invalid_payload: invalid_parent)`. The first word is shown only when
+  it has the shape of a code (`[a-z][a-z0-9_]{0,63}`), the second only when it is up to six words of
+  letters joined by underscores, so no key and no sentence fits.
 - **No customer content:** only the type, the verdict, the phrase and the id. Every line that is
   not `VERIFIED` ends with the gate's sentence for its state (§2.4).
 
