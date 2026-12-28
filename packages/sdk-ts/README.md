@@ -16,6 +16,12 @@ then install the tarball.
 own tools, and `client.getVerification(id)` reads the answer again.
 
 ```ts
+import { createClient } from "@levyrail/sdk";
+
+const client = createClient({
+  apiKey: process.env.LEVYRAIL_API_KEY!, // an agent key, not a sandbox one
+  baseUrl: process.env.LEVYRAIL_BASE_URL!,
+});
 const since = new Date(Date.now() - 60_000).toISOString(); // a minute before the write
 const page = await notion.pages.create({ parent: { page_id: parentId }, properties }); // your own call
 
