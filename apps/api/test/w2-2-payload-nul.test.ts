@@ -1,8 +1,6 @@
-// W2-2 (round 6 W2, medium), the payload side: a U+0000 anywhere in a delegated payload, in a value
-// or a key, is `422 invalid_payload` and writes nothing (ADR-006 §2.8: every string and key valid
-// Unicode without U+0000). Before, PostgreSQL refused it at the snapshot insert (`22P05`) and the
-// route answered a `500` marked retryable. A lone surrogate was already refused; it stays so.
-// PGlite, all migrations. Tenants A and B, each with its own budget.
+// W2-2 (round 6 W2, medium), the payload side (ADR-006 §2.8): a delegated proposal holding
+// U+0000 is `422 invalid_payload`, not retryable, and writes nothing. PGlite, all migrations.
+// Tenants A and B, each with its own budget.
 import { actions, actionSnapshots, budgets, costReservations } from "@levyrail/db";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
