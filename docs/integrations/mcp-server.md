@@ -106,7 +106,10 @@ Rules:
    Two keys behind one address each get their own per-key allowance, and share only the broad
    per-address cap. A request is counted only when **every** bucket that applies lets it through: a
    refusal by the address cap spends none of the tenant's own count, and a refusal by the tenant's
-   count spends none of the address cap.
+   count spends none of the address cap. A **quarter** of the address cap is closed to keys the API has not
+   accepted (point 7), so junk keys sent from a hosted client's address leave that much to the
+   accepted keys behind the same address. It helps only a key accepted before, in this process: during
+   such a flood a key that is new, or not seen since a restart, waits like the junk (point 7).
 3. **The address is read as the API reads it:** `LEVYRAIL_MCP_TRUSTED_PROXY_HOPS` (default `0`; with
    `NODE_ENV=production`, as the image sets, the process refuses to start without it) is the MCP's own
    number of proxies in front, set in `render.yaml` (levyrail-mcp), and the address is the element that many places **from the right** of

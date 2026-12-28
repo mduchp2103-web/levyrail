@@ -135,6 +135,29 @@ describe("a tenant at its limit does not refuse another", () => {
 });
 
 describe("garbage", () => {
+  it("junk keys of one address leave a quarter of its cap to the keys the API accepted (F7-5)", async () => {
+    const h = handler({
+      perKey: 100,
+      perIp: 20,
+      maxEntries: 100,
+      unproven: 100,
+      unprovenPerIp: 100,
+    });
+    // two tenants behind one hosted client's address, both known to the API
+    for (const key of [KEY_A, KEY_B]) expect((await go(h, key)).status).toBe(200);
+    const junk = [];
+    for (let i = 0; i < 40; i++) junk.push((await go(h, `lr_live_junk${String(i)}`)).status);
+    expect(junk.filter((s) => s === 200)).toHaveLength(13); // of fifteen: each tenant's first call was one
+    expect(junk.slice(13).every((s) => s === 429)).toBe(true);
+    // each tenant is still served, up to the address's own cap
+    for (const key of [KEY_A, KEY_B, KEY_A, KEY_B, KEY_A])
+      expect((await go(h, key)).status).toBe(200);
+    expect((await go(h, KEY_B)).status).toBe(429);
+    // and a new window is a new count for a key not known yet
+    clock += 60_000;
+    expect((await go(h, "lr_live_junk-new")).status).toBe(200);
+  });
+
   it("rotating junk keys from one address stop at the address cap, and memory stays bounded", () => {
     const limiter = createRateLimiter(rate({ perKey: 100, perIp: 4, maxEntries: 5 }), () => clock);
     const results: number[] = [];
