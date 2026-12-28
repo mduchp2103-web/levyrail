@@ -46,6 +46,7 @@ import { type Env, requireScope, requireScopeFor } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
 import { requireRole } from "../auth/member-role.js";
 import { problemResponse } from "../problems.js";
+import { readCapped } from "../read-capped.js";
 import { isGenericProposal, proposeDelegated } from "./delegated.js";
 import { agentPrincipal } from "./agent-principal.js";
 import { busyAnswer, databaseBusy } from "./database-busy.js";
@@ -128,26 +129,8 @@ const hasConstraint = (e: unknown, name: string): boolean => {
  */
 export async function readBounded(req: Request, limit: number): Promise<string | null> {
   if (req.body === null) return "";
-  const reader = req.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > limit) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
-  const all = new Uint8Array(size);
-  let at = 0;
-  for (const ch of chunks) {
-    all.set(ch, at);
-    at += ch.byteLength;
-  }
-  return new TextDecoder().decode(all);
+  const all = await readCapped(req.body, limit);
+  return all === null ? null : new TextDecoder().decode(all);
 }
 
 /** The JSON body under the size limit, with its text; a Response on failure. */

@@ -1391,8 +1391,22 @@
     {
       "idx": 198,
       "version": "7",
-      "when": 1798456885598,
-      "tag": "0198_client_holder",
+      "when": 1798445789622,
+      "tag": "0198_public_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 199,
+      "version": "7",
+      "when": 1798446000000,
+      "tag": "0199_owner_totals",
+      "breakpoints": true
+    },
+    {
+      "idx": 200,
+      "version": "7",
+      "when": 1798446060000,
+      "tag": "0200_client_holder",
       "breakpoints": true
     }
   ]

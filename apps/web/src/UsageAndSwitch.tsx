@@ -195,8 +195,10 @@ export function UsageAndSwitch({
       await api.setKillSwitch(request);
       setDone(
         request.scope === "org"
-          ? `Workspace switch is now ${request.state.toUpperCase()}.`
-          : `Key switch for ${keyName(request.api_key_id)} is now ${request.state.toUpperCase()}.`,
+          ? request.state === "on"
+            ? "All agents are now paused."
+            : "Agents are no longer paused."
+          : `${keyName(request.api_key_id)} is ${request.state === "on" ? "now paused" : "no longer paused"}.`,
       );
       if (request.scope === "org") setReason("");
       else setKeyReason("");
@@ -280,17 +282,17 @@ export function UsageAndSwitch({
             )}
             <p data-testid="org-switch" tabIndex={-1}>
               {org.state === "on"
-                ? `Workspace switch ON since ${org.since === null ? "an unknown time" : utcText(org.since)}: Levyrail refuses new proposals and execution tokens for this workspace.`
+                ? `Agents paused since ${org.since === null ? "an unknown time" : utcText(org.since)}: Levyrail refuses new proposals and execution tokens for this workspace.`
                 : othersOn
-                  ? "Workspace switch OFF, but another switch above or below still applies."
-                  : "Workspace switch OFF."}
+                  ? "Agents not paused here, but another pause above or below still applies."
+                  : "Agents not paused."}
             </p>
             {org.state === "on" && setBy(org) !== "" && <p>{setBy(org).trim()}</p>}
             {status.value.api_keys.length > 0 && (
               <ul>
                 {status.value.api_keys.map((k) => (
                   <li key={k.api_key_id} data-key-switch={k.api_key_id} tabIndex={-1}>
-                    Key {k.api_key_id}: switch {k.state} since {k.since}
+                    Key {k.api_key_id}: {k.state === "on" ? "paused" : "not paused"} since {k.since}
                     {k.state === "on" && setBy(k) !== "" && `.${setBy(k)}`}
                   </li>
                 ))}
@@ -298,8 +300,8 @@ export function UsageAndSwitch({
             )}
             <p>
               {org.state === "on"
-                ? "Switching off restores nothing by itself: revoked tokens stay revoked, and actions that became UNKNOWN stay UNKNOWN until someone settles them."
-                : "Switching on makes Levyrail refuse every new proposal and execution token of this workspace, revoke the tokens already issued (their actions become UNKNOWN unless a result was reported) and stop its own dispatch. It cannot stop a call your agent has already started. Approvals, rejections, cancels, result reports and reads continue."}
+                ? "Resuming restores nothing by itself: revoked tokens stay revoked, and actions that became UNKNOWN stay UNKNOWN until someone settles them."
+                : "Pausing makes Levyrail refuse every new proposal and execution token of this workspace, revoke the tokens already issued (their actions become UNKNOWN unless a result was reported) and stop its own dispatch. It cannot stop a call your agent has already started. Approvals, rejections, cancels, result reports and reads continue."}
             </p>
             <form
               className="lr-switch-form"
@@ -329,13 +331,14 @@ export function UsageAndSwitch({
                 disabled={busy}
                 aria-disabled={reason.trim() === "" ? true : undefined}
               >
-                {turnTo === "on" ? "Switch on: refuse new proposals and tokens" : "Switch off"}
+                {/* R10-F6: the buttons say what pressing does, as the top bar does. */}
+                {turnTo === "on" ? "Pause all agents" : "Resume agents"}
               </button>
             </form>
-            <h3>Switch one key</h3>
+            <h3>Pause one key</h3>
             <p>
-              A key's own switch refuses new proposals and execution tokens of that key only; the
-              other keys of the workspace go on.
+              Pausing one key refuses new proposals and execution tokens of that key only; the other
+              keys of the workspace go on.
             </p>
             {keys.kind === "loading" && <Loading>Loading the keys…</Loading>}
             {keys.kind === "failed" && (
@@ -372,8 +375,8 @@ export function UsageAndSwitch({
                     {offered.map((k) => (
                       <option key={k.id} value={k.id}>
                         {k.prefix} ({k.kind === "agent" ? (k.agent_name ?? "agent") : "human"}
-                        {k.revoked_at === null ? "" : ", revoked"}): switch{" "}
-                        {keyStates.get(k.id) ?? "off"}
+                        {k.revoked_at === null ? "" : ", revoked"}):{" "}
+                        {keyStates.get(k.id) === "on" ? "paused" : "not paused"}
                       </option>
                     ))}
                   </select>
@@ -402,8 +405,10 @@ export function UsageAndSwitch({
                   aria-disabled={keyReason.trim() === "" ? true : undefined}
                 >
                   {keyTurnTo === "on"
-                    ? "Switch this key on: refuse its proposals and tokens"
-                    : "Switch this key off"}
+                    ? "Pause this key"
+                    : chosen.revoked_at !== null
+                      ? "Resume this key (it stays revoked)"
+                      : "Resume this key"}
                 </button>
               </form>
             )}
@@ -427,11 +432,11 @@ export function UsageAndSwitch({
 function setBy(s: { set_by?: string | null; rule?: string | null }): string {
   if (s.set_by === undefined || s.set_by === null || s.set_by === "") return "";
   if (s.set_by === "system")
-    return ` Turned on by Levyrail, by the rule ${
+    return ` Paused by Levyrail, by the rule ${
       s.rule === undefined || s.rule === null || s.rule === ""
         ? "not reported"
         : `${RULES[s.rule] ?? s.rule} (${s.rule})`
     }, not by a person.`;
-  if (s.set_by === "person") return " Turned on by a person.";
+  if (s.set_by === "person") return " Paused by a person.";
   return ` Set by: ${s.set_by}.`;
 }

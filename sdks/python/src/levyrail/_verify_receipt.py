@@ -3,7 +3,9 @@ Ed25519 against a JWKS the caller holds, for an action's receipt (`verify_receip
 verification's (`verify_verification_receipt`, ADR-032 §3.6). The same steps, in the same order and
 with the same results, as the TypeScript SDK (packages/sdk-ts/src/receipt/verify.ts and
 verification.ts), which the shared vectors of tests/contract/fixtures/signed-receipts/jws.json and
-tests/contract/fixtures/verification-receipts/jws.json hold together. No network. The Ed25519 check
+tests/contract/fixtures/verification-receipts/jws.json hold together, except one rule that is
+Python's first (ADR-018 section 6 "Amended, R6PY JWK shape"): a key with a private member, a `use`
+other than `sig` or `key_ops` other than `["verify"]` is absent. No network. The Ed25519 check
 needs the optional `cryptography` package (`pip install "levyrail[verify]"`), imported only when
 called."""
 
@@ -153,6 +155,11 @@ def _find_key(
         return None
     k = matches[0]
     if k.get("kty") != "OKP" or k.get("crv") != "Ed25519" or k.get("alg") != "EdDSA":
+        return None
+    # A public signing key, as published: no private member, and no other use named for it.
+    if "d" in k or ("use" in k and k["use"] != "sig"):
+        return None
+    if "key_ops" in k and k["key_ops"] != ["verify"]:
         return None
     x_text = k.get("x")
     # 43 characters before decoding, so an oversized `x` costs nothing.
