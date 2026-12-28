@@ -1,7 +1,7 @@
 // The packages that go to npm: what a person sees on the package's page there. The page shows the
 // README without the repository around it, so a relative link is dead, and the text stays as it was on
 // the day of the release. No package is published by this.
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -65,6 +65,22 @@ describe.each(PACKAGES)("packages/%s", (dir) => {
   it("needs no private package of this repository", () => {
     for (const [name, version] of Object.entries(pkg.dependencies ?? {}))
       if (version.startsWith("workspace:")) expect(name).toBe("@levyrail/sdk");
+  });
+
+  it("names no review, finding, ticket or session: a comment ships in the built files and stays", () => {
+    const internal =
+      /\b(?:Codex|founder)\b|\bCX\d+|\b[RF]\d+[A-Z]*-\d+|\bC\d+(?:-\d+| on )|\bLEV-\d+|[ (]#\d{2,5}\b/;
+    const files = readdirSync(root(`packages/${dir}/src`), { recursive: true, encoding: "utf8" })
+      .filter((f) => f.endsWith(".ts") && !f.startsWith("generated"))
+      .map((f) => `packages/${dir}/src/${f}`);
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of [...files, `packages/${dir}/README.md`])
+      expect(
+        read(file)
+          .split("\n")
+          .filter((line) => internal.test(line)),
+        file,
+      ).toEqual([]);
   });
 
   it("its README is right on npm: how to install it, and no link that is dead there", () => {
