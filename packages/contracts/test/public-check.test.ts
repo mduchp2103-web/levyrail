@@ -1,6 +1,7 @@
 // ADR-038: the contract of a check of a public page without an account. The address refuses
 // everything C14's list names (8137569597, 8137607035 points 6, 7 and 9); the answer carries its
 // one-time secrets in their exact form; no field can name a tenant (hard rule 2).
+import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   PUBLIC_CHECK_TYPE,
@@ -9,6 +10,7 @@ import {
   PublicCheckUrl,
   PublicCheckWithdrawalRequest,
   foldText,
+  publicCheckExpectedSha256,
 } from "../src/api/index.js";
 
 const ok = (s: { safeParse: (v: unknown) => { success: boolean } }, v: unknown) =>
@@ -19,6 +21,7 @@ const body = {
   turnstile_token: "t",
 };
 const SECRET = "A".repeat(42) + "w";
+const EXPECTED_VECTOR = "e48088f4c996826cdca81827646c8f4170df277cde5280a39d684ccc9d4215ec";
 
 describe("ADR-038 §2.3: the address", () => {
   it.each([
@@ -102,19 +105,13 @@ describe("ADR-038 §2.3: the text and the body", () => {
 
 describe("ADR-038 §2.6: the answer and the withdrawal", () => {
   const answer = {
+    verification_id: "0194f0c2-7b1a-7cc0-8a3e-1f2d3c4b5a69",
     public_id: "A".repeat(21) + "Q",
-    state: "done",
     verdict: "VERIFIED",
     salt: SECRET,
     withdraw_secret: SECRET,
     retention_until: "2027-03-28T04:00:00Z",
   };
-  it("takes a done answer with its verdict, and a reading one without", () => {
-    expect(ok(PublicCheckResponse, answer)).toBe(true);
-    expect(ok(PublicCheckResponse, { ...answer, state: "reading", verdict: null })).toBe(true);
-    expect(ok(PublicCheckResponse, { ...answer, state: "reading" })).toBe(false);
-    expect(ok(PublicCheckResponse, { ...answer, verdict: null })).toBe(false);
-  });
   it("has only the verdicts a page read can give", () => {
     for (const v of ["VERIFIED", "MISMATCH", "UNVERIFIABLE"])
       expect(ok(PublicCheckResponse, { ...answer, verdict: v }), v).toBe(true);
@@ -132,5 +129,69 @@ describe("ADR-038 §2.6: the answer and the withdrawal", () => {
   it("never carries the text, the page or an address", () => {
     for (const f of ["contains", "text", "url", "page", "ip"])
       expect(ok(PublicCheckResponse, { ...answer, [f]: "x" }), f).toBe(false);
+  });
+});
+
+// Review of 74087aa4 (findings 1, 5, 8, 9, 11).
+describe("ADR-038 review: hosts, text, the answer and the keyed hash", () => {
+  it.each([
+    [
+      "a host over 253 characters",
+      `https://${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(60)}.com/`,
+    ],
+    ["a .local host", "https://printer.local/"],
+    ["a .localhost host", "https://foo.localhost/"],
+    ["a .test host", "https://shop.test/"],
+    ["a .invalid host", "https://a.invalid/"],
+    ["an .internal host", "http://metadata.google.internal/"],
+    ["an .onion host", "https://abc.onion/"],
+    ["a .home.arpa host", "https://nas.home.arpa/"],
+    ["a .lan host", "https://router.lan/"],
+    ["a .svc host", "http://kubernetes.default.svc/"],
+    ["an encoded C1 control", "https://example.com/a%C2%85"],
+    ["an encoded bidi override", "https://example.com/a%E2%80%AE"],
+    ["an encoded zero-width space", "https://example.com/a%E2%80%8B"],
+  ])("refuses %s", (_, u) => {
+    expect(ok(PublicCheckUrl, u)).toBe(false);
+  });
+  it("takes an IDN host in its punycode form", () => {
+    expect(ok(PublicCheckUrl, "https://xn--bcher-kva.example/")).toBe(true);
+  });
+  it.each([
+    ["zero-width spaces", "\u200b".repeat(8)],
+    ["a zero-width space to reach 8", "1234567\u200b"],
+    ["a bidi override", "launched\u202etoday"],
+    ["a soft hyphen", "launch\u00aded today"],
+    ["a lone surrogate", "\ud800abcdefg"],
+    ["Hangul fillers", "\u3164".repeat(8)],
+  ])("refuses text with %s", (_, t) => {
+    expect(ok(PublicCheckRequest, { ...body, contains: t })).toBe(false);
+  });
+  it("folds a no-break space and a line separator as white space", () => {
+    expect(foldText("We\u00a0launched\u2028today")).toBe("We launched today");
+  });
+  it("answers once, done, with its verdict and verification_id (no 202)", () => {
+    const a = {
+      verification_id: "0194f0c2-7b1a-7cc0-8a3e-1f2d3c4b5a69",
+      public_id: "A".repeat(21) + "Q",
+      verdict: "MISMATCH",
+      salt: SECRET,
+      withdraw_secret: SECRET,
+      retention_until: "2027-03-28T04:00:00Z",
+    };
+    expect(ok(PublicCheckResponse, a)).toBe(true);
+    expect(ok(PublicCheckResponse, { ...a, verdict: null })).toBe(false);
+    expect(ok(PublicCheckResponse, { ...a, state: "done" })).toBe(false);
+    const { verification_id: _, ...noId } = a;
+    expect(ok(PublicCheckResponse, noId)).toBe(false);
+  });
+  it("keys expected_sha256 by the salt over the folded text (a fixed vector)", () => {
+    const salt = Buffer.alloc(32, 7).toString("base64url");
+    expect(publicCheckExpectedSha256(salt, "  We launched\non 28 December ")).toBe(
+      createHmac("sha256", Buffer.alloc(32, 7))
+        .update("We launched on 28 December", "utf8")
+        .digest("hex"),
+    );
+    expect(publicCheckExpectedSha256(salt, "We launched on 28 December")).toBe(EXPECTED_VECTOR);
   });
 });
