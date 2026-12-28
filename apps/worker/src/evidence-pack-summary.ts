@@ -290,14 +290,17 @@ const summaryOf = (
   const accepted = has(/^confirmations\//)
     ? facts.confirmations.filter((x) => x.signatures.length > 0 && !onlyRevoked(x, c))
     : [];
-  const stands = accepted.some((x) => x.state === "active" && x.withdraws === null && x.receiptVersion === current); // prettier-ignore
+  const past = accepted.filter((x) => x.state !== "active" || x.receiptVersion !== current).length;
+  const older = "withdrawn or of an earlier version";
   const proofs = [
     ...(has(/^receipt\.jws$/) && !revoked
       ? [`Levyrail's signature on ${current === null ? "an earlier version of " : ""}the receipt`]
       : []),
     ...(accepted.length === 0
       ? []
-      : [`the signed confirmations${stands ? "" : " (withdrawn or of an earlier version)"}`]),
+      : [
+          `the signed confirmations${past === 0 ? "" : past < accepted.length ? ` (some ${older})` : ` (${older})`}`,
+        ]),
     // The summary is only ever drawn for a list that is signed next.
     "the signed list of files",
     ...held,

@@ -118,13 +118,13 @@ or less than the page.
    files of this pack, checked with an open verifier: `<parts>`." The parts are joined with commas
    and "and", and only the parts present are named:
 
-   | The pack has                                                                                    | Part                                                                                                                                             |
-   | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-   | `receipt.jws`                                                                                   | "Levyrail's signature on the receipt"; once the receipt changed since it was signed: "Levyrail's signature on an earlier version of the receipt" |
-   | `confirmations/`                                                                                | "the signed confirmations"; when none of them stands for the version shown: "the signed confirmations (withdrawn or of an earlier version)"      |
-   | `manifest.jws`                                                                                  | "the signed list of files"                                                                                                                       |
-   | `anchors/<period>.root` with its inclusion, and the anchor entry's status is `anchored` on Base | "the receipt's place in a daily fingerprint on Base" (on the test network: "on Base Sepolia (test network)")                                     |
-   | `anchors/<period>.tst`                                                                          | "a time stamp on that fingerprint from `<authority>`" (ADR-035 §6.2's "dated by" source; C9 to confirm)                                          |
+   | The pack has                                                                                    | Part                                                                                                                                                                                  |
+   | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | `receipt.jws`                                                                                   | "Levyrail's signature on the receipt"; once the receipt changed since it was signed: "Levyrail's signature on an earlier version of the receipt"                                      |
+   | `confirmations/`                                                                                | "the signed confirmations"; when none of them stands for the version shown: "the signed confirmations (withdrawn or of an earlier version)", and "(some withdrawn or …)" when some do |
+   | `manifest.jws`                                                                                  | "the signed list of files"                                                                                                                                                            |
+   | `anchors/<period>.root` with its inclusion, and the anchor entry's status is `anchored` on Base | "the receipt's place in a daily fingerprint on Base" (on the test network: "on Base Sepolia (test network)")                                                                          |
+   | `anchors/<period>.tst`                                                                          | "a time stamp on that fingerprint from `<authority>`" (ADR-035 §6.2's "dated by" source; C9 to confirm)                                                                               |
 
    An anchor that is not `anchored` yet is not named (words for "not yet confirmed on Base": C9).
    The time stamp itself is checked with the EU DSS validator, not the open verifier (ADR-034
