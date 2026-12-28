@@ -292,7 +292,7 @@ export function UsageAndSwitch({
               <ul>
                 {status.value.api_keys.map((k) => (
                   <li key={k.api_key_id} data-key-switch={k.api_key_id} tabIndex={-1}>
-                    Key {k.api_key_id}: switch {k.state} since {k.since}
+                    Key {k.api_key_id}: {k.state === "on" ? "paused" : "not paused"} since {k.since}
                     {k.state === "on" && setBy(k) !== "" && `.${setBy(k)}`}
                   </li>
                 ))}
@@ -335,7 +335,7 @@ export function UsageAndSwitch({
                 {turnTo === "on" ? "Pause all agents" : "Resume agents"}
               </button>
             </form>
-            <h3>Switch one key</h3>
+            <h3>Pause one key</h3>
             <p>
               A key's own switch refuses new proposals and execution tokens of that key only; the
               other keys of the workspace go on.
@@ -375,8 +375,8 @@ export function UsageAndSwitch({
                     {offered.map((k) => (
                       <option key={k.id} value={k.id}>
                         {k.prefix} ({k.kind === "agent" ? (k.agent_name ?? "agent") : "human"}
-                        {k.revoked_at === null ? "" : ", revoked"}): switch{" "}
-                        {keyStates.get(k.id) ?? "off"}
+                        {k.revoked_at === null ? "" : ", revoked"}):{" "}
+                        {keyStates.get(k.id) === "on" ? "paused" : "not paused"}
                       </option>
                     ))}
                   </select>
@@ -432,11 +432,11 @@ export function UsageAndSwitch({
 function setBy(s: { set_by?: string | null; rule?: string | null }): string {
   if (s.set_by === undefined || s.set_by === null || s.set_by === "") return "";
   if (s.set_by === "system")
-    return ` Turned on by Levyrail, by the rule ${
+    return ` Paused by Levyrail, by the rule ${
       s.rule === undefined || s.rule === null || s.rule === ""
         ? "not reported"
         : `${RULES[s.rule] ?? s.rule} (${s.rule})`
     }, not by a person.`;
-  if (s.set_by === "person") return " Turned on by a person.";
+  if (s.set_by === "person") return " Paused by a person.";
   return ` Set by: ${s.set_by}.`;
 }
