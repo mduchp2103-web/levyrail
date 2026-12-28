@@ -31,6 +31,7 @@ function Frame({
   table,
   empty,
   legend,
+  ends,
   children,
 }: {
   title: string;
@@ -42,6 +43,8 @@ function Frame({
   table: ReactNode;
   empty: boolean;
   legend?: ReactNode;
+  /** A figure after each end's day ("29 Nov · 119"), for a line not drawn from 0. */
+  ends?: readonly [string, string] | undefined;
   children: ReactNode;
 }) {
   const id = useId();
@@ -73,8 +76,14 @@ function Frame({
             {children}
           </svg>
           <p className="v3-chart-ends" aria-hidden="true">
-            <span>{first === undefined ? "" : shortDay(first)}</span>
-            <span>{last === undefined ? "" : shortDay(last)}</span>
+            <span>
+              {first === undefined ? "" : shortDay(first)}
+              {ends !== undefined && ` · ${ends[0]}`}
+            </span>
+            <span>
+              {last === undefined ? "" : shortDay(last)}
+              {ends !== undefined && ` · ${ends[1]}`}
+            </span>
           </p>
           {legend}
           <div className="lr-visually-hidden">{table}</div>
@@ -84,14 +93,18 @@ function Frame({
   );
 }
 
-/** Segments of a line, broken at each null (a gap, never a zero). */
+/**
+ * Segments of a line, broken at each null (a gap, never a zero). `floor` is the value drawn at
+ * the bottom: 0 by default; a running total is drawn from its first value, or growth looks flat.
+ */
 export function lineSegments(
   values: readonly (number | null)[],
   height: number,
   pad = 2,
+  floor = 0,
 ): string[] {
   const known = values.filter((v): v is number => v !== null);
-  const max = Math.max(1, ...known);
+  const span = Math.max(1, Math.max(floor, ...known) - floor);
   const step = values.length > 1 ? W / (values.length - 1) : 0;
   const segs: string[] = [];
   let cur: string[] = [];
@@ -102,7 +115,7 @@ export function lineSegments(
       return;
     }
     const x = values.length > 1 ? i * step : W / 2;
-    const y = height - pad - (v / max) * (height - 2 * pad);
+    const y = height - pad - ((v - floor) / span) * (height - 2 * pad);
     cur.push(`${cur.length === 0 ? "M" : "L"}${x.toFixed(1)} ${y.toFixed(1)}`);
   });
   if (cur.length > 0) segs.push(cur.join(" "));
@@ -118,6 +131,7 @@ export function LineChart({
   values,
   unit = "actions",
   height = 56,
+  fromFirst = false,
 }: {
   title: string;
   value?: ReactNode;
@@ -128,9 +142,18 @@ export function LineChart({
   values: readonly (number | null)[];
   unit?: string;
   height?: number;
+  /** A running total: drawn from its first value, with both end values written under it. */
+  fromFirst?: boolean;
 }) {
   const empty = values.every((v) => v === null);
-  const segs = lineSegments(values, height);
+  const known = values.filter((v): v is number => v !== null);
+  const firstValue = known[0];
+  const lastValue = known[known.length - 1];
+  const segs = lineSegments(values, height, 2, fromFirst ? Math.min(...known) : 0);
+  const ends =
+    fromFirst && firstValue !== undefined && lastValue !== undefined
+      ? ([firstValue.toLocaleString("en-GB"), lastValue.toLocaleString("en-GB")] as const)
+      : undefined;
   return (
     <Frame
       title={title}
@@ -140,6 +163,7 @@ export function LineChart({
       first={days[0]}
       last={days[days.length - 1]}
       empty={empty}
+      ends={ends}
       table={
         <table tabIndex={0} aria-label={title}>
           <caption>{title}</caption>
