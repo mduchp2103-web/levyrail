@@ -306,22 +306,31 @@ this section says where the erasure differs from §2.7. Everything that is not n
 **Why now.** A person who is a member of someone else's client org cannot be erased today: the
 erasure answers `refused_shared_account`, although nothing of the other org needs to go.
 
-**Which orgs are own.** The account whose `holder_person_id` is the person, and its clients. Where
-no holder is recorded, the account that today's rule finds (`erasure_roots`, 0108). Every other org
-where the person has a user is joined.
+**Which orgs are own.** The account whose `holder_person_id` is the person, and its clients; a person
+who holds no account has none. Every other org where the person has a user is joined. Where the
+account of such an org has no recorded holder, nothing is guessed: the erasure answers
+`refused_no_holder` and changes nothing, and the operator records the holder first
+(`set_account_holder`).
 
-**In a joined org** the erasure takes the org's erasure gate, then its row `FOR NO KEY UPDATE`, in the
-order of every other writer that takes both, and then:
+**An erased person is no member.** Until `removed_at` exists, a user whose person has `deleted_at` set
+is not an active member. The count of owners, `refused_shared_account` and `erasure_roots` skip it.
+Otherwise the erased user would block the other account's own erasure for good, and would still count as
+an owner.
 
-| What                                                                                 | How                                                          |
-| ------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
-| sessions, OAuth flows, unused link codes and `email_checks` of the person's user     | deleted                                                      |
-| chat identities of that user; `chat_deliveries` to their destinations or the address | deleted, after the prompts that name the identity            |
-| `notification_destinations` equal to the address or one of those destinations        | deleted, with a settings event that names the id only (0075) |
-| those values inside `notification_settings_events`                                   | redacted                                                     |
-| keys: the person's own, and **agent keys the person created**                        | revoked                                                      |
-| `users.display_name`                                                                 | `Erased account`                                             |
-| approvals, events, receipts, verifications, holds and actions of the org             | not touched; they show the new name                          |
+**Locks.** In id order: the erasure gate of every own org is kept (`erasure_lock`) and the gate of every
+joined org is passed (`erasure_pass`). Then the `people` row. Then every org row, own and joined, in one
+statement in id order, `FOR NO KEY UPDATE`. No gate is taken once an org row is held.
+
+**In a joined org:**
+
+| What                                                                                                                                 | How                                                                                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| sessions, OAuth flows, unused link codes and `email_checks` of the person's user                                                     | deleted                                                                                                                       |
+| `chat_deliveries` to the person's destinations or address, then the prompts (and their edits) sent to them, then the chat identities | deleted, in this order                                                                                                        |
+| `notification_destinations` equal to the address or one of those destinations                                                        | deleted, with a settings event (0075) whose actor is the person's user; events hold ids only, so older ones need no redaction |
+| keys: the person's own, and **agent keys the person created**                                                                        | revoked                                                                                                                       |
+| `users.display_name`                                                                                                                 | `Erased account`                                                                                                              |
+| approvals, events, receipts, verifications, holds and actions of the org                                                             | not touched; they show the new name                                                                                           |
 
 **Agents of the other org stop.** Revoking the agent keys that the person created (§2.5, "the person
 may have kept a copy of the secret") stops every agent that uses one of them, also when a colleague
@@ -330,7 +339,7 @@ and the runbook says to tell the owner of that org first, so that a new key can 
 
 **The four differences from §2.7**
 
-1. **No removal and no invitations.** The person row is a tombstone (no address, `deleted_at` set, no
+1. **No removal and no invitations.** The person row is a tombstone (`erased+<id>@erased.invalid` in place of the address, `deleted_at` set, no
    identity, no magic link), so nobody can sign in as it: `removed_at` is not needed for that. When
    §2.5 and §2.2 are built, this erasure sets `removed_at` and redacts invitations as well.
 2. **The last owner of a joined org is refused first.** `refused_last_owner`, like
@@ -339,18 +348,23 @@ and the runbook says to tell the owner of that org first, so that a new key can 
 3. **What the request records.** `erasure_requests.org_ids` holds the own orgs only. The restore
    procedure and `org_content_erasures` read that list as "the content of these orgs is erased",
    which is not true of a joined org. The joined orgs go in `counts` as a number.
+   In the joined org, its owner can see what happened to it: the key events and the settings events of
+   that org, each written in the same transaction (rule 3).
 4. **A person with no own org is a person.** The erasure runs, also a second time after a restore from
-   a backup. Today it answers `no_such_person` when it finds no org.
+   a backup. Today it answers `no_such_person` when it finds no org, and the table requires at least one id in
+   `org_ids`: that check is relaxed to allow an empty list when `counts` says that there are joined orgs.
 
 **The exception to the append-only rule on `users`.** 0067 allows the name change only in an org that
-is erased; a joined org is not, and gets no such mark. One more case is allowed, when all of this
-holds: `levyrail.erasure` is `on`; the current role is the owner of the table; `display_name` is the
+is erased; a joined org is not, and gets no such mark. One more case is allowed, for `users` only (the
+trigger function is shared by every append-only table), when all of this holds: `levyrail.erasure` is `on`; the current role is the owner of the table; `display_name` is the
 only column that changes, and it becomes `Erased account`; and the row's `person_id` is the person
 being erased. The function sets that person's id itself, for its own transaction; it is never taken
 from a caller. A runtime role that sets both settings is still refused.
 
 **Tests, in addition to §5 item 10** (two accounts, one with two people, and a person in both):
 
+- After it, the other account's holder can be erased, and an erased co-owner does not count as an owner.
+- Two erasures at once, each person a member of the other's client: no deadlock.
 - Everything of a joined org that is not in the table above is byte-identical afterwards.
 - No text column of a joined org holds the address, the chat id or the old name; the columns come from
   the catalog, so that a later table is not forgotten.
