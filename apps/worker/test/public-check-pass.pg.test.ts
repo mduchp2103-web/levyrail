@@ -246,4 +246,27 @@ it("stores no address, host or text of the page", () => {
   const record = publicCheckRecord(page(`${TEXT}. ${filler}`), asked, at);
   expect(JSON.stringify(record)).not.toMatch(/example|library/);
   expect(record.checkedAt).toEqual(at);
+
+  // Last: it leaves both lanes taken.
+  it("what a second try cannot help is not stored twice: a claim that is over, a form not taken", async () => {
+    for (const code of ["55P03", "23514"]) {
+      await make();
+      log.length = 0;
+      const stored: string[] = [];
+      const db = new Proxy(pgx.worker, {
+        get: (target, key) =>
+          key !== "execute"
+            ? (Reflect.get(target, key) as unknown)
+            : (q: Parameters<typeof target.execute>[0]) => {
+                const text = JSON.stringify(q);
+                if (!text.includes("record_public_check")) return target.execute(q);
+                stored.push(text.includes("read_interrupted") ? "read_interrupted" : "verdict");
+                return Promise.reject(Object.assign(new Error("no"), { code }));
+              },
+      });
+      expect(await pass(() => Promise.resolve(page(`${TEXT}. ${filler}`)))(db, go)).toBe(0);
+      expect(stored, code).toEqual(["verdict", "read_interrupted"]);
+      expect(log).toEqual([`public check: not stored answer=page class=VerificationDbError ${code}`]); // prettier-ignore
+    }
+  });
 });
