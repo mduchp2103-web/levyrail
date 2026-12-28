@@ -20,6 +20,7 @@ import {
   freshPostgres,
   queryRows,
 } from "../../../packages/db/test/pg.js";
+import { baseRecordData } from "../src/anchor-base.js";
 import {
   ANCHOR_MANUAL_USAGE,
   ManualRefused,
@@ -33,13 +34,18 @@ const SOLANA = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 /** A fresh wallet key: an address has at most one live attempt (0124), so each batch has its own. */
 const newKey = () => Uint8Array.from(randomBytes(32));
 const DATA = `0x4c524131${(20261220).toString(16).padStart(8, "0")}${(16).toString(16).padStart(8, "0")}${"cd".repeat(32)}`; // prettier-ignore
-const fields = (network: string, nonce: bigint, fee = 9_000_000n): BaseAnchorFields => ({
+const fields = (
+  network: string,
+  nonce: bigint,
+  fee = 9_000_000n,
+  data = DATA,
+): BaseAnchorFields => ({
   network,
   nonce,
   maxPriorityFeePerGas: 1_000_000n,
   maxFeePerGas: fee,
   gasLimit: 26_000n,
-  data: DATA,
+  data,
 });
 const U = randomUUID();
 
@@ -86,6 +92,9 @@ describePg("record_anchor_manual through the ops command (real Postgres)", () =>
   const sentBatch = async (chain: string, key = newKey()) => {
     day += 1;
     const cut = new Date(Date.UTC(2025, 0, 1 + day));
+    const period = new Date(cut.getTime() - 86_400_000).toISOString().slice(0, 10);
+    const root = Uint8Array.from(randomBytes(32));
+    const data = baseRecordData({ period, treeSize: 16, root });
     const b =
       (
         await q<{ id: string }>(
@@ -93,7 +102,7 @@ describePg("record_anchor_manual through the ops command (real Postgres)", () =>
                     values (gen_random_uuid(), 'anchor_build', 'done', now()) returning id)
          insert into receipt_anchor_batches (id, period, cut_at, tree_size, root, build_job_id)
          select gen_random_uuid(), $1::date, $2, 16, $3, j.id from j returning id`,
-          [new Date(cut.getTime() - 86_400_000).toISOString().slice(0, 10), cut, randomBytes(32)],
+          [period, cut, Buffer.from(root)],
         )
       ).rows[0]?.id ?? "";
     const token = randomUUID();
@@ -106,7 +115,7 @@ describePg("record_anchor_manual through the ops command (real Postgres)", () =>
           [b, chain, token],
         )
       ).rows[0]?.id ?? "";
-    const signed = signBaseAnchor(fields(chain, 0n), key);
+    const signed = signBaseAnchor(fields(chain, 0n, 9_000_000n, data), key);
     const attempt =
       (
         await queryRows<{ id: string }>(
@@ -121,7 +130,7 @@ describePg("record_anchor_manual through the ops command (real Postgres)", () =>
       sql`select record_anchor_state(${job}::uuid, ${token}::uuid, 'sent', null, ${attempt}::uuid,
             null, true, null, null)`,
     );
-    return { b, attempt, from: signed.from, key };
+    return { b, attempt, from: signed.from, key, data };
   };
   const rows = async (b: string) =>
     (
@@ -139,7 +148,7 @@ describePg("record_anchor_manual through the ops command (real Postgres)", () =>
   it("replace: the hash is computed here from the bytes; the replacement is recorded on the attempt's nonce", async () => {
     const a = await sentBatch(BASE);
     const other = await sentBatch(BASE);
-    const raw = signBaseAnchor(fields(BASE, 0n, 12_000_000n), a.key).raw;
+    const raw = signBaseAnchor(fields(BASE, 0n, 12_000_000n, a.data), a.key).raw;
     const out = await step(["replace", a.b, BASE, "Ann Ops", a.attempt, raw]);
     expect(out).toContain(baseTransactionHash(raw));
     expect((await rows(a.b)).map((r) => [r.made_by, r.tx_id, `0x${r.raw}`, r.nonce])).toEqual([
@@ -159,12 +168,16 @@ describePg("record_anchor_manual through the ops command (real Postgres)", () =>
       await expect(step(["replace", a.b, BASE, "Ann Ops", a.attempt, raw])).rejects.toBeInstanceOf(ManualRefused); // prettier-ignore
       expect(await rows(a.b)).toHaveLength(1);
     };
-    await refused(signBaseAnchor(fields(BASE, 0n, 12_000_000n), newKey()).raw);
-    await refused(signBaseAnchor(fields(BASE_T, 0n, 12_000_000n), a.key).raw);
+    await refused(signBaseAnchor(fields(BASE, 0n, 12_000_000n, a.data), newKey()).raw);
+    await refused(signBaseAnchor(fields(BASE_T, 0n, 12_000_000n, a.data), a.key).raw);
+    // Another batch's record, signed by the right key on the right nonce.
+    await refused(signBaseAnchor(fields(BASE, 0n, 12_000_000n, DATA), a.key).raw);
+    // The batch's record on another nonce than the attempt's: it could land besides the original.
+    await refused(signBaseAnchor(fields(BASE, 1n, 12_000_000n, a.data), a.key).raw);
     await refused(`0x02${"ab".repeat(60)}`);
     // An attempt of another batch.
     const b = await sentBatch(BASE);
-    await expect(step(["replace", a.b, BASE, "Ann Ops", b.attempt, signBaseAnchor(fields(BASE, 0n), b.key).raw])).rejects.toBeInstanceOf(ManualRefused); // prettier-ignore
+    await expect(step(["replace", a.b, BASE, "Ann Ops", b.attempt, signBaseAnchor(fields(BASE, 0n, 12_000_000n, b.data), b.key).raw])).rejects.toBeInstanceOf(ManualRefused); // prettier-ignore
     expect(await rows(a.b)).toHaveLength(1);
     expect(await rows(b.b)).toHaveLength(1);
   });
@@ -172,7 +185,7 @@ describePg("record_anchor_manual through the ops command (real Postgres)", () =>
   it("rebroadcast and replacement-sent reach the database's own checks", async () => {
     const a = await sentBatch(BASE);
     expect(await step(["rebroadcast", a.b, BASE, "Ann Ops", a.attempt])).toMatch(/^recorded rebroadcast/); // prettier-ignore
-    const raw = signBaseAnchor(fields(BASE, 0n, 12_000_000n), a.key).raw;
+    const raw = signBaseAnchor(fields(BASE, 0n, 12_000_000n, a.data), a.key).raw;
     await step(["replace", a.b, BASE, "Ann Ops", a.attempt, raw]);
     const mine =
       (
@@ -183,6 +196,6 @@ describePg("record_anchor_manual through the ops command (real Postgres)", () =>
       ).rows[0]?.id ?? "";
     expect(await step(["replacement-sent", a.b, BASE, "Ann Ops", mine])).toMatch(/^recorded replacement_sent/); // prettier-ignore
     // The database refuses what its rules refuse: no key alert is open for this address.
-    await expect(step(["clear-key-alert", a.b, BASE, "Ann Ops", a.from])).rejects.toThrow();
+    await expect(step(["clear-key-alert", a.b, BASE, "Ann Ops", a.from])).rejects.toThrow(/no key alert/); // prettier-ignore
   });
 });
