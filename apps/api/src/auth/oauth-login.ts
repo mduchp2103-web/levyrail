@@ -20,6 +20,7 @@ import {
   authorizeUrl,
   flowNonce,
   isLoginProvider,
+  MAX_PROVIDER_ANSWER,
   newState,
   pkceChallenge,
   pkceVerifier,
@@ -28,6 +29,7 @@ import {
   readIdentity,
   sameToken,
   sha256Hex,
+  textUpTo,
 } from "@levyrail/oauth-core";
 import type { Context, Hono } from "hono";
 import { readBounded } from "../routes/actions.js";
@@ -263,7 +265,7 @@ const boundedFetch = async (
     redirect: "manual",
     signal: AbortSignal.any([deadline, AbortSignal.timeout(PROVIDER_TIMEOUT_MS)]),
   });
-  return { status: res.status, text: () => res.text() };
+  return { status: res.status, text: () => textUpTo(res, MAX_PROVIDER_ANSWER) };
 };
 
 /**
