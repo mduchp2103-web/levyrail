@@ -80,11 +80,12 @@ _UNKNOWN_OUTCOME = (
 def definitions(*, verify: bool = False) -> list[dict[str, Any]]:
     """The tools as ``{name, description, input_schema}`` (JSON Schema, draft 7), a fresh copy.
 
-    ``verify=True`` adds ``verify`` and ``get_verification``; pass ``verify_available(client)``.
+    ``verify=True`` puts ``verify`` and ``get_verification`` before them; pass
+    ``verify_available(client)``.
     """
     if not verify:
         return copy.deepcopy(_TOOLS)
-    tools = copy.deepcopy(_TOOLS + _VERIFY_TOOLS)
+    tools = copy.deepcopy(_VERIFY_TOOLS + _TOOLS)
     for t in tools:
         if t["name"] == "report_result":
             t["description"] += REPORT_NOT_VERIFY
@@ -240,6 +241,9 @@ def _failure(e: Exception, key: str | None) -> dict[str, Any]:
         }
         if e.retry_after_seconds is not None:
             out["retry_after_seconds"] = e.retry_after_seconds
+        # which field, as the API's code for it; a sentence stays out (it can carry an id)
+        if _safe(_CODE, e.detail) is not None:
+            out["detail"] = e.detail
         if e.errors is not None:
             out["errors"] = [{"path": f.path, "message": f.message} for f in e.errors]
         for name in ("scope", "limit", "held", "reason"):
@@ -298,6 +302,8 @@ def _decision_note(reply: object, undo: bool = False) -> str:
 _TYPE = re.compile(r"[a-z][a-z0-9_]{0,31}\.[a-z][a-z0-9_]{0,63}")
 _VID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
+# a key the fixed line may name: no space, bracket or period, so no sentence; others: only the JSON
+_KEY_IN_LINE = re.compile(r"[A-Za-z0-9_-]{1,36}")
 
 
 def _safe(pattern: re.Pattern[str], value: object) -> str | None:
@@ -352,8 +358,9 @@ def verification_line(
 
 def _verify_failure_line(e: Exception, key: str) -> str:
     if isinstance(e, LevyrailNetworkError) or (isinstance(e, LevyrailError) and e.outcome_unknown):
+        named = f" (idempotency key {key})" if _safe(_KEY_IN_LINE, key) else ""
         return (
-            f"[levyrail] Could not reach Levyrail (idempotency key {key}). Not confirmed. Retry "
+            f"[levyrail] Could not reach Levyrail{named}. Not confirmed. Retry "
             "verify with the same idempotency key; do not repeat the write."
         )
     if isinstance(e, LevyrailError):

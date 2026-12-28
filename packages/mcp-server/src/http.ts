@@ -216,7 +216,7 @@ async function readBody(
       if (got.done) break;
       const end = size + got.value.byteLength;
       if (end > MAX_BODY_BYTES) {
-        await reader.cancel();
+        reader.releaseLock(); // not cancelled, which would end the connection: the listener reads it away
         return { refused: "body_too_large" };
       }
       if (!hold.take(got.value.byteLength)) return { refused: "too_many_bodies" };
@@ -282,7 +282,8 @@ export function createHttpHandler(
       connection.remoteAddress,
       rate.trustedProxyHops,
     );
-    const wait = limiter.check({ key: apiKey, address });
+    const accepted = apiKey !== null && gate.proven(apiKey);
+    const wait = limiter.check({ key: apiKey, address, accepted });
     if (wait > 0) return json(429, { error: "rate_limited" }, { "retry-after": String(wait) });
     if (apiKey === null)
       return json(401, { error: "missing_key" }, { "www-authenticate": 'Bearer realm="levyrail"' });
