@@ -60,7 +60,7 @@ export class LevyrailConnector implements INodeType {
     group: ["transform"],
     version: 1,
     subtitle: '={{$parameter["connectorType"]}}',
-    description: "Propose a verified action (refund, message) through Levyrail. Does not approve.",
+    description: "Propose an action (refund, message) that Levyrail can verify. Does not approve.",
     defaults: { name: "Levyrail Connector" },
     inputs: [NodeConnectionTypes.Main],
     outputs: [NodeConnectionTypes.Main],
