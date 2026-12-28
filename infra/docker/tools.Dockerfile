@@ -5,7 +5,9 @@
 # given, and `docker compose` builds the same file. Build from the repository root:
 #   docker build -f infra/docker/tools.Dockerfile -t levyrail-tools:dev .
 # The image runs TypeScript with tsx, installed from pnpm-lock.yaml with everything else (as a
-# dependency of the infra package): the repository has no build step. Nothing secret is read at
+# dependency of the infra package): the repository has no build step. The start command is `node`
+# with tsx as a loader (`--import`), not the `tsx` command (F16-51): the program is the process
+# that gets a SIGTERM. Nothing secret is read at
 # build time and no .env file enters the context (.dockerignore). The code in the image belongs to
 # root and is read-only for the unprivileged user that runs it.
 
@@ -31,4 +33,4 @@ COPY --from=install /app/packages ./packages
 COPY --from=install /app/apps/migrate ./apps/migrate
 COPY --from=install /app/infra ./infra
 USER node
-CMD ["tsx", "apps/migrate/src/main.ts"]
+CMD ["node", "--import", "/app/infra/node_modules/tsx/dist/loader.mjs", "apps/migrate/src/main.ts"]
