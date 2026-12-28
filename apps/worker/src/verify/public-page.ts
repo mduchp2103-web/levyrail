@@ -59,9 +59,12 @@ const STARTS_WITHOUT_SPACES = new RegExp(`^[^\\p{L}\\p{N}]*[${NO_SPACES}]`, "u")
 const UNIT = "%\\u066a\\u2030\\u2031\\u00b0\\u2032\\u2033\\ufe6a\\uff05\\p{Sc}";
 /** A sign, or none, between two numbers that may make them one: "1 – 2", "100 000", "3 : 2". */
 const BETWEEN = " ?(?:[\\p{Pd}\\p{Sm}~:/\\u00b7\\u2026_'\u2019\"\u201d\\u2032\\u2033] ?)?";
-const AFTER_NUMBER = new RegExp(`^(?: ?[${UNIT}]|\\p{Sm}|${BETWEEN}\\p{N})`, "u");
+/** A number with what is written before and after it: "$5", ".5", "10 €". */
+const STARTS_WITH_NUMBER = /^[\p{Sc}.,]* ?\p{N}/u;
+const ENDS_WITH_NUMBER = new RegExp(`\\p{N} ?[${UNIT}]*$`, "u");
+const AFTER_NUMBER = new RegExp(`^(?: ?[${UNIT}]|\\p{Sm}|${BETWEEN}[\\p{Sc}.]? ?\\p{N})`, "u");
 const BEFORE_NUMBER = new RegExp(
-  `(?:[\\p{Sm}\\p{Sc}\\u002d\\u2010-\\u2013\\uff0d~.,]|[\\p{Sc}\\u2212\\u00b1] |\\p{N}${BETWEEN})$`,
+  `(?:[\\p{Sm}\\p{Sc}\\u002d\\u2010-\\u2013\\uff0d~.,]|[\\p{Sc}\\u2212\\u00b1] |\\p{N}(?: ?[${UNIT}])?${BETWEEN})$`,
   "u",
 );
 /** The signs Chinese and Japanese write numbers with: "100|万" and "三|百" go on. */
@@ -95,8 +98,8 @@ const standsAlone = (text: string) => (start: number, end: number) => {
     (goesOn(touchingRight) && !ENDS_WITHOUT_SPACES.test(last)) ||
     (STARTS_AS_NUMBER.test(first) && ENDS_AS_NUMBER.test(left)) ||
     (ENDS_AS_NUMBER.test(last) && STARTS_AS_NUMBER.test(right)) ||
-    (/^\p{N}/u.test(first) && BEFORE_NUMBER.test(left)) ||
-    (/\p{N}$/u.test(last) && AFTER_NUMBER.test(right))
+    (STARTS_WITH_NUMBER.test(first) && BEFORE_NUMBER.test(left)) ||
+    (ENDS_WITH_NUMBER.test(last) && AFTER_NUMBER.test(right))
   );
 };
 
