@@ -16,7 +16,7 @@ export interface RateConfig {
   readonly perIp: number;
   readonly maxEntries: number;
   /**
-   * Calls to the API with a key it has not accepted yet, per window (F13-25, #844): per client
+   * Calls to the API with a key it has not accepted yet, per window: per client
    * address, and in each of three global pools (key-gate.ts). Every call reaches the API from this
    * service's one egress address, which the API counts before it reads the key, so three times
    * `unproven` stays well below its 120 a minute.
@@ -59,7 +59,7 @@ function whole(
 export function loadRateConfig(env: Readonly<Record<string, string | undefined>>): RateConfig {
   const d = DEFAULT_RATE;
   // in production the address is only right with the measured chain (render.yaml): a missing value
-  // would count the proxy in front, one address for every client (C14 on F13-25, as the API does)
+  // would count the proxy in front, one address for every client, as the API does
   const hops = env.LEVYRAIL_MCP_TRUSTED_PROXY_HOPS;
   if (env.NODE_ENV === "production" && (hops === undefined || hops === ""))
     throw new ConfigError(
