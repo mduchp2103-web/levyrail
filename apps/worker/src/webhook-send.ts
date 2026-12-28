@@ -48,6 +48,8 @@ export interface WebhookSendDeps {
    * receiver). A rejection is logged by class and never stops the pass.
    */
   readonly stop?: (db: Db, endpointId: string) => Promise<boolean>;
+  /** True once the worker is told to stop: a claimed delivery that was not sent yet ends `retry`. */
+  readonly stopped?: (() => boolean) | undefined;
 }
 
 /** The poster of this process: the bounded sender with the worker's development settings. */
@@ -99,11 +101,13 @@ export async function sendWebhooks(
     unrecorded: 0,
   };
   const now = deps.now ?? (() => new Date());
+  const stopped = () => deps.stopped?.() === true;
+  if (stopped()) return report;
   const claims = await claimDueDeliveries(deps.db, limit);
   const claimedAt = now().getTime();
-  // Past the guard nothing is sent: a known failure that left nothing (rule 5 allows a retry).
+  // Past the guard, or once the worker is told to stop, nothing is sent: a known failure that left nothing (rule 5 allows a retry).
   const send: SendWebhook = (req) =>
-    now().getTime() - claimedAt > WEBHOOK_LEASE_GUARD_MS
+    stopped() || now().getTime() - claimedAt > WEBHOOK_LEASE_GUARD_MS
       ? Promise.resolve({ kind: "error", error: "timeout", requestSent: false })
       : deps.send(req);
   const outcomes: PromiseSettledResult<DeliveryOutcome>[] = new Array<

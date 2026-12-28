@@ -456,7 +456,15 @@ class Transport:
             encoding = (res.getheader("Content-Encoding") or "identity").strip().lower()
             whole = status == 200 and kind == req.file and encoding == "identity" and raw != b""
             return Ok(raw) if whole else invalid()
-        text = raw.decode("utf-8-sig", errors="replace")
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            # Bytes that are not UTF-8 are not an answer to read as JSON: replacing them would put
+            # characters the server never sent into a value (R6PY-8). A non-2xx still takes the
+            # bare-answer path below (a gateway's page).
+            if ok:
+                return invalid()
+            text = raw.decode("utf-8-sig", errors="replace")
         try:
             value = (
                 None

@@ -8,10 +8,11 @@
  * reaches a path, and a request that changes state whose answer is lost or is not the API's own is
  * marked `outcomeUnknown`, never "failed". Nothing here puts the key in an error.
  *
- * `outcomeUnknown` (hard rule 5) is set for a request that changes state when: no answer came; the
- * answer is not the API's own (no `application/problem+json`: a proxy, a gateway); a 2xx cannot be
- * read; or the API answered 5xx with a code that does not say "nothing was written" (spec §1.7,
- * §1.8: only `cms_unavailable` and `kill_switch_busy` do). A 4xx problem is a refusal.
+ * `outcomeUnknown` (hard rule 5) is set for a request that changes state when: no answer came; a
+ * 5xx, a 408 or a 499 is not the API's own (no `application/problem+json`: a proxy, a gateway); a 2xx
+ * cannot be read; or the API answered 5xx with a code that does not say "nothing was written" (spec
+ * §1.7, §1.8: only `cms_unavailable` and `kill_switch_busy` do). A 4xx problem is a refusal, and so is
+ * any other bare 4xx.
  */
 import { LevyrailError, LevyrailNetworkError, type FieldError } from "./errors.js";
 import { parseRetryAfter, type Failure } from "./retry.js";
@@ -339,11 +340,13 @@ export function createTransport(options: TransportOptions | NoCredentialTranspor
       });
       return fail({ kind: "http", status: res.status }, false, error);
     }
-    // A gateway's answer that is not the API's: for a request that changes state, it may be done.
-    const gateway5xx = changesState && res.status >= 500;
+    // A gateway's answer that is not the API's, given when it may have handed the request on: a 5xx,
+    // a 408 or a 499. A request that changes state may then be done.
+    const unproven =
+      changesState && (res.status >= 500 || res.status === 408 || res.status === 499);
     // An answer that cannot be read (too big, or a success that is not JSON) leaves nothing to rely
     // on for a request that changes state: replay it with its key, or read the result.
-    const unreadable = changesState && (res.ok || gateway5xx);
+    const unreadable = changesState && (res.ok || unproven);
     const invalid = (): Attempt<T> =>
       fail(
         { kind: "http", status: res.status },
@@ -422,12 +425,12 @@ export function createTransport(options: TransportOptions | NoCredentialTranspor
     }
     return fail(
       { kind: "http", status: res.status, ...after, ...unreadableAfter },
-      gateway5xx,
+      unproven,
       new LevyrailError({
         status: res.status,
         code: "unknown",
         retryable: false,
-        ...known(gateway5xx),
+        ...known(unproven),
         ...after,
       }),
     );
