@@ -1,10 +1,10 @@
 // F14-9 (audit, round 3): two transactions of one org that wait for each other. PostgreSQL ends one of
-// them (`40P01`) and rolls it back whole, so a proposal, a decision and a token answer the retryable
+// them (`40P01`) and rolls it back whole, so a proposal, a decision, a cancel and a token answer the retryable
 // `503 service_unavailable` with `Retry-After`, and the same request goes through a moment later.
 // Before, each was a `500`. A real deadlock each time: another session holds one row, waits until the
 // request waits for it, then asks for a row the request holds. Two orgs: the other org is untouched.
 import { loadTokenKeys } from "@levyrail/actions-core";
-import { createApiKey, insertPolicyVersion, withOrg } from "@levyrail/db";
+import { cancelActionOutcome, createApiKey, insertPolicyVersion, withOrg } from "@levyrail/db";
 import { type SQL, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { type DelegatedTenant, delegatedTenant } from "../../../packages/db/test/delegated-fixtures.js"; // prettier-ignore
@@ -127,6 +127,31 @@ describePg("a deadlock is 503, nothing written (F14-9, real Postgres)", () => {
     await busy(await crossed(budgetRow(a), actionRow(p.action_id), () => token(a, p.action_id)));
     expect(await queryRows(pgx.admin, sql`select 1 from execution_tokens where action_id = ${p.action_id}::uuid`)).toEqual([]); // prettier-ignore
     expect((await token(a, p.action_id)).status).toBe(201);
+  });
+
+  it("a decision and a cancel that the database stops while they wait for the action's lock", async () => {
+    await publish(a, "REQUIRE_APPROVAL");
+    const p = await proposed(a);
+    const cancel = () =>
+      call(app, "POST", `/v1/actions/${p.action_id}/cancel`, a.agentKey, {}, "cancel");
+    for (const request of [() => decide(a, p), cancel]) {
+      const stop = new Error("the holder rolls back");
+      let answer: Promise<Response> | undefined;
+      // The holder: a cancel of the same action, not committed yet.
+      const held = withOrg(pgx.app, a.org, async (tx) => {
+        await cancelActionOutcome(tx, { orgId: a.org, agentId: a.agent }, p.action_id, new Date(), null); // prettier-ignore
+        answer = Promise.resolve(request());
+        while ((await waiting()) === 0) await new Promise((r) => setTimeout(r, 10));
+        // What a statement or lock timeout does: the waiting statement ends, its transaction with it.
+        await pgx.admin.execute(sql`select pg_cancel_backend(pid) from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock'`); // prettier-ignore
+        await answer;
+        throw stop;
+      });
+      await expect(held).rejects.toBe(stop);
+      await busy((await answer) as Response);
+    }
+    expect((await decide(a, p)).status).toBe(201);
   });
 
   it("an undo: a transaction the database could not order", async () => {

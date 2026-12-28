@@ -197,6 +197,12 @@ export async function parseBody<T>(
 const fail = (c: Context<Env>, code: ProblemCode, detail?: string) =>
   problemResponse(c, code, detail === undefined ? {} : { detail });
 
+/** A wait or an order the database ended (F14-9): the route answers `busyAnswer`. */
+const orBusy = (e: unknown): { outcome: "busy" } => {
+  if (databaseBusy(e)) return { outcome: "busy" };
+  throw e;
+};
+
 export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
   const now = () => (deps.now ?? (() => new Date()))();
   const dailyActionLimit = deps.dailyActionLimit ?? DEFAULT_DAILY_ACTIONS;
@@ -403,7 +409,8 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
           // After NFC, as the contract counts it (spec §4.7).
           body.reason == null ? null : normalizeText(body.reason),
         ),
-      );
+      ).catch(orBusy);
+      if (r.outcome === "busy") return busyAnswer(c);
       if (r.outcome === "not_found") return notFound();
       if (r.outcome === "too_late") return fail(c, "too_late", `the action is ${r.state}`);
       const out: CancelActionResponse = {
@@ -443,10 +450,7 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
           { decision: body.decision, snapshotHash: body.snapshot_hash },
           now(),
         ),
-      ).catch((e: unknown) => {
-        if (databaseBusy(e)) return { outcome: "busy" as const };
-        throw e;
-      });
+      ).catch(orBusy);
       if (r.outcome === "busy") return busyAnswer(c);
       if (r.outcome === "not_found") return notFound();
       // A role lowered after the read above meets the approvals trigger: the same 403.
