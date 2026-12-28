@@ -323,10 +323,11 @@ def compare_receipt(
     )
     cms = _at(receipt, "type") == "cms.publish_post"
     signed_execution = payload["execution"]
-    # What a page may leave out is decided by what was signed, not by what the page shows (R6PY-1):
-    # a signed verification status that is not `VERIFIED` must be shown, so that dropping the
-    # fields that would reveal it cannot turn a signed `FAILED` into `valid`. A shown execution is
-    # still compared, and an honest page from before the action finished may leave it out.
+    # Whether a public page must show its verification status also depends on the signed status
+    # (R6PY-1, ADR-018 §6): a signed status that is not `VERIFIED` must be shown, so that dropping
+    # `provider`, the level and the status together cannot turn a signed `FAILED` into `valid`.
+    # A shown execution is still compared, and an honest page from before the action finished may
+    # leave it out.
     bad_verification = payload["verification"]["status"] != "VERIFIED"
     must_show_status = (
         cms

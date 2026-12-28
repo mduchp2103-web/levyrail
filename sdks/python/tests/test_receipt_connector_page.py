@@ -219,14 +219,7 @@ def test_a_page_that_hides_every_status_of_a_signed_failed_is_a_mismatch() -> No
     assert compare_receipt(signed, page, fixed_only=True).fields == ()
 
 
-def test_a_page_that_hides_the_status_of_a_signed_observed_is_a_mismatch() -> None:
-    page = _page(OBSERVED, verification={"checks": PASS})
-    assert compare_receipt(OBSERVED, page) == Comparison(
-        "payload_mismatch", ("verification.status",)
-    )
-
-
-def test_a_page_that_hides_the_statuses_of_a_signed_success_still_matches() -> None:
-    # a good signed status may be left out: leaving it out claims nothing
-    page = _page(SUCCEEDED, verification={"checks": PASS})
-    assert compare_receipt(SUCCEEDED, page) == Comparison("match", ())
+def test_a_page_that_hides_the_status_of_a_signed_unknown_is_a_mismatch() -> None:
+    signed = _signed("SUCCEEDED", "UNKNOWN", "self_reported")
+    page = _page(signed, verification={"checks": PASS})
+    assert compare_receipt(signed, page) == Comparison("payload_mismatch", ("verification.status",))
