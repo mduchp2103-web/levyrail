@@ -8,6 +8,9 @@ from dataclasses import dataclass
 from typing import Any
 
 _CODE_SHAPE = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
+# The API's words for a fault: lowercase letters and underscores only, so no key, token, id or
+# customer text has this shape (same rule as the TypeScript SDK).
+_WORD_SHAPE = re.compile(r"[a-z]{1,20}(?:_[a-z]{1,20}){0,5}")
 
 
 @dataclass(frozen=True)
@@ -54,7 +57,11 @@ class LevyrailError(Exception):
         # The message names the code only when it has the shape of one: a hostile or broken server
         # cannot put its own lines into a log through it (R6PY-8). ``self.code`` stays as sent.
         shown = code if _CODE_SHAPE.fullmatch(code) else "invalid_code"
-        super().__init__(f"{shown} ({status})")
+        # ``detail`` is free text and may echo what the caller sent: only a word of the API's own
+        # (``invalid_parent``) is named, never a key, token or id (R7TS-12). ``self.detail`` stays
+        # as sent.
+        why = f": {detail}" if isinstance(detail, str) and _WORD_SHAPE.fullmatch(detail) else ""
+        super().__init__(f"{shown}{why} ({status})")
         #: The problem ``code``: an open set, so a code this SDK does not know is still a string.
         self.code = code
         self.status = status
