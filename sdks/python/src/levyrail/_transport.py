@@ -6,8 +6,8 @@ to this computer), a redirect is refused and never followed (``http.client`` fol
 that is not a UUID never reaches a path, and a request that changes state whose answer is lost or is
 not the API's own is marked ``outcome_unknown``, never "failed": no answer; an answer that is not an
 ``application/problem+json`` (a proxy, a gateway) with a 5xx, a final 1xx, a 408 or a 499; a 2xx
-that cannot be read; or a 5xx problem whose code does not say "nothing was written" (only ``cms_unavailable`` and
-``kill_switch_busy`` do). A 4xx problem is a refusal. Nothing here puts the key in an error.
+that cannot be read; or a 5xx problem whose code does not say "nothing was written" (only
+``cms_unavailable`` and ``kill_switch_busy`` do). A 4xx problem is a refusal. Nothing here puts the key in an error.
 """
 
 from __future__ import annotations
