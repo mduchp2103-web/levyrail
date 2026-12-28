@@ -41,6 +41,8 @@ import type { z } from "zod";
 import type { Context, Hono } from "hono";
 import { type Env, requireScope, requireScopeFor } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
+import { credentialRole } from "../auth/credential-role.js";
+import { requireRole } from "../auth/member-role.js";
 import { problemResponse } from "../problems.js";
 import { isGenericProposal, proposeDelegated } from "./delegated.js";
 import { agentPrincipal } from "./agent-principal.js";
@@ -395,6 +397,9 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
     async (c) => {
       const key = c.get("auth");
       if (key.userId === undefined) return fail(c, "wrong_principal_kind", "needs a human key");
+      // ADR-017 §2.2: deciding needs `approver`, read before the body (spec §6.3b; R7-12a).
+      const roleRefused = requireRole(c, await credentialRole(deps, key), "approver");
+      if (roleRefused !== null) return roleRefused;
       const id = c.req.param("action_id");
       const body = await parseBody(c, DecisionRequest);
       if (body instanceof Response) return body;
@@ -411,6 +416,9 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
         ),
       );
       if (r.outcome === "not_found") return notFound();
+      // A role lowered after the read above meets the approvals trigger: the same 403.
+      if (r.outcome === "role_refused")
+        return problemResponse(c, "insufficient_role", { required_role: "approver" });
       if (r.outcome === "expired") return fail(c, "action_expired");
       if (r.outcome === "mismatch") return fail(c, "snapshot_mismatch");
       if (!("approval" in r)) return fail(c, "not_pending");
