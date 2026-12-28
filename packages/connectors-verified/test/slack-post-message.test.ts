@@ -1,6 +1,7 @@
 // docs/debut/f1-connectors-spec.md §2, §2a, §4a, §9 D5: `slack.post_message`. Pure; the read is the
 // channel history, served by a mock port until a developer account exists. The text is never in the
 // payload or the evidence: the agent sends its SHA-256 and the port reads a message as a hash.
+import { createHash } from "node:crypto";
 import {
   AdapterPayloadError,
   SnapshotError,
@@ -70,6 +71,32 @@ describe("slack.post_message prepare", () => {
       7,
     ])
       expect(refused({ ...ok, channel: bad }), String(bad)).toBe("invalid_channel $.channel");
+  });
+
+  it("the hash of the empty text is refused, never planned and never a pass (F16-15)", () => {
+    const EMPTY = createHash("sha256").update("").digest("hex");
+    expect(refused({ ...ok, text_sha256: EMPTY })).toBe("invalid_text_hash $.text_sha256");
+    const read = {
+      result: "ok",
+      truncated: false,
+      objects: [
+        {
+          id: `${ok.channel}:1765000100.000000`,
+          channel: ok.channel,
+          text_sha256: EMPTY,
+          posted_at: "2025-12-06T05:48:20.000Z",
+        },
+      ],
+      context: { token_issued_at: "2025-12-06T05:46:40.000Z", reported_object_id: null },
+    } as const;
+    const plan = (text_sha256: string) => ({ provider: "slack", channel: ok.channel, text_sha256 });
+    expect(judgeSlackMessage(plan(EMPTY), read)).toMatchObject({
+      result: "unknown",
+      evidence: { error: "invalid_plan" },
+    });
+    // the same read with a text passes: the refusal is the empty text's alone
+    const texted = { ...read, objects: [{ ...read.objects[0], text_sha256: HASH }] };
+    expect(judgeSlackMessage(plan(HASH), texted).result).toBe("pass");
   });
 
   it("the text is only ever its SHA-256: 64 lower-case hex characters", () => {
@@ -154,6 +181,13 @@ describe("slack.post_message verification plan and registry", () => {
     expect(adapter.verification_plan({ ...snap(), payload_schema: "levyrail.custom.v1" })).toEqual(
       [],
     );
+  });
+
+  it("a stored snapshot with the hash of the empty text has no plan (F16-15)", () => {
+    const stored = snap();
+    const text_sha256 = createHash("sha256").update("").digest("hex");
+    const empty = { ...stored, payload: { ...stored.payload, text_sha256 } };
+    expect(adapter.verification_plan(empty)).toEqual([]);
   });
 
   it("registers as a delegated-only adapter that can observe and verify", () => {

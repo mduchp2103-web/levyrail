@@ -3,7 +3,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import { refocus } from "./focus.js";
 import "./policy-preview.css";
-import type { PolicyPublishApi, PublishedPolicy } from "./policy.js";
+import type { PolicyPublishApi, PolicyVersion, PublishedPolicy } from "./policy.js";
 
 type Phase =
   | { readonly kind: "edit" }
@@ -14,6 +14,13 @@ type Phase =
       readonly allows: number;
     }
   | { readonly kind: "unknown" };
+
+/** C9 8147610563: the versions only when the fresh read gave the one now active. */
+function conflictWords(from: number | null, now: number | null | undefined): string {
+  return from !== null && typeof now === "number" && now !== from
+    ? `Not published: version ${String(now)} was published while you were editing. Your draft was made from version ${String(from)}. Look at what changed, in Preview, before you publish again.`
+    : "Not published: someone else published a new version while you were editing. Reload it and look at what changed before you publish again.";
+}
 
 const label = (version: number | null) => (version === null ? "no policy" : `version ${version}`);
 
@@ -41,7 +48,8 @@ export function PublishPolicy({
   current,
 }: {
   api: PolicyPublishApi;
-  read: () => Promise<boolean>;
+  /** Reads the policy again: what it read when that answer is the one shown, else `null`. */
+  read: () => Promise<PolicyVersion | null>;
   /** `null` when a new send starts: an earlier answer is not read as the new one. */
   onPublished: (published: PublishedPolicy | null) => void;
   /** The version the page shows now: a number, `null` for no policy, `undefined` while unread. */
@@ -129,15 +137,20 @@ export function PublishPolicy({
     setAfterUnknown(false);
     onPublished(null);
     try {
-      await publishOnce(document, mine);
+      await publishOnce(document, current, mine);
     } finally {
       sending.current = false;
     }
   }
 
-  async function publishOnce(document: unknown, mine: number) {
+  /** An answer that arrives after unmount or for an earlier session is dropped. */
+  const stale = (mine: number) => !alive.current || mine !== epoch.current;
+
+  async function publishOnce(document: unknown, from: number | null, mine: number) {
     try {
-      const published = await api.publishPolicy(document);
+      // The version this page shows, so a version published elsewhere since is not replaced
+      // unseen (R10-F3): the server refuses with policy_version_conflict.
+      const published = await api.publishPolicy(document, from);
       if (!alive.current || mine !== epoch.current) return;
       setText("");
       setNotice(null);
@@ -152,6 +165,16 @@ export function PublishPolicy({
         return;
       }
       const { code, detail } = err.problem;
+      if (code === "policy_version_conflict") {
+        // Another version is active (R10-F3; words C9 8147610563): read it, then say which, and
+        // never the bare code. The step stays "sending" until the read answers, so the alert is
+        // drawn once and takes the focus.
+        const back = await read();
+        if (stale(mine)) return;
+        setNotice(conflictWords(from, back?.version));
+        setPhase({ kind: "edit" });
+        return;
+      }
       setNotice(
         code === "wrong_principal_kind" || code === "forbidden_scope"
           ? "This account may not publish a policy."
