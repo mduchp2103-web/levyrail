@@ -53,9 +53,11 @@ import { DiscordReadConfigError, discordReaderFromEnv } from "./verify/discord-r
 import { GoogleConnectClientError, googleConnectClientFromEnv } from "./verify/google-client.js";
 import { TeamsReadConfigError, teamsReaderFromEnv } from "./verify/teams-read.js";
 import { boundedViesClient } from "./vat.js";
+import { stallLimitMs, watchdog } from "./watchdog.js";
 import { wordPressFactory } from "./wordpress.js";
 import { DEFAULT_REGISTRY, UNDO_SETTLE_MS } from "./run.js";
 import { type VerifyDeps, connectorPortFor } from "./verify/run.js";
+import { publicCheckOn, publicCheckPass } from "./verify/public-check-pass.js";
 import { type VerifyPassDeps, runVerifyPass, verifyLeaseSeconds } from "./verify/verify-pass.js";
 
 /**
@@ -170,6 +172,8 @@ export async function main(
     // Absent Teams pair: a Teams read ends `no_credential` (ADR-030 §2.1).
     teams: teamsReaderFromEnv(env, publicCheck),
   };
+  // Ends the process when the loop has stopped moving (F14-27); it counts from the first step.
+  const dog = watchdog(stallLimitMs(config));
   const stop = new AbortController();
   const onSignal = () => {
     stop.abort();
@@ -210,6 +214,7 @@ export async function main(
       // and the chat deliveries are sent by it (F2 spec §5).
       {
         ...config,
+        progress: dog.progress,
         housekeeping: {},
         anomaly: {},
         chat: chatSendSettings(config),
@@ -229,15 +234,30 @@ export async function main(
         // ...and the verify-only reads (ADR-032 §3.4): always on, because a job exists only once
         // the API stored a verification; each read uses the org's own pinned account.
         verify: verifyLoopSettings(db, publicCheck, connector, config.leaseSeconds),
+        // ...and the checks of public pages (ADR-038): with the switch off it only ends what waits.
+        publicChecks: publicCheckLane(env),
       },
       stop.signal,
     );
   } finally {
+    dog.stop();
     process.off("SIGTERM", onSignal);
     process.off("SIGINT", onSignal);
     await pool.end();
   }
 }
+
+/** The checks of public pages (ADR-038 §2.7): off, unless the switch holds exactly `on`. */
+export const publicCheckLane = (
+  env: Readonly<Record<string, string | undefined>>,
+): VerifyLoopSettings => ({
+  run: publicCheckPass({
+    on: publicCheckOn(env),
+    log: (l) => {
+      console.error(l);
+    },
+  }),
+});
 
 /** The verify-only pass (ADR-032 §3.4) over the process's connector readers and the registry. */
 export function verifyLoopSettings(

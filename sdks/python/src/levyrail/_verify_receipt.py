@@ -154,6 +154,11 @@ def _find_key(
     k = matches[0]
     if k.get("kty") != "OKP" or k.get("crv") != "Ed25519" or k.get("alg") != "EdDSA":
         return None
+    # A public signing key, as published: no private member, and no other use named for it.
+    if "d" in k or ("use" in k and k["use"] != "sig"):
+        return None
+    if "key_ops" in k and k["key_ops"] != ["verify"]:
+        return None
     x_text = k.get("x")
     # 43 characters before decoding, so an oversized `x` costs nothing.
     if not isinstance(x_text, str) or len(x_text) != 43:

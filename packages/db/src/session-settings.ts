@@ -17,11 +17,36 @@ export const SESSION_SETTINGS_SQL = "set DateStyle = 'ISO, MDY'; set TimeZone = 
  * `options` would win. `pin` is replaced only in tests.
  */
 export function createPinnedPool(config: pg.PoolConfig, pin = SESSION_SETTINGS_SQL): pg.Pool {
-  return new pg.Pool({
+  const pool = new pg.Pool({
     ...config,
     // pg-pool awaits the promise `onConnect` returns and discards the client when it rejects;
     // the published type still says `void`.
     // eslint-disable-next-line @typescript-eslint/no-misused-promises
     onConnect: (client) => client.query(pin).then(() => undefined),
+  });
+  releaseLostClients(pool);
+  return pool;
+}
+
+/**
+ * Gives a client whose connection ends while it is checked out back to the pool, as broken. drizzle
+ * sends `begin` before the block that releases the client: a connection that ended there stayed
+ * counted for ever, and once every place was lost the pool served nobody, on a healthy database. The
+ * holder's own release may still come and then does nothing. (A `begin` refused on a connection that
+ * lives on, a cancel at that very statement, still keeps its place: only the end of it is seen here.)
+ */
+function releaseLostClients(pool: pg.Pool): void {
+  const held = new WeakMap<pg.PoolClient, () => void>();
+  pool.on("acquire", (client) => {
+    const lost = () => {
+      client.release(true);
+      client.release = () => undefined;
+    };
+    held.set(client, lost);
+    client.once("end", lost);
+  });
+  pool.on("release", (_err, client) => {
+    const lost = held.get(client);
+    if (lost !== undefined) client.removeListener("end", lost);
   });
 }
