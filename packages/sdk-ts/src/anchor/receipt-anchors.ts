@@ -136,7 +136,7 @@ const copyWhole = (x: unknown): { value: unknown; complete: boolean } => {
       if (proto !== Object.prototype && proto !== null) return lost();
       const out: Loose = {};
       memo.set(o, out);
-      // enumerable own string keys only, as JSON and the snapshot see them (review C13-1664-1)
+      // enumerable own string keys only, as JSON and the snapshot see them
       for (const k of Object.keys(o)) out[k] = member(() => (o as Loose)[k], depth);
       return out;
     } catch {
@@ -150,7 +150,7 @@ const copyWhole = (x: unknown): { value: unknown; complete: boolean } => {
 /**
  * @internal A private copy of what a check reads, taken once at entry: the receipt's `signatures`
  * and `anchors`, and the JWKS. Every later step reads only this copy, so the caller's objects
- * changing while a check awaits cannot reach it (Codex CX15-1664). `complete` is false when a part
+ * changing while a check awaits cannot reach it. `complete` is false when a part
  * holds a value it could not copy: then nothing is raised.
  */
 export interface FrozenInputs {
@@ -224,7 +224,7 @@ const snapshotOf = (inputs: FrozenInputs, issuer: string | null): string | null 
  * For `verifyReceiptSignatures`: which entries of `signatures[]` are `key_revoked_anchored_before`.
  * The verdict must be one `verifyReceiptAnchors` made for this same receipt and JWKS object; any
  * other value is the caller's error. If the receipt's signatures or anchors, the JWKS or the issuer
- * changed since, the evidence is stale and nothing is raised (Codex CX15-1664).
+ * changed since, the evidence is stale and nothing is raised.
  */
 export const anchoredBeforeOf = (
   anchors: unknown,
