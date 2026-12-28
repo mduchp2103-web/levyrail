@@ -103,7 +103,7 @@ async function listOf(
   });
 }
 
-/** `rate_limited` (ten confirmations of one version in 24 hours): late, but never early. */
+/** `rate_limited` (the limits of 0195, over 24 hours): late, but never early. */
 const CONFIRM_RETRY_AFTER_SECONDS = 86_400;
 
 /** The answer of a refusal of the database; `not_found` is the generic 404 of every other id. */

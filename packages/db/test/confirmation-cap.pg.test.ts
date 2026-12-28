@@ -4,6 +4,7 @@
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
+  CONFIRMATIONS_PER_ORG_PER_DAY,
   CONFIRMATIONS_PER_VERSION_PER_DAY,
   confirmReceiptAsAgency,
   withOrg,
@@ -82,7 +83,45 @@ describePg("the cap on an agency's confirmations of one version (real Postgres)"
     },
   );
 
-  it("counts the last 24 hours only, and only the agency's confirmations", async () => {
+  /** `n` past rows of A's receipt `x`, as `party`, `hours` ago (setup: the triggers are off). */
+  const past = (x: string, n: number, party: "agency" | "client", hours: number) =>
+    w.raw(sql`insert into receipt_confirmations (id, org_id, verification_id, receipt_version,
+          receipt_payload_sha256, party, user_id, request_id, confirmed_at)
+        select gen_random_uuid(), ${A.org}::uuid, ${x}::uuid, 1, sha256('x'), ${party},
+               case when ${party} = 'agency' then ${a}::uuid end,
+               case when ${party} = 'client' then gen_random_uuid() end,
+               now() - ${hours} * interval '1 hour' from generate_series(1, ${n}::int)`);
+
+  it("counts one version: a new version of an action has its own ten", async () => {
+    const x = await w.action(A);
+    await id(A, a, "action", x, await fill(A, a, "action", x));
+    expect((await run(A, a, "action", x)).outcome).toBe("rate_limited");
+    await w.signAction(A, x, 2);
+    await id(A, a, "action", x);
+  });
+
+  it("counts no row of the client", async () => {
+    const x = await w.verification(A);
+    await past(x, 12, "client", 1);
+    await id(A, a, "verification", x);
+  });
+
+  it("bounds one org over all its receipts, and no other org", async () => {
+    expect(CONFIRMATIONS_PER_ORG_PER_DAY).toBe(1000);
+    const [x, y] = [await w.verification(A), await w.verification(A)];
+    // on another receipt of the org
+    await past(y, 1500, "agency", 25);
+    await past(y, 1500, "client", 1);
+    const open = await id(A, a, "verification", x);
+    await past(y, 1000, "agency", 1);
+    await id(A, a, "verification", x, open);
+    expect((await run(A, a, "verification", x)).outcome).toBe("rate_limited");
+    await id(B, b, "verification", await w.verification(B));
+    await w.raw(sql`delete from receipt_confirmations where verification_id = ${y}::uuid`);
+    await id(A, a, "verification", x);
+  });
+
+  it("counts the last 24 hours only", async () => {
     const x = await w.verification(A);
     const last = await fill(A, a, "verification", x);
     await id(A, a, "verification", x, last);

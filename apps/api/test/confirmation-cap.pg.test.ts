@@ -49,26 +49,34 @@ describePg("the cap on confirmations over HTTP (C-3, real Postgres)", () => {
     };
   };
 
-  it("refuses the eleventh with 429 for this receipt, and not the other agency", async () => {
-    const [a, b] = await w.clients();
-    const [mine, theirs] = [await w.verification(a), await w.verification(b)];
-    const [who, other] = [await agency(a), await agency(b)];
-    const post = (id: string, headers: Record<string, string>, body: unknown = { as: "agency" }) =>
-      app.request(`/v1/verifications/${id}/confirmations`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(body),
-      });
-    for (let n = 0; n < 10; n += 1) {
-      const one = await post(mine, who);
-      expect(one.status).toBe(201);
-      const { id } = ConfirmationV1.parse(await one.json());
-      expect((await post(mine, who, { withdraws: id })).status).toBe(201);
-    }
-    const over = await post(mine, who);
-    expect(over.status).toBe(429);
-    expect(over.headers.get("retry-after")).toBe("86400");
-    expect(((await over.json()) as { code: string }).code).toBe("rate_limited");
-    expect((await post(theirs, other)).status).toBe(201);
-  });
+  it.each(["actions", "verifications"] as const)(
+    "%s: refuses the eleventh with 429 for this receipt, and not the other agency",
+    async (kind) => {
+      const [a, b] = await w.clients();
+      const receipt = (c: Client) => (kind === "actions" ? w.action(c) : w.verification(c));
+      const [mine, theirs] = [await receipt(a), await receipt(b)];
+      const [who, other] = [await agency(a), await agency(b)];
+      const post = (
+        id: string,
+        headers: Record<string, string>,
+        body: unknown = { as: "agency" },
+      ) =>
+        app.request(`/v1/${kind}/${id}/confirmations`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+        });
+      for (let n = 0; n < 10; n += 1) {
+        const one = await post(mine, who);
+        expect(one.status).toBe(201);
+        const { id } = ConfirmationV1.parse(await one.json());
+        expect((await post(mine, who, { withdraws: id })).status).toBe(201);
+      }
+      const over = await post(mine, who);
+      expect(over.status).toBe(429);
+      expect(over.headers.get("retry-after")).toBe("86400");
+      expect(((await over.json()) as { code: string }).code).toBe("rate_limited");
+      expect((await post(theirs, other)).status).toBe(201);
+    },
+  );
 });
