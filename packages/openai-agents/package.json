@@ -21,7 +21,8 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run --coverage",
-    "build": "rm -rf dist && tsc -p tsconfig.build.json"
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "prepack": "node -e \"if(!/^pnpm\\//.test(process.env.npm_config_user_agent??'')){console.error('Pack and publish with pnpm only: it applies publishConfig (the dist exports) and rewrites workspace versions.');process.exit(1)}\" && pnpm run build"
   },
   "dependencies": {
     "@levyrail/sdk": "workspace:*"
