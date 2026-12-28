@@ -10,6 +10,7 @@ One file per channel:
 | [show-hn.md](show-hn.md)           | Hacker News "Show HN": title and text                     |
 | [linkedin.md](linkedin.md)         | LinkedIn: founder post                                    |
 | [reddit.md](reddit.md)             | Reddit: r/AI_Agents and r/SideProject                     |
+| [agencies.md](agencies.md)         | Five short messages to agencies                           |
 
 ## Source of the wording
 

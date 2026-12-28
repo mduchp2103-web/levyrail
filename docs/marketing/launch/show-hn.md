@@ -12,7 +12,9 @@ comment.
 
 ## Title (80 characters at most)
 
-> Show HN: Levyrail – approve AI agent actions before they run, verify them after
+> Show HN: Levyrail – signed receipts of AI agent actions, checked at the source
+
+Short form: "Show HN: Levyrail – signed receipts of what your AI agents did".
 
 ## URL
 
@@ -32,7 +34,13 @@ https://levyrail.com/
 > A few design choices that may interest people here:
 >
 > - **"Verified" needs evidence.** An HTTP 200 from the executor does not count. If Levyrail could not
->   read the result back, the receipt says "self-reported" or "unknown", never "verified".
+>   read the result back, the receipt says "self-reported" or "unknown", never "verified". A check
+>   that reads something else says "mismatch" and names what differed.
+> - **Receipts you can check without us.** A signed receipt is a compact JWS (Ed25519) over an
+>   RFC 8785 canonical payload. The public keys are listed with no sign-in at
+>   `/.well-known/levyrail-receipt-keys.json`, retired and revoked keys included, and a verifier never
+>   fetches a key from a link inside a receipt. A signature proves what Levyrail recorded, not that it
+>   is true.
 > - **No blind retries.** Each attempt is recorded. If the outcome is unknown, Levyrail does not let
 >   the action run again on its own: it tries to settle it by reading the result back, and otherwise
 >   leaves it for a person.
@@ -48,11 +56,12 @@ https://levyrail.com/
 > in the dashboard.
 >
 > What it is not: it does not hold money, and it makes no tax, invoice or compliance claim. It records
-> and checks what your agents do.
+> and checks what your agents do. It checks only Notion pages and public pages you name today; every
+> other system gets a "self-reported" receipt until a check exists.
 >
 > How it was built may also be of interest: I'm a solo founder, and the code is written by a team of
 > AI coding agents with fixed roles, separate reviewers and an independent tester, coordinated through
 > GitHub. More than [N] pull requests over [W] weeks. I wrote it up here: [BLOG_URL]
 >
-> It is free during launch (100 new actions per day per account). I'd value hard questions,
+> It is free during launch (100 new actions and 20 verifications per day per account). I'd value hard questions,
 > especially about the verification model and the cases where it can only say "self-reported".
