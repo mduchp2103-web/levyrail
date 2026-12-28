@@ -69,6 +69,21 @@ function Frame({
   );
 }
 
+/**
+ * A time as `absoluteUtc` draws it, its day and its time each kept whole, so at 320 the line
+ * breaks only after the comma and "UTC" never stands alone (C12 on R10-F5).
+ */
+function CheckedAt({ at }: { at: string }) {
+  const text = absoluteUtc(at);
+  const cut = text.lastIndexOf(", ");
+  return (
+    <>
+      <span className="confirm-nowrap">{text.slice(0, cut + 1)}</span>{" "}
+      <span className="confirm-nowrap">{text.slice(cut + 2)}</span>
+    </>
+  );
+}
+
 /** The latest of the checks' times (R10-F5). The contract sends one check or more. */
 function latestCheck(checks: readonly { checked_at: string }[]): string {
   return checks.reduce(
@@ -231,7 +246,9 @@ export function ConfirmPage({
           {/* R10-F5: the one time that tells two receipts of one type apart at a glance, the
               latest signed check time (the view has at least one). The table keeps each. */}
           <dt>Checked</dt>
-          <dd>{absoluteUtc(latestCheck(view.checks))}</dd>
+          <dd>
+            <CheckedAt at={latestCheck(view.checks)} />
+          </dd>
           <dt>Signature</dt>
           <dd>Signed by Levyrail</dd>
         </dl>

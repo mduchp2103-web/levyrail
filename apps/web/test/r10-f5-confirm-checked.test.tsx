@@ -3,6 +3,8 @@
 // latest signed `checked_at` of the view's checks, in the same form as the table's "Checked at".
 // No contract change: the view already sends each check's time. Order of the card: Type, Result,
 // Checked, Signature. Two agencies, two tokens.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApiClient } from "../src/api.js";
@@ -79,5 +81,25 @@ describe.each(AGENCIES)("the receipt card on $name's link", (a) => {
     // The table keeps every check's own time.
     const table = within(card).getByRole("table", { name: "Checks" });
     expect(within(table).getAllByRole("row")).toHaveLength(a.checks.length + 1);
+  });
+});
+
+// C12's should-fix (ops #5 8167406718): at 320 the value wrapped as "21 Dec 2026, 09:30" / "UTC",
+// so the zone stood alone. The day and the time with its zone are each kept whole: the line can
+// break only after the comma. jsdom lays nothing out: the parts and the rule are checked here.
+describe.each(AGENCIES)("the Checked value on $name's link", (a) => {
+  it("keeps the day whole and the time with its zone", async () => {
+    open(a);
+    await screen.findByText(`${a.name} asks you to confirm this receipt.`);
+    const dl = screen.getByRole("region", { name: "Receipt" }).querySelector("dl");
+    const dd = [...(dl?.querySelectorAll("dt") ?? [])].find(
+      (d) => d.textContent === "Checked",
+    )?.nextElementSibling;
+    const parts = [...(dd?.querySelectorAll(".confirm-nowrap") ?? [])].map((e) => e.textContent);
+    const [day = "", time = ""] = a.shown.split(/(?<=,) /);
+    expect(parts).toEqual([day, time]);
+    expect(time).toMatch(/^\d{2}:\d{2} UTC$/);
+    const css = readFileSync(join(import.meta.dirname, "..", "src", "confirm-page.css"), "utf8");
+    expect(/\.confirm-nowrap \{([^}]*)\}/.exec(css)?.[1] ?? "").toMatch(/white-space:\s*nowrap/);
   });
 });
