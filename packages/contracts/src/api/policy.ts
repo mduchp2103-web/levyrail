@@ -49,6 +49,9 @@ const UrlPrefix = z
     ),
   );
 
+/** Whether a value is a bound `BigInt` can read as the pattern means it: guards the window rule. */
+const isMicros = (v: unknown): v is string => NonNegativeMicros.safeParse(v).success;
+
 const EstimatedCost = z
   .object({
     currency: Currency,
@@ -61,11 +64,15 @@ const EstimatedCost = z
   .refine((c) => c.lte_micros !== undefined || c.gte_micros !== undefined, {
     message: "a cost condition names lte_micros or gte_micros",
   })
-  // A window with gte above lte matches nothing: on a DENY rule that is a silent hole.
+  // A window with gte above lte matches nothing: on a DENY rule that is a silent hole. The rule is
+  // read only when both bounds are well formed: zod runs this refine even after a bound's own
+  // pattern failed, and `BigInt` would throw there (W2-1), so the pattern's error stands alone.
   .refine(
     (c) =>
       c.gte_micros === undefined ||
       c.lte_micros === undefined ||
+      !isMicros(c.gte_micros) ||
+      !isMicros(c.lte_micros) ||
       BigInt(c.gte_micros) <= BigInt(c.lte_micros),
     { message: "gte_micros must not be above lte_micros", path: ["gte_micros"] },
   );

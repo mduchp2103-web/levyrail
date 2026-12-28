@@ -156,7 +156,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   const [notice, setNotice] = useState<string | null>(null);
   // A decision in flight (L3-F2): the action stays drawn, dimmed and busy, through the request
   // and the fresh read; nothing is said about it until both are in.
-  const [sending, setSending] = useState<"approve" | "reject" | null>(null);
+  const [sending, setSending] = useState<"approve" | "reject" | "cancel" | "resolve" | null>(null);
   const latest = useRef(0);
   // An answer that lands after the page has gone is dropped: setting state then reaches for a
   // window that may be gone (as ApiKeys, C11 run 51778758381).
@@ -280,7 +280,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
     // The same latch as a decision: one request per review, cleared when the reload starts.
     if (deciding.current || checking || sending !== null || api.cancelAction === undefined) return;
     deciding.current = true;
-    setState({ kind: "loading" });
+    setSending("cancel"); // the action stays drawn, busy, as for a decision (R6-12c)
     try {
       await api.cancelAction(id);
       setNotice("Cancelled.");
@@ -295,14 +295,14 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       );
     }
     cache.invalidate(keyOf(id)); // what was kept before the write is not drawn after it
-    load();
+    load(true);
   }
 
   async function resolve(resolution: Resolution, note: string) {
     // The same latch as a decision and a cancel: one request per review.
     if (deciding.current || checking || sending !== null || api.resolveAction === undefined) return;
     deciding.current = true;
-    setState({ kind: "loading" });
+    setSending("resolve"); // the action stays drawn, busy, as for a decision (R6-12c)
     try {
       const answer = await api.resolveAction(id, { resolution, note });
       setDraft(EMPTY_DRAFT);
@@ -322,7 +322,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       );
     }
     cache.invalidate(keyOf(id)); // what was kept before the write is not drawn after it
-    load();
+    load(true);
   }
 
   // Until the action is shown its type is not known: the page still has its one h1 (#1033).
@@ -349,6 +349,9 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
     return (
       <>
         <h1>Action</h1>
+        {/* A decision, cancel or answer just sent says what became of it even when the page
+            cannot be read again (R6-12b): the person must know whether it counted. */}
+        {notice !== null && <p role="status">{notice}</p>}
         <LoadFailed
           onRetry={() => {
             setNotice(null);
@@ -629,6 +632,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           draft={draft}
           onDraft={setDraft}
           onConfirm={(resolution, note) => void resolve(resolution, note)}
+          busy={sending !== null}
         />
       )}
       {decidable && (
@@ -745,7 +749,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           aria-describedby="cancel-question"
           // Escape is "Keep the action", as in any alert dialog (C12 on #2132).
           onKeyDown={(e) => {
-            if (e.key !== "Escape") return;
+            if (e.key !== "Escape" || sending !== null) return;
             e.preventDefault();
             backToCancel.current = true;
             setConfirmingCancel(false);
@@ -758,6 +762,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
             type="button"
             data-variant="danger"
             className={buttonClass("danger")}
+            disabled={sending !== null}
             onClick={() => void cancel()}
           >
             <span className="lr-btn-icon" aria-hidden="true">
@@ -767,6 +772,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           </button>{" "}
           <button
             type="button"
+            disabled={sending !== null}
             autoFocus // the safe default takes the focus the removed button had
             onClick={() => {
               backToCancel.current = true;

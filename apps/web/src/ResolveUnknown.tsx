@@ -26,10 +26,13 @@ export function ResolveUnknown({
   draft,
   onDraft,
   onConfirm,
+  busy = false,
 }: {
   draft: Draft;
   onDraft: (draft: Draft) => void;
   onConfirm: (resolution: Resolution, note: string) => void;
+  /** While the page sends a request, nothing here can be pressed or changed (R6-12c). */
+  busy?: boolean;
 }) {
   const [confirming, setConfirming] = useState(false);
   // "Go back" goes away with the question: the Review button that opened it takes the focus back.
@@ -60,7 +63,11 @@ export function ResolveUnknown({
         <p>
           <button
             type="button"
+            disabled={busy}
             onClick={() => {
+              // Back to the form, disabled while the page sends: an answer refused or not
+              // confirmed leaves the person's note in sight, ready to send again.
+              setConfirming(false);
               onConfirm(draft.resolution as Resolution, checked.note);
             }}
           >
@@ -68,6 +75,7 @@ export function ResolveUnknown({
           </button>{" "}
           <button
             type="button"
+            disabled={busy}
             autoFocus // the safe default takes the focus the removed button had
             onClick={() => {
               back.current = true;
@@ -87,7 +95,7 @@ export function ResolveUnknown({
         Levyrail could not tell whether this action ran. Look at the other system yourself, then say
         what you found. Nothing here verifies it: your answer is kept as self-reported.
       </p>
-      <fieldset>
+      <fieldset disabled={busy}>
         <legend>What did you find?</legend>
         {CHOICES.map(([value, label]) => (
           <label key={value}>
@@ -109,13 +117,14 @@ export function ResolveUnknown({
         <textarea
           value={draft.note}
           rows={4}
+          disabled={busy}
           onChange={(e) => {
             onDraft({ ...draft, note: e.target.value });
           }}
         />
       </label>
       {draft.note !== "" && !checked.ok && <p role="alert">{checked.why}</p>}
-      <button type="submit" ref={reviewButton} disabled={!ready}>
+      <button type="submit" ref={reviewButton} disabled={!ready || busy}>
         Review
       </button>
     </form>
