@@ -237,12 +237,11 @@ The harm of any leak is bounded as in ADR-023 §5.4:
   - **The check that settles it, before any funding** (§7 item 1): CDP's policy simulation, which
     signs and sends nothing. For the anchor account: `signEvmTransaction` to itself with value 0 is
     `rule_accepted`; the same with value 1, and to another address, is `rule_rejected`; each of the
-    six other EVM server-account operations of the table (`sendEvmTransaction`, hash, message,
-    typed data, both user operations) is refused. A user operation needs a smart account, which
-    the anchor account is not; an error that names the missing smart account counts as refused,
-    since the account cannot make one without the delegation call (above). Solana and end-user
+    four others of the table (`sendEvmTransaction`, hash, message, typed data) is refused. The two
+    user operations need a smart account, which the anchor account is not, so they cannot be
+    simulated: for them the rule in the stored policy is read instead. Solana and end-user
     operations are not asked: they do not apply to this account. **An answer
-    `no_rule_for_operation` for any of those seven operations means the policy is incomplete: the
+    `no_rule_for_operation` for any operation simulated means the policy is incomplete: the
     wallet is not funded.** That no account policy is attached is read from the account itself:
     its `policies` list holds the project policy's id only (an answer of the simulation stops at the
     policy whose rule matched, so it cannot show this).
