@@ -244,9 +244,11 @@ export function parseRules(text: string): Rule[] {
 export const KEY_LIST_PATH = "/.well-known/levyrail-receipt-keys.json";
 
 /**
- * The pinned kids of `LEVYRAIL_PROBE_PINNED_KIDS` (R9-9): comma-separated key ids, the signing keys
- * this deployment is meant to publish. Unset or empty: the check is off (nothing to compare, and
- * nothing printed). Set but with a malformed id: the run stops, so a typo cannot pass as a pin.
+ * The pinned keys of `LEVYRAIL_PROBE_PINNED_KIDS` (R9-9): comma-separated `kid:x` pairs, `x` being the
+ * public key as the key list shows it (base64url), for every key this issuer ever published (retired
+ * and revoked ones stay listed for ever). The key is pinned, not only its id: the id carries 32 bits of
+ * a hash, and a row can be replaced under it. Unset or empty: the check is off (nothing to compare,
+ * and nothing printed). Set but with a malformed pair: the run stops, so a typo cannot pass as a pin.
  */
 export function pinnedKids(
   env: Readonly<Record<string, string | undefined>>,
@@ -254,13 +256,16 @@ export function pinnedKids(
   const raw = env.LEVYRAIL_PROBE_PINNED_KIDS;
   if (raw === undefined || raw.trim() === "") return null;
   const kids = raw.split(",").map((k) => k.trim());
-  if (kids.some((k) => !/^[A-Za-z0-9._-]{1,64}$/.test(k)))
-    throw new ProbeError("LEVYRAIL_PROBE_PINNED_KIDS is not a comma-separated list of key ids");
+  if (kids.some((k) => !/^[A-Za-z0-9._-]{1,64}:[A-Za-z0-9_-]{20,64}$/.test(k)))
+    throw new ProbeError(
+      "LEVYRAIL_PROBE_PINNED_KIDS is not a comma-separated list of kid:key pairs",
+    );
   return new Set(kids);
 }
 
 /**
- * How many kids the published key list holds that are not pinned (R9-9). `null`: the list could not
+ * How many keys the published key list holds that are not pinned (R9-9; a kid with another key
+ * counts as not pinned). An empty list is as unusable as an unreadable one. `null`: the list could not
  * be read or is not the expected shape, which is a breach like any other unusable answer. A pinned
  * kid that is not (yet) listed is not counted: a key is pinned before it is added.
  */
@@ -276,12 +281,12 @@ export async function unpinnedKids(
   };
   const res = await get(base, KEY_LIST_PATH, o);
   const keys = (res.json as { keys?: unknown } | null)?.keys;
-  if (res.status !== 200 || !Array.isArray(keys)) return null;
+  if (res.status !== 200 || !Array.isArray(keys) || keys.length === 0) return null;
   let unpinned = 0;
   for (const k of keys) {
-    const kid = (k as { kid?: unknown } | null)?.kid;
-    if (typeof kid !== "string") return null;
-    if (!pinned.has(kid)) unpinned += 1;
+    const { kid, x } = (k ?? {}) as { kid?: unknown; x?: unknown };
+    if (typeof kid !== "string" || typeof x !== "string") return null;
+    if (!pinned.has(`${kid}:${x}`)) unpinned += 1;
   }
   return unpinned;
 }
@@ -290,7 +295,7 @@ const UNPINNED_BREACH: Breach = {
   id: "receipt_keys_unpinned",
   severity: "critical",
   message:
-    "the published receipt key list holds a key that is not in LEVYRAIL_PROBE_PINNED_KIDS (or the list could not be read): somebody added a signing key, or a new one was not pinned first",
+    "the published receipt key list holds a key that is not in LEVYRAIL_PROBE_PINNED_KIDS (or the list is empty or could not be read): somebody added a signing key, or a new one was not pinned first",
 };
 
 export interface ProbeResult {
@@ -340,7 +345,7 @@ export async function runProbe(
   const lines =
     breaches.length === 0
       ? [
-          `probe ok (${String(rules.length - off.length)} rules checked${off.length === 0 ? "" : `; ${notWatched[0] ?? ""}`})`,
+          `probe ok (${String(rules.length - off.length)} rules checked${off.length === 0 ? "" : `; ${notWatched[0] ?? ""}`}${pinned === null ? "" : "; pinned signing keys checked"})`,
         ]
       : [
           `probe: ${String(breaches.length)} alert(s): ${breaches.map((b) => b.id).join(", ")}`,
