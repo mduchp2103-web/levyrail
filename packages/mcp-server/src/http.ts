@@ -200,36 +200,38 @@ async function readBody(
   if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) return { refused: "body_too_large" };
   if (req.body === null) return { text: "" };
   const reader = req.body.getReader();
-  const chunks: Uint8Array[] = [];
+  // one buffer that grows, and one signal: a caller may cut a body into pieces of one byte, so nothing is
+  // kept for a piece (neither the piece nor a listener on a promise)
+  let buffer = Buffer.alloc(0);
   let size = 0;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<"late">((resolve) => {
-    timer = setTimeout(() => {
-      resolve("late");
-    }, timeoutMs);
-  });
+  const late = new AbortController();
+  const timer = setTimeout(() => {
+    late.abort();
+    void reader.cancel().catch(() => undefined);
+  }, timeoutMs);
   try {
     for (;;) {
-      const next = reader.read();
-      const got = await Promise.race([next, late]);
-      if (got === "late") {
-        // the listener closes the connection after the answer; that read then fails, unheard
-        next.catch(() => undefined);
-        return { refused: "body_timeout" };
-      }
+      const got = await reader.read();
+      if (late.signal.aborted) return { refused: "body_timeout" };
       if (got.done) break;
-      size += got.value.byteLength;
-      if (size > MAX_BODY_BYTES) {
+      const end = size + got.value.byteLength;
+      if (end > MAX_BODY_BYTES) {
         await reader.cancel();
         return { refused: "body_too_large" };
       }
       if (!hold.take(got.value.byteLength)) return { refused: "too_many_bodies" };
-      chunks.push(got.value);
+      if (end > buffer.byteLength) {
+        const wider = Buffer.allocUnsafe(Math.min(MAX_BODY_BYTES, Math.max(end, 2 * size, 1024)));
+        buffer.copy(wider, 0, 0, size);
+        buffer = wider;
+      }
+      buffer.set(got.value, size);
+      size = end;
     }
   } finally {
     clearTimeout(timer);
   }
-  return { text: Buffer.concat(chunks).toString("utf8") };
+  return { text: buffer.toString("utf8", 0, size) };
 }
 
 export interface HandlerOptions {

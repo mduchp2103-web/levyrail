@@ -2,6 +2,7 @@
 // bounded: how long a body may take, how much one address may have in the process at once, and how
 // much all of them may. Two tenants, several addresses; the real process over raw sockets last.
 import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { type Socket, connect, createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -262,6 +263,40 @@ describe("the real process", () => {
     expect(h.ms).toBeLessThan(20_000);
     expect((await fetch(`http://127.0.0.1:${String(port)}/healthz`)).status).toBe(200);
   }, 40_000);
+
+  /** The most memory, in MiB, that any process of the entry has had so far (Linux's `VmHWM`). */
+  const peak = () => {
+    const field = (pid: number, name: string) =>
+      Number(
+        new RegExp(`^${name}:\\s+(\\d+)`, "m").exec(
+          readFileSync(`/proc/${String(pid)}/status`, "utf8"),
+        )?.[1] ?? 0,
+      );
+    const tree = [entry.pid ?? 0];
+    const all = readdirSync("/proc")
+      .filter((p) => /^\d+$/.test(p))
+      .map(Number);
+    for (const parent of tree)
+      for (const pid of all)
+        try {
+          if (field(pid, "PPid") === parent) tree.push(pid);
+        } catch {
+          // it ended in between
+        }
+    return Math.max(...tree.map((pid) => field(pid, "VmHWM"))) / 1024;
+  };
+
+  it.skipIf(!existsSync("/proc/self/status"))(
+    "a body cut into pieces of one byte costs its bytes, not something for each piece",
+    async () => {
+      const before = peak();
+      const head = post(junk(1), 0).replace("Content-Length: 0", "Transfer-Encoding: chunked");
+      const s = await open(head, Buffer.from("1\r\n \r\n".repeat(900_000)));
+      expect((await s.closed).text).toMatch(/^HTTP\/1\.1 408/);
+      expect(peak() - before).toBeLessThan(150);
+    },
+    40_000,
+  );
 
   it("600 stalled bodies of junk keys: all but the address's share are refused at once, and the process still answers", async () => {
     const chunk = Buffer.alloc(MIB - 1024, 0x20);
