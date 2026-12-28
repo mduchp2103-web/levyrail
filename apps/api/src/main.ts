@@ -106,6 +106,13 @@ export const IDLE_IN_TRANSACTION_MAX_MS = 15_000;
 const idleInTransactionMs = (config: ApiConfig): number =>
   Math.min(2 * config.requestTimeoutMs, IDLE_IN_TRANSACTION_MAX_MS);
 
+/**
+ * How long a connection in use may be silent before it is ended on this side: a little over the longest
+ * the database itself allows, so on a working path the database's own limit always answers first.
+ */
+export const silentMs = (config: ApiConfig): number =>
+  Math.max(config.requestTimeoutMs, idleInTransactionMs(config)) + 2_000;
+
 function integer(env: Env, name: string, fallback: number, min: number, max: number): number {
   const raw = env[name];
   if (raw === undefined) return fallback;
@@ -254,6 +261,7 @@ export function createPool(
     // budget does not cancel the handler); the wait ends there, so abandoned work cannot pile up
     // behind a stalled database (ADR-005 §16, review of L2-1).
     connectionTimeoutMillis: config.requestTimeoutMs,
+    silentMs: silentMs(config),
     // The request budget only answers the client. These end the work in the database too, so a
     // request that ran out of time (a lock, a slow plan) gives its connection back.
     statement_timeout: config.requestTimeoutMs,
@@ -305,6 +313,9 @@ export function createAuthPool(
     // Tells the sign-in connections from the tenant pool's in pg_stat_activity.
     application_name: "levyrail-api-auth",
     max: 3,
+    // As the tenant pool's: the wait for a place, and a connection that no longer answers.
+    connectionTimeoutMillis: config.requestTimeoutMs,
+    silentMs: silentMs(config),
     statement_timeout: config.requestTimeoutMs,
     lock_timeout: config.requestTimeoutMs,
     idle_in_transaction_session_timeout: idleInTransactionMs(config),
