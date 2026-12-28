@@ -149,7 +149,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
           ? verifySyncBudgetMs(deps, timeoutMs)
           : timeoutMs;
     // The start of the request, for the steps that use part of the budget (ADR-005 §19).
-    (c as unknown as { set(key: string, value: number): void }).set(
+    (c as unknown as { set(key: string, ms: unknown): void }).set(
       "requestStartedAt",
       performance.now(),
     );

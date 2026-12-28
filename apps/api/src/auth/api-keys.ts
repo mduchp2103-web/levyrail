@@ -78,11 +78,12 @@ export async function cancelOpenActionsAfterRevoke(
   const left = () => Math.floor(deadline - performance.now());
   const c = { cancelled: 0, skipped: 0, more: false, failed: false };
   const roleRefused = !roleAtLeast(who.role, "approver");
-  let stopped = false;
+  const flag = { stopped: false };
+  const isStopped = (): boolean => flag.stopped;
   const run = async (): Promise<void> => {
     let after: CancelKeyCursor | undefined;
     for (let batch = 0; ; batch++) {
-      if (stopped) return;
+      if (isStopped()) return;
       if (batch >= maxBatches || left() < 1) {
         c.more = true;
         return;
@@ -93,7 +94,7 @@ export async function cancelOpenActionsAfterRevoke(
           // wait for each lock, so that one locked action does not use up the batch (it is
           // skipped, 55P03; the cursor moves past it).
           const time = left();
-          if (stopped || time < 1) throw new RangeError("the budget of the cancels is spent");
+          if (isStopped() || time < 1) throw new RangeError("the budget of the cancels is spent");
           await tx.execute(
             sql`select set_config('statement_timeout', ${String(time)}, true),
                        set_config('lock_timeout', ${String(Math.min(REVOKE_CANCEL_LOCK_WAIT_MS, time))}, true)`,
@@ -107,7 +108,7 @@ export async function cancelOpenActionsAfterRevoke(
             after === undefined ? {} : { after },
           );
         });
-        if (stopped) return;
+        if (isStopped()) return;
         c.cancelled += done.cancelled;
         c.skipped += done.skipped.length;
         if (done.next === null) return;
@@ -133,7 +134,7 @@ export async function cancelOpenActionsAfterRevoke(
     const won = await Promise.race([work.then(() => "done" as const), late]);
     clearTimeout(timer);
     if (won === "late") {
-      stopped = true;
+      flag.stopped = true;
       c.more = true;
     }
   }
