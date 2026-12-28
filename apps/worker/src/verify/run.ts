@@ -183,6 +183,19 @@ async function runUndoVerify(deps: VerifyDeps, job: ClaimedJob) {
 export const UNPLANNED_END_CLAIMS = 5;
 
 /**
+ * F16-52, R7API-3: a verify job this build cannot run its stored plan for (the plan changed, the
+ * action's type resolves to no adapter here, no registry, no row) is never read and never
+ * recorded. During a rolling deploy another build may still run it, so the job is left for
+ * UNPLANNED_END_CLAIMS claims; after that it ends, so it is not handed out again every lease
+ * for ever. Verification stays as it is (NOT_CHECKED).
+ */
+async function endUnplanned(deps: VerifyDeps, job: ClaimedJob) {
+  if (job.claims < UNPLANNED_END_CLAIMS) return "skipped" as const;
+  const ended = await withOrg(deps.db, job.orgId, (tx) => endVerifyUnplanned(tx, job, deps.now()));
+  return ended === true ? ("skipped" as const) : ended;
+}
+
+/**
  * The verify job of a generic action (docs/lev-013/spec.md §5): the checks are the adapter's
  * plan for the approved snapshot, read from this action's own row under its org — never from a
  * request or a job payload. Nothing is recorded unless that plan is exactly the plan stored at
@@ -201,21 +214,13 @@ async function runGenericVerify(deps: VerifyDeps, job: ClaimedJob) {
       .innerJoin(actionSnapshots, eq(actionSnapshots.actionId, actions.id))
       .where(and(eq(actions.orgId, job.orgId), eq(actions.id, job.actionId))),
   );
-  if (t === undefined || deps.registry === undefined) return "skipped" as const;
+  if (t === undefined || deps.registry === undefined) return endUnplanned(deps, job);
   const adapter = deps.registry.resolve(t.type, t.mode === "managed" ? "managed" : "delegated");
-  if ("refused" in adapter) return "skipped" as const;
+  if ("refused" in adapter) return endUnplanned(deps, job);
   const plan = adapter.verification_plan(t.snapshot as AnySnapshot);
   const names = plan.map((c) => c.check);
-  if (names.length === 0 || names.join(",") !== (t.planned ?? []).join(",")) {
-    // F16-52: a plan that is not the stored one is never read and never recorded. During a
-    // rolling deploy another build may still run it, so the job is left for UNPLANNED_END_CLAIMS
-    // claims; after that it ends, so it is not handed out again every lease for ever.
-    if (job.claims < UNPLANNED_END_CLAIMS) return "skipped" as const;
-    const ended = await withOrg(deps.db, job.orgId, (tx) =>
-      endVerifyUnplanned(tx, job, deps.now()),
-    );
-    return ended === true ? ("skipped" as const) : ended;
-  }
+  if (names.length === 0 || names.join(",") !== (t.planned ?? []).join(","))
+    return endUnplanned(deps, job);
   const checks: CheckOutcome[] = [];
   for (const c of plan)
     checks.push(
