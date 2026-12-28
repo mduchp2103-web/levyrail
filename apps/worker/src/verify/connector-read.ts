@@ -585,14 +585,23 @@ async function read(
       const id = str(page.id);
       const edited = iso(page.last_edited_time);
       const trashed = page.archived === true || page.in_trash === true;
-      // A page that does not say whether it is archived proves nothing (hard rule 6).
-      if (id === null || edited === null || (!trashed && page.archived !== false))
+      const live =
+        page.archived === false && (page.in_trash === undefined || page.in_trash === false);
+      const names = Object.keys(req.params.properties);
+      const all = isObj(page.properties) ? page.properties : null;
+      // A page that does not say its state, or shows no properties when some are asked for, proves
+      // nothing (hard rule 6).
+      if (
+        id === null ||
+        edited === null ||
+        !(trashed || live) ||
+        (all === null && names.length > 0)
+      )
         throw new Unavailable("read_failed");
-      const all = isObj(page.properties) ? page.properties : {};
       const properties: Record<string, NotionPropertyValue> = {};
       // Only the properties the plan names: the rest of the page is never read into Levyrail.
-      for (const name of Object.keys(req.params.properties)) {
-        const v = Object.hasOwn(all, name) ? notionValue(all[name]) : null;
+      for (const name of names) {
+        const v = all !== null && Object.hasOwn(all, name) ? notionValue(all[name]) : null;
         if (v !== null) properties[name] = v;
       }
       return ok(

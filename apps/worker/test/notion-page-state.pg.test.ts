@@ -152,6 +152,29 @@ describePg("a Notion page whose state is not in the answer (real Postgres, fake 
     },
   );
 
+  it.each(both)("org %s: nor by a trash state or properties it cannot read", async (k, t) => {
+    const id = PAGE[k];
+    for (const over of [
+      { in_trash: null },
+      { in_trash: "true" },
+      { properties: undefined },
+      { properties: null },
+      { properties: [] },
+    ])
+      expect(await read(t(), id, update(id), over), JSON.stringify(over)).toMatchObject({
+        result: "unknown",
+        evidence: { error: "read_failed" },
+      });
+    // The older form of the answer has no trash state; a property it does not have is an answer.
+    expect(await read(t(), id, update(id), { in_trash: undefined })).toMatchObject({
+      result: "pass",
+    });
+    expect(await read(t(), id, update(id), { properties: {} })).toMatchObject({
+      result: "fail",
+      evidence: { failed: "properties" },
+    });
+  });
+
   it.each(both)(
     "org %s: an undo is not disproved by it either; the trash says enough",
     async (k, t) => {
