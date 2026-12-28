@@ -240,7 +240,7 @@ describePg("a check of a public page, the routes (ADR-038, real Postgres)", () =
     let most = 0;
     const w = await world({
       maxWaiting: 2,
-      waitMs: 60,
+      waitMs: 2_000,
       sleep: async (ms) => {
         inside += 1;
         most = Math.max(most, inside);
