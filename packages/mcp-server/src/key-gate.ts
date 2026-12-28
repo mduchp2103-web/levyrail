@@ -121,7 +121,7 @@ function localProblem(
 export interface KeyGate {
   /** The `fetch` of one request's client: `key` is that request's key, `address` its client's. */
   fetchFor(key: string, address: string | null): typeof fetch;
-  /** Whether the API has accepted `key` recently, for tests. */
+  /** Whether the API has accepted `key` recently. */
   proven(key: string): boolean;
   /** The number of ids held per map, for the bound's test. */
   sizes(): {

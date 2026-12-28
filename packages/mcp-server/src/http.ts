@@ -282,7 +282,8 @@ export function createHttpHandler(
       connection.remoteAddress,
       rate.trustedProxyHops,
     );
-    const wait = limiter.check({ key: apiKey, address });
+    const accepted = apiKey !== null && gate.proven(apiKey);
+    const wait = limiter.check({ key: apiKey, address, accepted });
     if (wait > 0) return json(429, { error: "rate_limited" }, { "retry-after": String(wait) });
     if (apiKey === null)
       return json(401, { error: "missing_key" }, { "www-authenticate": 'Bearer realm="levyrail"' });

@@ -188,6 +188,11 @@ export interface RateInput {
   readonly key: string | null;
   /** The client's address, or `null` when there is no usable one. */
   readonly address: string | null;
+  /**
+   * Whether the API has accepted `key` (key-gate.ts). `false`: a quarter of the address's cap is
+   * closed to it, so junk keys of one address leave that to the accepted keys behind it.
+   */
+  readonly accepted?: boolean;
 }
 
 export interface RateLimiter {
@@ -202,8 +207,9 @@ export function createRateLimiter(config: RateConfig, now: () => number = Date.n
   const perKey = mk(config.perKey);
   const perIpAnonymous = mk(config.perIpAnonymous);
   const perIp = mk(config.perIp);
+  const perIpUnaccepted = mk(config.perIp - Math.floor(config.perIp / 4));
   return {
-    check({ key, address }) {
+    check({ key, address, accepted = true }) {
       const t = now();
       const bucket = address === null ? null : addressBucket(address);
       // every bucket that applies, the tenant's own first
@@ -213,6 +219,7 @@ export function createRateLimiter(config: RateConfig, now: () => number = Date.n
       // no tenant (a keyed request with no address is limited by its key only)
       else buckets.push([perIpAnonymous, bucket ?? "-"]);
       if (bucket !== null) buckets.push([perIp, bucket]);
+      if (bucket !== null && key !== null && !accepted) buckets.push([perIpUnaccepted, bucket]);
       // look at all of them before counting in any: a refusal by one spends none of the others, so
       // neither the address cap nor a tenant's own count is drawn on by a request that never went on
       for (const [counters, id] of buckets) {
