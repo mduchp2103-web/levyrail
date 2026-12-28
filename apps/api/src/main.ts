@@ -21,6 +21,7 @@ import {
   AuthConfigError,
   type SignInConfig,
   loadAuthConfig,
+  publicCheckStartupNote,
   urlSetsPoolLimit,
 } from "./auth/config.js";
 import { type EmailSender, OutboxEmailSender, consoleEmailSender } from "./auth/email-sender.js";
@@ -522,6 +523,9 @@ async function startApi(
   const owner = ownerFromEnv(env, (line) => {
     console.error(line);
   });
+  // ADR-038: switched on without a configured human check, the routes answer 503: say why, once.
+  const publicCheckNote = publicCheckStartupNote(env, auth);
+  if (publicCheckNote !== null) console.error(publicCheckNote);
   const app = createApp({
     db,
     apiKey: apiKeyOptions(runtimeEnv, config.apiKeyPepper),
@@ -644,16 +648,16 @@ async function startApi(
       db,
       enabled: env.LEVYRAIL_PUBLIC_CHECK === "on",
       humanCheck:
-        auth.reservations === null
+        auth.publicCheck === null
           ? null
-          : auth.reservations.humanCheck.kind === "fake"
+          : auth.publicCheck.humanCheck.kind === "fake"
             ? fakeHumanCheck()
             : turnstileHumanCheck({
-                secret: auth.reservations.humanCheck.secret,
-                hostname: auth.reservations.humanCheck.hostname,
+                secret: auth.publicCheck.humanCheck.secret,
+                hostname: auth.publicCheck.humanCheck.hostname,
                 action: PUBLIC_CHECK_HUMAN_CHECK_ACTION,
               }),
-      appOrigin: auth.reservations?.appOrigin ?? null,
+      appOrigin: auth.publicCheckOrigin,
       ipHashKey: auth.ipHashKey,
       trustedProxyHops: auth.trustedProxyHops,
       clientAddress: auth.clientAddress,
