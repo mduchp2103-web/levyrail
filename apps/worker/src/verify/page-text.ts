@@ -76,7 +76,10 @@ const isElement = (n: Node): n is Element => "tagName" in n;
 
 const has = (e: Element, name: string) => e.attrs.some((a) => a.name === name);
 
-/** What the page's own markup hides. A style sheet is not read, so what it hides counts as shown. */
+/**
+ * What the page's own markup hides. A style sheet is not read, so what it hides counts as shown. So
+ * does a closed `details`: a reader opens it, and many sites keep their answers there.
+ */
 const isHidden = (e: Element): boolean => {
   const html = (e.namespaceURI as string) === HTML;
   return (
@@ -134,14 +137,7 @@ export function textOfPage(html: string): PageText {
       const edge = INLINE.has(node.tagName) ? "" : " ";
       write(edge, kind);
       stack.push({ node: edge, kind });
-      if (node.tagName === "details" && !has(node, "open")) {
-        // Closed, it shows its first summary only.
-        const first = node.childNodes.find((n) => isElement(n) && n.tagName === "summary");
-        const at = first === undefined ? -1 : node.childNodes.indexOf(first);
-        push(node.childNodes.slice(at + 1), "hidden");
-        if (first !== undefined) push([first], inside);
-        push(node.childNodes.slice(0, Math.max(at, 0)), "hidden");
-      } else push(node.childNodes, inside);
+      push(node.childNodes, inside);
       if ("content" in node) push(node.content.childNodes, "hidden");
     } else if (node.nodeName === "#text" && "value" in node) write(node.value, kind);
     else if (node.nodeName === "#comment" && "data" in node) besides.push(" ", node.data, " ");

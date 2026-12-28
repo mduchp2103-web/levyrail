@@ -220,8 +220,6 @@ describe("publicPageVerdict: not found", () => {
 
   it.each([
     ["a closed popover", `<div popover>${TEXT}</div>`],
-    ["closed details", `<details><summary>Hours</summary><p>${TEXT}</p></details>`],
-    ["a second summary", `<details><summary>Hours</summary><summary>${TEXT}</summary></details>`],
     ["a list to choose from", `<select><option>Hours<option>${TEXT}</select>`],
     ["what stands in for a bar", `<progress>${TEXT}</progress>`],
     ["what stands in for a gauge", `<meter>${TEXT}</meter>`],
@@ -246,9 +244,10 @@ describe("publicPageVerdict: not found", () => {
     expect(says(page(`<p visibility="hidden">${TEXT}</p>`))).toBe("VERIFIED");
   });
 
-  it("open details show their text, and closed ones their first summary", () => {
-    expect(says(page(`<details open><summary>Hours</summary>${TEXT}</details>`))).toBe("VERIFIED");
-    expect(says(page(`<details><summary>${TEXT}</summary>More</details>`))).toBe("VERIFIED");
+  it("what a reader opens with a click counts as shown", () => {
+    expect(says(page(`<details><summary>Hours</summary><p>${TEXT}</p></details>`))).toBe(
+      "VERIFIED",
+    );
   });
 
   it("counts the characters of a page that a script may fill: 199 and 200", () => {
