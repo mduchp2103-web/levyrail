@@ -15,7 +15,8 @@ For the stdio entry, environment variables only. Two are required (the HTTP entr
 it takes the caller's `Authorization: Bearer` key; see the contract above):
 
 - `LEVYRAIL_API_URL`: an https address (or http to `localhost` / `127.0.0.1` / `[::1]`), with no
-  user name, query or fragment.
+  user name, query or fragment. `LEVYRAIL_BASE_URL`, the name in the SDKs' examples, is read when
+  this one is not set.
 - `LEVYRAIL_API_KEY`: an **agent** key, of the documented shape (`lr_test_…` or `lr_live_…`). It
   decides the tenant; no tool takes an org, client, agent or key.
 - `LEVYRAIL_MCP_VERIFY` (optional): `auto` (the default) offers `verify` and `get_verification`

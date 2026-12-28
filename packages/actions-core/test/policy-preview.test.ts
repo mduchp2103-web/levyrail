@@ -155,6 +155,50 @@ describe("policyInputFor: one rebuild for propose and preview", () => {
     );
   });
 
+  it("an undo is never ALLOW in the preview, as when it is proposed (F14-17)", () => {
+    const allow = {
+      schema: "levyrail.policy.v1",
+      default: "DENY",
+      rules: [{ id: "all", effect: "ALLOW", when: { action_type: ["cms.*", "http.*"] } }],
+    };
+    const deny = { ...allow, rules: [{ ...allow.rules[0], effect: "DENY" }] };
+    const site = { kind: "managed_cms", site_base_url: "https://blog.example.org" } as const;
+    const delegated = generic("https://a.example.com/", "1");
+    const undone = {
+      ...delegated,
+      undo: {
+        undoes_action_id: id(1),
+        original_snapshot_hash: "a".repeat(64),
+        target_state: { object_id: "1", object_status: null },
+        summary: null,
+      },
+    };
+    const row = (n: number, subject: PreviewAction["subject"]): PreviewAction => ({
+      action_id: id(n),
+      type: "any",
+      created_at: NOON,
+      sandbox: false,
+      decision_then: "REQUIRE_APPROVAL",
+      subject,
+    });
+    const rows = [
+      row(1, { ...site, action_type: "cms.unpublish_post" }),
+      row(2, { kind: "generic", snapshot: undone }),
+      row(3, { ...site, action_type: "cms.publish_post" }),
+      row(4, { kind: "generic", snapshot: delegated }),
+    ];
+    const got = previewPolicy(allow, rows);
+    expect(got.data.map((d) => d.decision_draft)).toEqual([
+      "REQUIRE_APPROVAL",
+      "REQUIRE_APPROVAL",
+      "ALLOW",
+      "ALLOW",
+    ]);
+    expect(got.data.every((d) => d.matched_rule_ids.join() === "all")).toBe(true);
+    expect(got.require_approval_net).toBe(-2);
+    expect(previewPolicy(deny, rows).data.every((d) => d.decision_draft === "DENY")).toBe(true);
+  });
+
   it.each([
     ["another schema", { ...generic("https://a.example.com/", "1"), schema: "levyrail.action.v2" }],
     ["a bad type", { ...generic("https://a.example.com/", "1"), action_type: "HTTP" }],

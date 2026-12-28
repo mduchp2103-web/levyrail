@@ -1,0 +1,118 @@
+/* The owner's service totals (C12 8138145385): the dashboard's own parts, laid out for 390 and up. */
+.owner {
+  min-height: 100vh;
+  background: var(--lr-color-surface-sunken);
+  color: var(--lr-color-text);
+}
+.owner-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--lr-space-3);
+  padding: var(--lr-space-3) var(--lr-space-4);
+  border-bottom: 1px solid var(--lr-color-border);
+  background: var(--lr-color-surface);
+}
+.owner-brand {
+  font-weight: 600;
+}
+.owner-brand-sub,
+.owner-ends,
+.owner-lede,
+.owner-note {
+  color: var(--lr-color-text-muted);
+  font-weight: 400;
+}
+.owner-ends {
+  font-size: var(--lr-text-sm);
+}
+.owner-main {
+  display: grid;
+  gap: var(--lr-space-4);
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: var(--lr-space-5) var(--lr-space-4) var(--lr-space-8);
+}
+.owner-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--lr-space-3);
+}
+.owner-head h1 {
+  margin: 0;
+}
+.owner-lede {
+  margin: var(--lr-space-1) 0 0;
+}
+.owner-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--lr-space-3);
+}
+.owner-grid,
+.owner-health {
+  display: grid;
+  gap: var(--lr-space-4);
+}
+.owner-card-body {
+  padding: var(--lr-space-4);
+}
+/* The chart's own legend has words only; the card's legend below carries the totals. */
+.owner .v3-chart .v3-legend {
+  display: none;
+}
+.owner-legend {
+  margin-top: var(--lr-space-2);
+}
+.owner-rows {
+  display: grid;
+  gap: var(--lr-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.owner-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--lr-space-1);
+}
+.owner-row .v3-meter {
+  grid-column: 1 / -1;
+}
+.owner-row-share {
+  color: var(--lr-color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.owner-note,
+.owner-quiet p {
+  margin: var(--lr-space-2) 0 0;
+}
+.owner-since {
+  margin: 0 0 var(--lr-space-3);
+}
+.owner-apart {
+  margin: 0;
+  padding: var(--lr-space-3) var(--lr-space-4);
+  border: 1px dashed var(--lr-color-border);
+  border-radius: var(--lr-radius-md);
+}
+.owner-code {
+  display: grid;
+  gap: var(--lr-space-2);
+  max-width: 22rem;
+  margin: var(--lr-space-8) auto 0;
+  padding: var(--lr-space-4);
+}
+@media (min-width: 720px) {
+  .owner-grid,
+  .owner-health {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1024px) {
+  .owner-stats {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
