@@ -1,5 +1,6 @@
-/* The evidence pack download (ADR-034 §4.1): the status line keeps one line of height while
-   empty, so "Preparing…" and the result move nothing below them. */
+/* The evidence pack download (ADR-034 §4.1). The status line stays mounted as the live region,
+   but takes no room while empty (R7-12i, C12 8145280173): an empty line of height read as a gap
+   under the button. */
 .evidence-pack-status[data-failed] {
   color: var(--lr-color-danger);
 }
@@ -7,6 +8,10 @@
   min-block-size: 1.5em;
   margin-block: var(--lr-space-2) 0;
   color: var(--lr-color-text-muted);
+}
+.evidence-pack-status:empty {
+  min-block-size: 0;
+  margin-block: 0;
 }
 
 /* In the page's top actions row (C12 S2): the button, its line under it. */

@@ -23,7 +23,7 @@ export const MAX_PAGE_NODES = 100_000; // elements and comments
 export const MAX_PAGE_DEPTH = 1_000; // open elements
 
 /** The parsed page; throws as soon as it goes past a bound, before the rest is built. */
-function parsePage(html: string) {
+export function parsePage(html: string) {
   let nodes = 0;
   let depth = 0;
   const count = () => {
