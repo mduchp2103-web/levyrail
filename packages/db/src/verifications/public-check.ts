@@ -50,6 +50,8 @@ export interface NewPublicCheck {
   readonly publicId: string;
   /** Checked and normalised by the route. */
   readonly url: string;
+  /** The registrable domain of its host, by the route: the host itself, or what it ends in. */
+  readonly site: string;
   /** Checked and folded by the route; stored only until the check ends. */
   readonly contains: string;
   readonly expectedSha256: string;
@@ -62,7 +64,7 @@ export const createPublicCheck = (db: Db, c: NewPublicCheck): Promise<Date> =>
     "create_public_check",
     () =>
       db.execute(sql`select ${iso("at")} as at from create_public_check(${c.verificationId}::uuid,
-        ${c.publicId}, ${c.url}, ${c.contains}, ${c.expectedSha256}, ${c.secretSha256}) as at`),
+        ${c.publicId}, ${c.url}, ${c.site}, ${c.contains}, ${c.expectedSha256}, ${c.secretSha256}) as at`),
     (rows) => new Date(String(rows[0]?.["at"])),
   );
 

@@ -359,7 +359,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
                     AND v.type <> 'web.page_contains')
 $$;
 --> statement-breakpoint
--- 0035's body; new: the two counters of create_public_check move only inside it.
+-- 0035's body; new: the three counters of create_public_check move only inside it.
 CREATE OR REPLACE FUNCTION rate_limit_hit(p_bucket text, p_window_seconds integer, p_max integer)
 RETURNS TABLE(allowed boolean, max_hits integer, remaining integer, reset_at timestamptz)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
@@ -370,7 +370,7 @@ DECLARE
 BEGIN
   IF p_bucket IS NULL OR p_window_seconds IS NULL OR p_max IS NULL
      OR p_window_seconds < 1 OR p_window_seconds > 86400 OR p_max < 1
-     OR p_bucket LIKE 'signup:%' OR p_bucket ~ '^public_check_(all|site):' THEN
+     OR p_bucket LIKE 'signup:%' OR p_bucket ~ '^public_check_(all|site|host):' THEN
     RAISE EXCEPTION 'rate_limit_hit: invalid argument' USING ERRCODE = 'invalid_parameter_value';
   END IF;
   w := to_timestamp(floor(extract(epoch FROM t) / p_window_seconds) * p_window_seconds);
@@ -388,14 +388,15 @@ $$;
 --
 -- create_public_check (the app, no org in the session): the check in `reading`, its event and its job
 -- in one transaction (hard rule 3). The route has checked the request and taken its own counts; the
--- database keeps a last ceiling, whatever the route does: 1,000 checks a UTC day and 50 of one site
--- (`www.` is the same site). The two counters are rows of rate_limit_buckets, by hash, dropped with
--- their day; one caller at a time holds them, and a refusal undoes its own count. A withdrawal gives
--- nothing back. Errors: LRC01 host_refused, LRC02 public_check_ceiling; nothing is stored.
+-- database keeps a last ceiling, whatever the route does: 1,000 checks a UTC day, 200 of one
+-- registrable domain and 50 of one host (`www.` is the same host). The domain is p_site: the route
+-- knows the endings, the database holds it against the host. The three counters are rows of
+-- rate_limit_buckets, by hash, dropped with their day; one caller at a time holds them, and a refusal
+-- undoes its own count. A withdrawal gives nothing back. Errors: LRC01 host_refused, LRC02 public_check_ceiling; nothing is stored.
 -- request_sha256 is over the address and expected_sha256, never over the text: a plain hash of a short
 -- text could be guessed. The form of the address is checked here first, so that the CHECK's own error,
 -- which carries the row, does not come up.
-CREATE FUNCTION create_public_check(p_id uuid, p_public_id text, p_url text, p_contains text,
+CREATE FUNCTION create_public_check(p_id uuid, p_public_id text, p_url text, p_site text, p_contains text,
                                     p_expected_sha256 text, p_secret_sha256 text)
 RETURNS timestamptz
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
@@ -408,8 +409,9 @@ DECLARE
   n integer;
 BEGIN
   IF (pg_catalog.char_length(p_contains) BETWEEN 20 AND 500 AND pg_catalog.octet_length(p_url) <= 2048
-      AND p_url ~ '^https://([a-z0-9]([a-z0-9-]*[a-z0-9])?[.])+[a-z]([a-z0-9-]*[a-z0-9])?(/[!-~]*)?$') IS NOT TRUE THEN
-    RAISE EXCEPTION 'create_public_check: an address of a public name, and a text of 20 to 500 characters'
+      AND p_url ~ '^https://([a-z0-9]([a-z0-9-]*[a-z0-9])?[.])+[a-z]([a-z0-9-]*[a-z0-9])?(/[!-~]*)?$'
+      AND p_site ~ '^[^.].*[.]' AND (host = p_site OR pg_catalog.right(host, pg_catalog.length(p_site) + 1) = '.' || p_site)) IS NOT TRUE THEN
+    RAISE EXCEPTION 'create_public_check: an address of a public name, its domain, and a text of 20 to 500 characters'
       USING ERRCODE = 'invalid_parameter_value';
   END IF;
   IF public.public_check_host_refused(host) THEN
@@ -417,7 +419,8 @@ BEGIN
   END IF;
   FOR counter IN SELECT * FROM (VALUES
       (1, 'public_check_all:', '', 1000),
-      (2, 'public_check_site:', pg_catalog.regexp_replace(host, '^www[.]', ''), 50)) c (place, kind, of, most) ORDER BY place
+      (2, 'public_check_site:', p_site, 200),
+      (3, 'public_check_host:', pg_catalog.regexp_replace(host, '^www[.]', ''), 50)) c (place, kind, of, most) ORDER BY place
   LOOP
     INSERT INTO public.rate_limit_buckets AS b (bucket, window_seconds, window_start, count)
       VALUES (counter.kind || pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(counter.of, 'UTF8')), 'hex'), 86400,
@@ -683,12 +686,12 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION create_public_check(uuid, text, text, text, text, text), public_check_withdrawn(uuid),
+REVOKE ALL ON FUNCTION create_public_check(uuid, text, text, text, text, text, text), public_check_withdrawn(uuid),
   public_check_decide(uuid, text, text, text, jsonb, timestamptz), claim_public_check(boolean, integer),
   record_public_check(uuid, uuid, text, text, jsonb, timestamptz), public_check_result(text, text),
   withdraw_public_check(text, text), public_verification_host(text), expire_public_checks(integer) FROM PUBLIC;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION create_public_check(uuid, text, text, text, text, text),
+GRANT EXECUTE ON FUNCTION create_public_check(uuid, text, text, text, text, text, text),
   public_check_result(text, text), withdraw_public_check(text, text), public_verification_host(text) TO levyrail_app;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION claim_public_check(boolean, integer),
