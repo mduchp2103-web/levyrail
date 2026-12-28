@@ -51,7 +51,9 @@ const SHORT_MS = 30_000;
 
 /**
  * A read through the session cache (one per session: hard rule 2): a kept value younger than
- * `maxAge` answers without a request. A failed read rejects with its error, as the API call did.
+ * `maxAge` answers without a request. A failed read rejects with its error, as the API call did;
+ * so does a failed refresh of a kept value (C7 S1 on #2625): the cache keeps the old value, but the
+ * card shows "—", never an old figure as the current one, until a refresh succeeds.
  */
 async function cached<T>(
   cache: ReadCache,
@@ -62,6 +64,10 @@ async function cached<T>(
   const value = await cache.load(key, read, false, maxAge);
   const entry = cache.peek(key);
   if (entry?.kind === "failed") throw entry.error;
+  if (entry?.kind === "ready" && entry.refreshError !== undefined) {
+    const failure: unknown = entry.refreshError; // as the API call threw it
+    throw failure;
+  }
   return (entry?.kind === "ready" ? entry.value : value) as T;
 }
 
@@ -87,7 +93,13 @@ export function OverviewStats({ api, now }: { api: OverviewStatsApi; now: () => 
     Promise.all(
       days.map((w, i) =>
         i === days.length - 1
-          ? cached(cache, "overview-rates:today", () => api.verifiedRates(w), SHORT_MS)
+          ? cached(
+              cache,
+              // Under its own date: across midnight, yesterday's "today" never stands for it.
+              `overview-rates:today:${w.since.toISOString()}`,
+              () => api.verifiedRates(w),
+              SHORT_MS,
+            )
           : cached(
               cache,
               `overview-rates:${w.since.toISOString()}`,
