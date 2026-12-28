@@ -314,3 +314,57 @@ def test_a_different_proposal_is_not_tied_to_the_unknown_one_and_an_answer_clear
 def test_the_description_says_what_to_do_on_a_key_mismatch(api: Api) -> None:
     description = api.tools()["propose_action"].description
     assert "idempotency_key_mismatch" in description and "ask a person" in description
+
+
+def test_the_key_of_an_unknown_proposal_never_brings_its_answer_to_another_one(api: Api) -> None:
+    propose, key = unknown_then(api, (201, {"action_id": ID, "policy": {"decision": "ALLOW"}}))
+    sent = len(api.seen)
+    others = [
+        {**PROPOSE, "payload": {**PROPOSE["payload"], "method": "DELETE"}},
+        {**PROPOSE, "payload": {**PROPOSE["payload"], "url": "https://api.example.com/v1/all"}},
+        {**PROPOSE, "estimate": {"amount_micros": "0", "currency": "USD"}},
+        {**PROPOSE, "type": "custom.delete_all"},
+    ]
+    for other in others:
+        error = json.loads(propose.invoke({**other, "idempotency_key": key}))["error"]
+        assert (error["code"], error["status"]) == ("idempotency_key_mismatch", 409)
+        assert error["retryable"] is False and "outcome_unknown" not in error
+        assert "Nothing was sent" in error["detail"]
+    assert len(api.seen) == sent
+    # the unknown one is still there: its own repeat settles it, and only it
+    assert json.loads(propose.invoke({**PROPOSE, "idempotency_key": key}))["action_id"] == ID
+    assert api.seen[sent]["body"] == PROPOSE
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 429])
+def test_a_refusal_that_says_nothing_of_the_unknown_proposal_does_not_settle_it(
+    api: Api, status: int
+) -> None:
+    propose, key = unknown_then(api, problem(status, "some_code"), (201, {"action_id": ID}))
+    assert json.loads(propose.invoke(PROPOSE))["error"]["status"] == status
+    sent = len(api.seen)
+    other = {**PROPOSE, "type": "custom.other", "idempotency_key": key}
+    assert json.loads(propose.invoke(other))["error"]["code"] == "idempotency_key_mismatch"
+    assert len(api.seen) == sent
+    # the same proposal still goes out under the same key, so it is never a second one
+    assert json.loads(propose.invoke(PROPOSE))["action_id"] == ID
+    assert api.seen[-1]["headers"]["idempotency-key"] == f'"{key}"'
+
+
+def test_the_same_content_written_another_way_is_the_same_proposal(api: Api) -> None:
+    first = {**PROPOSE, "payload": {"n": 1, "t": "\u00e9"}}
+    propose = api.tools(None, None, None, (201, {"action_id": ID}))["propose_action"]
+    key = json.loads(propose.invoke(first))["error"]["idempotency_key"]
+    again = {**PROPOSE, "payload": {"t": "e\u0301", "n": 1.0}, "idempotency_key": key}
+    assert json.loads(propose.invoke(again))["action_id"] == ID
+    assert api.seen[-1]["body"]["payload"] == {"n": 1, "t": "\u00e9"}
+
+
+def test_a_422_says_there_is_no_such_action_so_a_new_time_is_a_new_proposal(api: Api) -> None:
+    # the unknown one never arrived and has expired since: it must not come back for ever
+    propose, key = unknown_then(api, problem(422, "invalid_expiry"), (201, {"action_id": ID}))
+    later = {**PROPOSE, "expires_at": "2027-12-12T10:00:00Z"}
+    assert json.loads(propose.invoke(later))["error"]["code"] == "invalid_expiry"
+    assert json.loads(propose.invoke(later))["action_id"] == ID
+    assert api.seen[-1]["body"] == later
+    assert api.seen[-1]["headers"]["idempotency-key"] != f'"{key}"'
