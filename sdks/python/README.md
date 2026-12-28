@@ -9,7 +9,48 @@ Apache License 2.0 (see `LICENSE` and `NOTICE`). Published to PyPI as `levyrail`
 (`.github/workflows/publish.yml`); until then install it from this repository: `pip install ./sdks/python` (add the `[verify]` extra,
 `pip install "./sdks/python[verify]"`, to check receipts).
 
-## Quickstart (against the local mock)
+## First check (no policy, no approval)
+
+The first thing to try is a check of a write your agent already made with its own tools: Levyrail
+reads the source and answers `VERIFIED` only if the write is there as claimed. It needs a real (not
+sandbox) agent key, a connected account of the source and a deployment where the verify route is
+enabled (without `LEVYRAIL_VERIFY_HASH_KEY` it answers `503`); it has no policy, approval, execution or cost hold
+(ADR-032 §3.1). It works for five action types today: `notion.create_page`, `notion.update_page`,
+`shopify.publish_product`, `shopify.publish_article` and `shopify.refund_order` (the body is in
+`docs/api-spec-v1.md` §4.20; a type that is not verifiable is `422 type_not_verifiable`).
+
+```python
+import os
+from datetime import datetime, timedelta, timezone
+
+from levyrail import Client
+
+client = Client(api_key=os.environ["LEVYRAIL_API_KEY"], base_url=os.environ["LEVYRAIL_BASE_URL"])
+before = datetime.now(timezone.utc) - timedelta(minutes=1)  # a minute early: clocks differ
+since = before.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+# ... your agent writes the Notion page with its own tools ...
+v = client.verify(
+    {
+        "type": "notion.create_page",
+        "expected": {"parent": {"page_id": "<lowercase page uuid>"}, "title": "Launch page"},
+        "since": since,  # taken before the write began (the object must not be older)
+        "tier": "lite",
+        "wait": "sync",
+        "object": {"id": "<the page id the tool returned>"},  # required for this type
+    }
+)
+print(v["state"], v["verdict"], v["code"])  # only VERIFIED means it happened as claimed
+```
+
+`state` is `reading` while Levyrail still reads (ask again with `client.get_verification(v["verification_id"])`);
+any `verdict` other than `VERIFIED` is not "done": do not repeat the write because of it.
+A `MISMATCH` gives the failing check in `failed` (for example `title`). `v["signature"]` is
+`"pending"` right after the call: read the verification again with
+`client.get_verification(v["verification_id"])` and it holds `{"kid", "jws"}` once Levyrail has signed
+it. That signed receipt is checked off-line with `verify_verification_receipt` (below). To check every write tool of an agent, see
+[`levyrail.verify_after`](VERIFY_AFTER.md).
+
+## Quickstart: propose, approve, execute (against the local mock)
 
 ```sh
 pnpm install
