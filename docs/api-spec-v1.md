@@ -2597,6 +2597,14 @@ their codes. The receipt does not change (ADR-017 §2.7).
 | `POST /v1/api-keys`             | Body `{ "kind": "agent", "agent_name", "sandbox"? }` or `{ "kind": "human" }`. `201` an `ApiKey` plus `key`, **shown once**. No `Idempotency-Key`. |
 | `POST /v1/api-keys/{id}/revoke` | `200` the `ApiKey` with `revoked_at`; already revoked → `200`, same body; another org's id → the generic `404`. Revocation is immediate.           |
 
+Revoking a key also cancels the actions it proposed that have not started, except a person's undo:
+one cancel each, with its own event, as the signed-in person, in bounded batches inside the
+request's time budget. This is best effort: an action already claimed by the worker, dispatching
+or holding an execution token is not cancelled, and the same `200` comes when the bound, the
+deadline or a failed batch left actions open. A second `revoke` of a key already revoked goes on
+with what the first left, and each action can also be cancelled on its own (§3.3). The request
+and the answer do not change (ADR-005 §19).
+
 `ApiKey`: `id`, `prefix` (`lr_live_xxxxxxxx` or `lr_test_xxxxxxxx`), `kind` (`agent` or `human`),
 `agent_name` (agent keys) or `user` (`{ id, display_name }`, human keys), `scopes`, `created_at`,
 `revoked_at` (null while live), and `sandbox` (§4.16: a boolean, always present; `true` only on a

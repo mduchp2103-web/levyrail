@@ -14596,7 +14596,7 @@
     "/v1/api-keys/{id}/revoke": {
       "post": {
         "operationId": "revokeApiKey",
-        "summary": "Revoke a key at once; already revoked is the same answer (spec §6.4)",
+        "summary": "Revoke a key at once, and cancel the actions it proposed that have not started; already revoked is the same answer (spec §6.4)",
         "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",

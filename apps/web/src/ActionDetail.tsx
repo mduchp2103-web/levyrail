@@ -181,7 +181,7 @@ export function ActionDetail({
 }: {
   api: Api;
   id: string;
-  /** The page has the Clients switch at the top (the signed-in app): not found names it (R10-F11). */
+  /** The page has the Clients switch in its menu (the signed-in app): not found names it (R10-F11). */
   clientSwitch?: boolean;
 }) {
   const cache = useReadCache();
@@ -409,7 +409,7 @@ export function ActionDetail({
           {/* R10-F11, words C9 8147136500: another client's action reads as "not found", so say
               where else it may be, and how to look there. */}
           {clientSwitch
-            ? "Not found. This action does not exist, or it belongs to another client or workspace. To look there, switch with Clients at the top."
+            ? "Not found. This action does not exist, or it belongs to another client or workspace. To look there, switch with Clients in the menu."
             : "Not found. This action does not exist, or it belongs to a workspace you are not in."}{" "}
           <Link className="go" to={APPROVALS_PATH}>
             Back to approvals
