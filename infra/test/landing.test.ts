@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 const dir = resolve(import.meta.dirname, "../landing/public");
 const read = (name: string) => readFileSync(resolve(dir, name), "utf8");
 const pages = readdirSync(dir).filter((f) => f.endsWith(".html"));
-const formPages = ["early-access.html"];
+const formPages = ["early-access.html", "check.html"];
 const text = (html: string) =>
   html
     .replace(/<!--[\s\S]*?-->/g, " ")
@@ -94,7 +94,7 @@ describe("landing pages: structure", () => {
       if (formPages.includes(page)) {
         expect(scripts, page).toEqual([`<script src="${TURNSTILE}" async defer>`]);
         expect(forms, page).toEqual([
-          '<form class="form" method="post" action="/api/early-access">',
+          `<form class="form" method="post" action="/api/${page === "check.html" ? "check" : "early-access"}">`,
         ]);
       } else if (page === "index.html") {
         // structured data, and our own deferred splash (maintainer 8007459443 amends #278 7516092610)
@@ -126,6 +126,7 @@ describe("landing pages: structure", () => {
         if (EXTERNAL_OK.test(url)) continue;
         if (url === TURNSTILE && formPages.includes(page)) continue;
         if (url === "/api/early-access" && formPages.includes(page)) continue;
+        if (url === "/api/check" && page === "check.html") continue;
         if (url.startsWith("#")) {
           expect(html, `${page}: ${url}`).toContain(`id="${url.slice(1)}"`);
           continue;
@@ -496,7 +497,7 @@ describe("landing pages: what the page may and may not say", () => {
       expect(part(read(page), "footer"), page).toContain('href="/integrations"');
     const sitemap = read("sitemap.xml");
     for (const page of pages.filter(
-      (p) => !["404.html", "thanks.html", "try-again.html"].includes(p),
+      (p) => !["404.html", "thanks.html", "try-again.html", "check.html", "bot.html"].includes(p),
     ))
       expect(sitemap, page).toContain(
         `<loc>https://levyrail.com/${page === "index.html" ? "" : page.replace(/\.html$/, "")}</loc>`,

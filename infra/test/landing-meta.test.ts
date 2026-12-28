@@ -57,7 +57,13 @@ describe("landing meta tags", () => {
   });
 
   it("the pages left out of the sitemap are the utility pages", () => {
-    expect(utility.sort()).toEqual(["404.html", "thanks.html", "try-again.html"]);
+    expect(utility.sort()).toEqual([
+      "404.html",
+      "bot.html",
+      "check.html",
+      "thanks.html",
+      "try-again.html",
+    ]);
   });
 
   it.each(indexable)("%s: title, description, canonical, Open Graph and Twitter card", (page) => {
