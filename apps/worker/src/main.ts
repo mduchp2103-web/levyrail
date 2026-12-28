@@ -53,6 +53,7 @@ import { DiscordReadConfigError, discordReaderFromEnv } from "./verify/discord-r
 import { GoogleConnectClientError, googleConnectClientFromEnv } from "./verify/google-client.js";
 import { TeamsReadConfigError, teamsReaderFromEnv } from "./verify/teams-read.js";
 import { boundedViesClient } from "./vat.js";
+import { stallLimitMs, watchdog } from "./watchdog.js";
 import { wordPressFactory } from "./wordpress.js";
 import { DEFAULT_REGISTRY, UNDO_SETTLE_MS } from "./run.js";
 import { type VerifyDeps, connectorPortFor } from "./verify/run.js";
@@ -170,6 +171,8 @@ export async function main(
     // Absent Teams pair: a Teams read ends `no_credential` (ADR-030 §2.1).
     teams: teamsReaderFromEnv(env, publicCheck),
   };
+  // Ends the process when the loop has stopped moving (F14-27); it counts from the first step.
+  const dog = watchdog(stallLimitMs(config));
   const stop = new AbortController();
   const onSignal = () => {
     stop.abort();
@@ -210,6 +213,7 @@ export async function main(
       // and the chat deliveries are sent by it (F2 spec §5).
       {
         ...config,
+        progress: dog.progress,
         housekeeping: {},
         anomaly: {},
         chat: chatSendSettings(config),
@@ -233,6 +237,7 @@ export async function main(
       stop.signal,
     );
   } finally {
+    dog.stop();
     process.off("SIGTERM", onSignal);
     process.off("SIGINT", onSignal);
     await pool.end();

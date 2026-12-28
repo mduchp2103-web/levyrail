@@ -182,6 +182,11 @@ export interface LoopSettings {
   readonly pollMs: number;
   readonly batch: number;
   /**
+   * Called at every step of the loop: a poll and each job. The watchdog of the process
+   * (`watchdog.ts`) ends it when the steps stop. Not the passes beside the loop: they gate nothing.
+   */
+  readonly progress?: () => void;
+  /**
    * When set, the loop records a heartbeat before a claim, at most once per `pollMs`: an idle
    * worker beats on every poll, a busy one about once per interval.
    */
@@ -408,6 +413,7 @@ export async function runLoop(
   // The anchor pass in flight, if any: single flight, so two passes never hold anchor claims at once.
   let anchoring: Promise<void> | undefined;
   while (!stopped()) {
+    settings.progress?.();
     const anc = settings.anchor;
     if (anc !== undefined && anchoring === undefined) {
       const at = deps.now().getTime();
@@ -685,6 +691,7 @@ export async function runLoop(
     const siteMs = new Map<string, number>();
     for (const job of claimed) {
       if (stopped()) break;
+      settings.progress?.();
       startSwitchPass();
       startVerifyPass();
       // Not enough lease left for this job: leave it untouched; it is handed out again when the
