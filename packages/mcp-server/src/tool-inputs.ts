@@ -17,7 +17,14 @@ import { z } from "zod";
 const object = (o: ToolInputObject): z.ZodType => {
   const shape: Record<string, z.ZodType> = {};
   for (const [name, f] of Object.entries(o.fields)) shape[name] = field(f);
-  const strict = z.strictObject(shape);
+  const takes = Object.keys(shape).join(", ");
+  const strict = z.strictObject(shape, {
+    // a field with another name is answered with the names this object takes, never with a value
+    error: (issue) =>
+      issue.code === "unrecognized_keys"
+        ? `Unrecognized: ${issue.keys.map((k) => JSON.stringify(k)).join(", ")}. It takes: ${takes}`
+        : undefined,
+  });
   const check = o.check;
   return check === undefined
     ? strict

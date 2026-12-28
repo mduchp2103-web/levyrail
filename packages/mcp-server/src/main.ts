@@ -4,7 +4,7 @@
  * configuration stops it with a message on stderr (never the key) and exit code 2.
  */
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { ConfigError, loadConfig, verifyOffered, type Config } from "./config.js";
+import { apiUrlOf, ConfigError, loadConfig, verifyOffered, type Config } from "./config.js";
 import { confirmationsOffered, createServer, verificationsOffered } from "./server.js";
 
 let config: Config;
@@ -21,7 +21,7 @@ try {
 const [verify, confirmations] = await Promise.all([
   verifyOffered(config.verify, () => verificationsOffered(config.client)),
   // the address was checked by loadConfig
-  confirmationsOffered(process.env.LEVYRAIL_API_URL ?? "").then((yes) => yes === true),
+  confirmationsOffered(apiUrlOf(process.env)).then((yes) => yes === true),
 ]);
 await createServer(config.client, { apiKey: config.apiKey, verify, confirmations }).connect(
   new StdioServerTransport(),
