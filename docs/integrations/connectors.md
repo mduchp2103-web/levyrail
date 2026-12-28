@@ -235,11 +235,12 @@ If your agent never reported an id (it crashed after the call), Levyrail looks f
 payment, with the same amount and currency, made after the token: the evidence then says
 `matched_by: "search"` (a person may have made it by hand).
 
-**The same refund twice is not `verified`.** When the payment has two refunds of the same amount and
-currency after the token, gone through or pending, the check is `ambiguous` and concludes nothing,
-also when your agent reported one of them: the money may have gone back twice, so look at the
-payment. The same holds for `shopify.refund_order`. For `woocommerce.refund_order` it holds when your
-agent reported no id; a reported refund is read alone, so an equal one beside it is not seen yet.
+**The same refund twice is not `verified`.** When a refund passes and the payment has a second one
+of the same amount and currency, gone through or pending and not made before the token, the check is
+`ambiguous` and concludes nothing, also when your agent reported one of them: the money may have
+gone back twice, so look at the payment. The same holds for `shopify.refund_order`. For
+`woocommerce.refund_order` it holds when your agent reported no id; a reported refund is read alone,
+so an equal one beside it is not seen yet.
 
 ## `shopify.refund_order`
 
