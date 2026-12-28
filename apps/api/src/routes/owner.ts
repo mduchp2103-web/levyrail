@@ -7,7 +7,7 @@ import type { Context, Hono } from "hono";
 import type { Env } from "../auth.js";
 import { tooMany } from "../auth/rate-limit.js";
 import { expectedSessionMismatch, csrfOk, readSession } from "../auth/session.js";
-import { readCookie } from "../auth/session-cookie.js";
+import { readCookie, safeEqual } from "../auth/session-cookie.js";
 import type { ApiDeps } from "../deps.js";
 import {
   COOKIE_LIFE_SECONDS,
@@ -73,7 +73,8 @@ export function registerOwnerRoutes(app: Hono<Env>, deps: ApiDeps, owner: OwnerD
 
   /** The router's own 404 for this request. */
   const notFound = (c: Context<Env>): Response => problemResponse(c, "not_found");
-  const unavailable = (c: Context<Env>): Response => problemResponse(c, "service_unavailable");
+  const unavailable = (c: Context<Env>): Response =>
+    problemResponse(c, "service_unavailable", {}, { "Cache-Control": "no-store" });
 
   /** The owner's live session, or null: every other state is the same 404 for the caller. */
   const ownerSession = async (c: Context<Env>) => {
@@ -81,7 +82,7 @@ export function registerOwnerRoutes(app: Hono<Env>, deps: ApiDeps, owner: OwnerD
     const state = await readSession(sessions, c);
     if (state.kind !== "active") return null;
     if (expectedSessionMismatch(sessions, c, state.sessionId) !== null) return null;
-    if (state.session.userId.toLowerCase() !== owner.config.ownerId) return null;
+    if (!safeEqual(state.session.userId.toLowerCase(), owner.config.ownerId)) return null;
     return state;
   };
 
@@ -107,15 +108,19 @@ export function registerOwnerRoutes(app: Hono<Env>, deps: ApiDeps, owner: OwnerD
     if (step === null) return notFound(c);
     // The step is claimed in two buckets (windows of 86,400 and 86,399 s): used if either refuses.
     const claims = await within(budgetMs, async () => {
-      const results: RateLimitHit[] = [];
-      for (const w of USED_WINDOWS)
-        results.push(
-          await hit(`owner_used:${sha256(`${owner.config.ownerId}|${String(step)}`)}`, w, 1),
+      // Stop at the first refusal: two requests with one code can never both win.
+      for (const w of USED_WINDOWS) {
+        const r = await hit(
+          `owner_used:${sha256(`${owner.config.ownerId}|${String(step)}`)}`,
+          w,
+          1,
         );
-      return results;
+        if (!r.allowed) return false;
+      }
+      return true;
     });
     if (claims === "late" || claims === "error") return unavailable(c);
-    if (claims.some((r) => !r.allowed)) return notFound(c);
+    if (!claims) return notFound(c);
     const value = issueOwnerCookie({
       key,
       ownerId: owner.config.ownerId,

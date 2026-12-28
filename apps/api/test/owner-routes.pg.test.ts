@@ -7,6 +7,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { type RateLimitHit } from "@levyrail/db";
 import { delegatedTenant } from "../../../packages/db/test/delegated-fixtures.js";
 import {
   describePg,
@@ -85,8 +86,27 @@ describePg("the owner's page of totals (ADR-005 §18, real Postgres)", () => {
     };
   };
 
+  /** Another live session of the same user (a new sign-in on another device). */
+  const anotherSession = async (p: Person, org: string): Promise<Person> => {
+    const id = randomUUID();
+    const { secret, secretHash } = newSessionSecret();
+    await pgx.admin.execute(sql`
+      insert into sessions (id, org_id, user_id, person_id, secret_hash, ip_hmac, created_at, expires_at)
+      select ${id}::uuid, ${org}::uuid, ${p.user}::uuid, u.person_id, ${secretHash}, ${"0".repeat(64)},
+             x.c, x.c + interval '8 hours' from users u, (select clock_timestamp() as c) x where u.id = ${p.user}::uuid`);
+    return {
+      user: p.user,
+      session: id,
+      cookie: `${SESSION_COOKIE}=${sealSession(SECRET, id, secret)}`,
+      csrf: csrfToken(SECRET, id),
+    };
+  };
+
   /** Two tenants; A's user is the owner. `clock.t` is the owner routes' clock. */
-  const world = async (totals: () => Promise<string> = () => Promise.resolve('{"accounts":3}')) => {
+  const world = async (
+    totals: () => Promise<string> = () => Promise.resolve('{"accounts":3}'),
+    hit?: (bucket: string, windowSeconds: number, max: number) => Promise<RateLimitHit>,
+  ) => {
     const k = String(++n);
     const a = await delegatedTenant(pgx, `OwA${k}`, 1_000_000n);
     const b = await delegatedTenant(pgx, `OwB${k}`, 1_000_000n);
@@ -108,6 +128,7 @@ describePg("the owner's page of totals (ADR-005 §18, real Postgres)", () => {
       owner: {
         config,
         readTotals: totals,
+        ...(hit === undefined ? {} : { hit }),
         now: () => clock.t,
         budgetMs: 400,
         logger: { info: (m) => logs.push(m), error: (m) => logs.push(m) },
@@ -142,7 +163,7 @@ describePg("the owner's page of totals (ADR-005 §18, real Postgres)", () => {
       );
       return Number(row?.c ?? "0");
     };
-    return { app, owner, stranger, clock, logs, code, step, totalsOf, earn, count };
+    return { app, owner, stranger, clock, logs, code, step, totalsOf, earn, count, orgA: a.org };
   };
 
   /** What must be equal between two 404s: status, body (the path aside) and headers (the limiter's aside). */
@@ -224,7 +245,9 @@ describePg("the owner's page of totals (ADR-005 §18, real Postgres)", () => {
     const sixth = await w.step(w.owner, { code: w.code() });
     expect(sixth.status).toBe(429);
     expect(sixth.headers.get("Retry-After")).not.toBeNull();
-    // the count is the owner's, not the session's: a refusal stays a refusal
+    // the count is the owner's, not the session's: a new session of the owner is refused the same
+    const second = await anotherSession(w.owner, w.orgA);
+    expect((await w.step(second, { code: w.code() })).status).toBe(429);
     expect((await w.step(w.owner, { code: w.code() })).status).toBe(429);
   });
 
@@ -282,5 +305,52 @@ describePg("the owner's page of totals (ADR-005 §18, real Postgres)", () => {
     expect((await w.totalsOf(w.owner, cookie)).status).toBe(200);
     expect(calls).toBe(before); // kept for a minute
     expect(w.logs.join(" ")).not.toMatch(/\d{3}/);
+  });
+
+  it("a revoked session, a locked organization and a client switch are the same 404, and count nothing", async () => {
+    const w = await world();
+    const unknown = await shape(
+      await w.app.request("/v1/owner/nothing", { headers: { Cookie: w.owner.cookie } }),
+    );
+    const gone = await anotherSession(w.owner, w.orgA);
+    await pgx.admin.execute(
+      sql`update sessions set revoked_at = clock_timestamp() where id = ${gone.session}::uuid`,
+    );
+    expect(await shape(await w.step(gone, { code: w.code() }))).toEqual(unknown);
+    // another user's session with the right code: a client switch gives the session another user id
+    expect(await shape(await w.step(w.stranger, { code: w.code() }))).toEqual(unknown);
+    await pgx.admin.execute(
+      sql`select * from set_account_lock(${w.orgA}::uuid, 'on', 'ops', 'test')`,
+    );
+    expect(await shape(await w.step(w.owner, { code: w.code() }))).toEqual(unknown);
+    expect(await shape(await w.totalsOf(w.owner))).toEqual(unknown);
+    expect(await w.count()).toBe(0);
+  });
+
+  it("two requests with one right code: one wins; a counter window turning over does not free a used step", async () => {
+    const w = await world();
+    const [r1, r2] = await Promise.all([
+      w.step(w.owner, { code: w.code() }),
+      w.step(w.owner, { code: w.code() }),
+    ]);
+    expect([r1.status, r2.status].sort()).toEqual([204, 404]);
+    // The seam: a counter that forgets one window of every bucket after the first use (a window
+    // that turned over). The other window still refuses, whichever turned.
+    for (const forgotten of [86_400, 86_399]) {
+      const seen = new Map<string, number>();
+      const x = await world(undefined, (bucket, windowSeconds, max) => {
+        const k = `${bucket}|${String(windowSeconds)}`;
+        const n = (seen.get(k) ?? 0) + 1;
+        seen.set(k, windowSeconds === forgotten ? 1 : n); // this window "turns over" at every hit
+        return Promise.resolve({
+          allowed: n <= max,
+          limit: max,
+          remaining: 0,
+          resetAt: new Date(),
+        });
+      });
+      expect((await x.step(x.owner, { code: x.code() })).status).toBe(204);
+      expect((await x.step(x.owner, { code: x.code() })).status).toBe(404);
+    }
   });
 });
