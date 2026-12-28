@@ -2,7 +2,7 @@
 // locks each. A client added in a transaction still open at that moment was not in its list, and
 // `add_client_org` had read the account as unlocked: the new client stayed open under a locked
 // account. Now the lock takes the account's gate before it lists the clients, and the add takes the
-// same gate (shared) before its check: one waits for the other. Two accounts, each made by a real
+// same gate before its check: one waits for the other. Two accounts, each made by a real
 // first sign-in as levyrail_auth.
 import { createHash, randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
@@ -84,7 +84,17 @@ describePg(
           "select lock_account($1::uuid, 'operator one', 'f16-50 lock')",
           [a.account],
         );
-        await new Promise((r) => setTimeout(r, 300));
+        // Commit only once the lock is seen waiting for this transaction: a pass proves it waited.
+        const pid = (await c.query<{ pid: number }>("select pg_backend_pid() as pid")).rows[0]?.pid;
+        for (let i = 0; ; i++) {
+          const w = await queryRows<{ n: number }>(
+            pgx.admin,
+            sql`select count(*)::int as n from pg_stat_activity where ${pid}::int = any(pg_blocking_pids(pid))`,
+          );
+          if ((w[0]?.n ?? 0) > 0) break;
+          if (i > 200) throw new Error("the lock never waited for the add");
+          await new Promise((r) => setTimeout(r, 25));
+        }
         await c.query("commit");
         await lock;
         expect(await locked(a.account)).toBe(true);

@@ -1,7 +1,7 @@
 -- F16-50 (low). set_account_lock listed an account's client orgs when it started and locked each;
 -- a client added by a transaction still open then was not listed, and add_client_org had read the
 -- account as unlocked, so the client stayed open under a locked account. The lock now takes the
--- account's gate before it lists the clients, and add_client_org takes that gate (shared) before
+-- account's gate before it lists the clients, and add_client_org takes that gate before
 -- its own row lock and its lock check. Both bodies are otherwise those of 0058 and 0202 (the lines
 -- marked 0203); grants stay (REPLACE).
 CREATE OR REPLACE FUNCTION set_account_lock(p_account uuid, p_state text, p_actor_label text, p_reason text)
@@ -23,7 +23,7 @@ BEGIN
     RAISE EXCEPTION 'account lock: organization not found' USING ERRCODE = 'no_data_found';
   END IF;
   -- 0203 (F16-50): the account's own gate first, before its clients are listed. add_client_org
-  -- takes the same gate (shared) before it reads the lock: a client added meanwhile is either
+  -- takes the same gate before it reads the lock: a client added meanwhile is either
   -- committed before the list below is read (and locked with the others), or sees this lock.
   INSERT INTO public.kill_switch_locks (scope_key) VALUES ('org:' || p_account::text) ON CONFLICT DO NOTHING;
   INSERT INTO public.kill_switch_gates (scope_key) VALUES ('org:' || p_account::text) ON CONFLICT DO NOTHING;
@@ -114,14 +114,15 @@ BEGIN
     RETURN QUERY SELECT 'invalid_session'::text, NULL::uuid, NULL::text;
     RETURN;
   END IF;
-  -- 0203 (F16-50): the account's lock gate, shared, before its row (set_account_lock holds the gate
+  -- 0203 (F16-50): the account's lock gate before its row (FOR UPDATE, not SHARE: adds of one account
+  -- already take turns on its row, and a waiting lock is not passed by a stream of shares) (set_account_lock holds the gate
   -- while its switch rows take a key share of that row): an account lock that has begun is waited
   -- for and seen by org_locked below; one that begins later waits for this insert and locks it.
   SELECT cur.parent_org_id INTO v_account FROM public.organizations cur
    WHERE cur.id = s.org_id AND cur.kind = 'seller';
   IF v_account IS NOT NULL THEN
     INSERT INTO public.kill_switch_gates (scope_key) VALUES ('org:' || v_account::text) ON CONFLICT DO NOTHING;
-    PERFORM 1 FROM public.kill_switch_gates g WHERE g.scope_key = 'org:' || v_account::text FOR SHARE;
+    PERFORM 1 FROM public.kill_switch_gates g WHERE g.scope_key = 'org:' || v_account::text FOR UPDATE;
   END IF;
   -- The account org, under its row lock: the count and the holder below are the ones the insert sees.
   SELECT a.id, a.holder_person_id INTO v_account, v_holder
