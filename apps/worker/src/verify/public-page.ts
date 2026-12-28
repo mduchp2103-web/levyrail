@@ -1,5 +1,5 @@
 import type { PublicPageRead, UnreadCode } from "@levyrail/bounded-http";
-import { looseText, pageText, textOfPage, unescaped } from "./page-text.js";
+import { looseText, pageText, textOfPage, unescaped, UNREAD, withEdges } from "./page-text.js";
 
 export type PublicPageCode =
   | UnreadCode
@@ -55,19 +55,30 @@ const NO_SPACES =
 const BREAK = new RegExp(`[\\s\\u2014\\u2026${NO_SPACES}]`, "u");
 const ENDS_WITHOUT_SPACES = new RegExp(`[${NO_SPACES}][^\\p{L}\\p{N}]*$`, "u");
 const STARTS_WITHOUT_SPACES = new RegExp(`^[^\\p{L}\\p{N}]*[${NO_SPACES}]`, "u");
-/** Percent and the like, and degrees, also past a space; a currency, and a sign that says "or more". */
-const AFTER_NUMBER = /^(?: ?[%\u066a\u2030\u2031\u00b0\ufe6a\uff05]|[\p{Sc}\p{Sm}])/u;
+/** Percent and the like, degrees, minutes and seconds, and every currency. */
+const UNIT = "%\\u066a\\u2030\\u2031\\u00b0\\u2032\\u2033\\ufe6a\\uff05\\p{Sc}";
+/** A sign, or none, between two numbers that may make them one: "1 – 2", "100 000", "3 : 2". */
+const BETWEEN = " ?(?:[\\p{Pd}\\p{Sm}~:/\\u00b7\\u2026_'\u2019\"\u201d\\u2032\\u2033] ?)?";
+const AFTER_NUMBER = new RegExp(`^(?: ?[${UNIT}]|\\p{Sm}|${BETWEEN}\\p{N})`, "u");
+const BEFORE_NUMBER = new RegExp(
+  `(?:[\\p{Sm}\\p{Sc}\\u002d\\u2010-\\u2013\\uff0d~.,]|[\\p{Sc}\\u2212\\u00b1] |\\p{N}${BETWEEN})$`,
+  "u",
+);
+/** The signs Chinese and Japanese write numbers with: "100|万" and "三|百" go on. */
+const NUMERAL = "[\\p{N}〇零一二三四五六七八九十百千万萬億亿兆两]";
+const STARTS_AS_NUMBER = new RegExp(`^${NUMERAL}`, "u");
+const ENDS_AS_NUMBER = new RegExp(`${NUMERAL}$`, "u");
 /** So many characters on one side are looked at. More signs in a row than this are no end of a word. */
 const AROUND = 64;
 
 /**
- * Whether a place in `text` stands on its own. What touches it, up to the next space, may hold no
- * letter or number ("can|'t", "non-|smoking", "100|.50"), and a number there no sign or unit ("-|5",
- * "10|%") and no other number beside it ("100| 000", "1| – 2"). Signs alone, as quotes and the end of
- * a sentence, and a note's number ("[2]") change nothing.
+ * Whether a place in `text` (of `withEdges`) stands on its own. What touches it, up to the next
+ * space, may hold no letter or number ("can|'t", "non-|smoking", "100|.50"), and a number there has
+ * no sign or unit ("-|5", "10| %") and no other number beside it in the same block. Signs alone, as
+ * quotes and the end of a sentence, and a note's number ("[2]") change nothing.
  */
 const standsAlone = (text: string) => (start: number, end: number) => {
-  const notes = (around: string) => around.replace(/\[\p{Nd}{1,4}\]/gu, "");
+  const notes = (around: string) => around.replace(/\[[1-9]\p{Nd}{0,2}\]/gu, "");
   const left = notes(text.slice(Math.max(0, start - AROUND), start));
   const right = notes(text.slice(end, end + AROUND));
   const first = text.slice(start, Math.min(end, start + AROUND));
@@ -75,16 +86,17 @@ const standsAlone = (text: string) => (start: number, end: number) => {
   const touchingLeft = left.split(BREAK).at(-1) ?? "";
   const touchingRight = right.split(BREAK)[0] ?? "";
   if (touchingLeft.length >= AROUND || touchingRight.length >= AROUND) return false;
-  // Beside writing without spaces only a mark goes on: it belongs to the sign before it.
-  const goesOn = (touching: string, withoutSpaces: boolean) =>
-    (withoutSpaces ? /^\p{M}/u : /[\p{L}\p{M}\p{N}]/u).test(touching);
+  const goesOn = (touching: string) => /[\p{L}\p{M}\p{N}]/u.test(touching);
   return !(
-    goesOn(touchingLeft, STARTS_WITHOUT_SPACES.test(first)) ||
-    goesOn(touchingRight, ENDS_WITHOUT_SPACES.test(last)) ||
-    (/^\p{N}/u.test(first) &&
-      (/[\p{Sm}\p{Sc}\p{Pd}~]$/u.test(touchingLeft) || /\p{N} ?(?:[\p{Pd}~] ?)?$/u.test(left))) ||
-    (/\p{N}$/u.test(last) &&
-      (AFTER_NUMBER.test(right) || /^ ?(?:[\p{Pd}\u2212~] ?)?\p{N}/u.test(right)))
+    // A mark belongs to the sign before it, in every writing.
+    /^\p{M}/u.test(right) ||
+    /^\p{M}/u.test(first) ||
+    (goesOn(touchingLeft) && !STARTS_WITHOUT_SPACES.test(first)) ||
+    (goesOn(touchingRight) && !ENDS_WITHOUT_SPACES.test(last)) ||
+    (STARTS_AS_NUMBER.test(first) && ENDS_AS_NUMBER.test(left)) ||
+    (ENDS_AS_NUMBER.test(last) && STARTS_AS_NUMBER.test(right)) ||
+    (/^\p{N}/u.test(first) && BEFORE_NUMBER.test(left)) ||
+    (/\p{N}$/u.test(last) && AFTER_NUMBER.test(right))
   );
 };
 
@@ -144,8 +156,8 @@ function compared(
   const expected = pageText(asked.expected);
   const looseExpected = looseText(expected);
   // An empty text stands on every page; the contract refuses it, and it is never a VERIFIED here.
-  // Half a character cannot be stored, so nobody could check it later.
-  if (looseExpected === "" || /\p{Cs}/u.test(expected)) return doubt("differs_in_form");
+  // Half a character cannot be stored, so nobody could check it later; `UNREAD` is no text.
+  if (looseExpected === "" || /[\p{Cs}\ufffc]/u.test(expected)) return doubt("differs_in_form");
   const characterSets = ["utf-8", "windows-1252", read.characterSet];
   if (fromAddress([asked.address, read.finalUrl], characterSets, looseExpected))
     return doubt("text_in_address");
@@ -153,7 +165,8 @@ function compared(
     read.type === "text/html"
       ? textOfPage(read.text)
       : { shown: read.text, rest: "", withReadings: "" };
-  const text = pageText(page.shown);
+  const edges = withEdges(page.shown);
+  const text = edges.replaceAll("\u2029", " ");
   // All of this before the next verdict: whether a page can be read does not hang on what it shows.
   const inForm = holds(looseText(text), looseExpected);
   let inRest = holds(looseText(page.withReadings), looseExpected);
@@ -161,12 +174,12 @@ function compared(
   // time, since each may be as large as the page.
   for (let rest = page.rest, level = 0; level < 3; level++, rest = unescaped(rest))
     inRest = holds(looseText(rest), looseExpected) || inRest;
-  if (holds(text, expected, standsAlone(text))) return { verdict: "VERIFIED", code: null };
+  if (holds(text, expected, standsAlone(edges))) return { verdict: "VERIFIED", code: null };
   if (inForm) return doubt("differs_in_form");
   // A browser may show it after all, so the page is not said to lack it.
   if (inRest) return doubt("not_in_page_text");
   if (!read.wholeBody) return doubt("body_end_unknown");
-  if (read.type === "text/html" && text.length < MIN_PAGE_CHARACTERS)
+  if (read.type === "text/html" && text.replaceAll(UNREAD, "").length < MIN_PAGE_CHARACTERS)
     return doubt("page_needs_script");
   return { verdict: "MISMATCH", code: null };
 }
