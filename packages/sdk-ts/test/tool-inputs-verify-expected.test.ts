@@ -10,7 +10,10 @@ import { TOOL_INPUTS } from "../src/index.js";
 
 const { type, expected, object_id: objectId } = TOOL_INPUTS.verify.fields;
 const UUID = "0b8c1a52-7d0e-4f6b-9a51-3c2d1e0f9a8b";
-/** The types the API's own registry can check: `verify_only`, and no provider with one account per site. */
+/**
+ * The types the API's own registry can check: those with a `verify_only` rule. The route also refuses
+ * providers with one account per site; none of them has such a rule today, and one that gains it fails here.
+ */
 const verifiable = Object.values(connectors as Record<string, unknown>)
   .filter((a): a is Adapter => typeof a === "object" && a !== null && "types" in a)
   .flatMap((a) => (Array.isArray(a.types) ? (a.types as string[]) : []))
