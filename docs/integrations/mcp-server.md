@@ -52,7 +52,7 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
   rebinding: a request with an `Origin` header is refused (`403`) unless that origin is listed in
   `LEVYRAIL_MCP_ALLOWED_ORIGINS` (comma-separated, exact match). Agents and command-line clients
   send none and are not affected. The default list is empty.
-- **Configuration, from the environment only:** `LEVYRAIL_API_URL` (as for stdio), `PORT` (default
+- **Configuration, from the environment only:** `LEVYRAIL_API_URL` (the same check as for stdio; only this name is read), `PORT` (default
   3000), `LEVYRAIL_MCP_ALLOWED_ORIGINS` (default empty), `LEVYRAIL_MCP_VERIFY` (optional; see
   "verify", rule 2), `LEVYRAIL_MCP_FORWARD_SECRET` (optional; 32 or more visible ASCII characters,
   the same value as on `levyrail-api`, typed at the deploy and never in `render.yaml`; see point 6 of

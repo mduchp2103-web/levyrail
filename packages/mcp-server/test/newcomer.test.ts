@@ -34,10 +34,10 @@ describe("the address of the API", () => {
     expect(() => loadConfig({ LEVYRAIL_API_KEY: KEY })).toThrow("LEVYRAIL_API_URL is not set");
   });
 
-  it("the real process asks that address, with the key, before it offers verify", async () => {
-    const asked: (string | undefined)[] = [];
+  it("the real process asks that address both of its start questions: the usage and the contract", async () => {
+    const asked: string[] = [];
     const api = listen((req, res) => {
-      asked.push(req.headers.authorization);
+      asked.push(`${String(req.url)} ${req.headers.authorization ?? "no key"}`);
       res.writeHead(404).end();
     }).listen(0, "127.0.0.1");
     await once(api, "listening");
@@ -50,9 +50,10 @@ describe("the address of the API", () => {
       },
     });
     try {
-      while (!asked.includes(`Bearer ${KEY}`) && child.exitCode === null)
+      const until = Date.now() + 20_000;
+      while (new Set(asked).size < 2 && child.exitCode === null && Date.now() < until)
         await new Promise((r) => setTimeout(r, 50));
-      expect(asked).toContain(`Bearer ${KEY}`);
+      expect(new Set(asked)).toEqual(new Set([`/v1/usage Bearer ${KEY}`, "/openapi.json no key"]));
       expect(child.exitCode).toBeNull();
     } finally {
       child.kill();
