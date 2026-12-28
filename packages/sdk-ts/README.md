@@ -97,12 +97,12 @@ user name, query or fragment.
 own tools, and `client.getVerification(id)` reads the answer again.
 
 ```ts
-const since = new Date(Date.now() - 5_000).toISOString(); // just before the write
+const since = new Date(Date.now() - 60_000).toISOString(); // a minute before the write
 const page = await notion.pages.create({ parent: { page_id: parentId }, properties }); // your own call
 
 const v = await client.verify({
   type: "notion.create_page",
-  expected: { parent: { page_id: parentId }, title: "Launch notes" }, // what should be there now
+  expected: { parent: { page_id: parentId }, title: "Launch notes" }, // the id in lower case, with dashes
   object: { id: page.id },
   since,
 });
