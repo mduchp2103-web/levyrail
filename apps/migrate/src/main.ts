@@ -20,7 +20,8 @@ import {
   scramVerifier,
   workerGroupProblems,
 } from "./config.js";
-import { checkHistory } from "./history.js";
+import { type Retry, migrationFailure, migrationNames, whileBusy } from "./failure.js";
+import { checkHistory, newestRecorded } from "./history.js";
 import { checkPrivileges } from "./privileges.js";
 
 /**
@@ -243,8 +244,14 @@ export interface MigrateResult {
 }
 
 /** Runs the migrations as the owner, then prepares and checks the runtime roles. */
-export async function runMigrations(config: MigrateConfig): Promise<MigrateResult> {
+export async function runMigrations(
+  config: MigrateConfig,
+  retry: Retry = {},
+): Promise<MigrateResult> {
   const client = new pg.Client({ connectionString: config.migrationUrl });
+  // A connection that drops also says so here, beside the query it fails; with no listener Node
+  // would stop the job with a raw stack instead of the diagnostic (F16-36).
+  client.on("error", () => undefined);
   await client.connect();
   try {
     // One job at a time: a second one waits here, then finds everything applied.
@@ -254,7 +261,15 @@ export async function runMigrations(config: MigrateConfig): Promise<MigrateResul
     // build must be recorded.
     const local = readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER });
     await checkHistory(client, local, "before");
-    await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
+    const applied = await newestRecorded(client);
+    const names = migrationNames(MIGRATIONS_FOLDER);
+    await whileBusy(
+      () =>
+        migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER }).catch((e: unknown) => {
+          throw migrationFailure(e, local, names, applied);
+        }),
+      retry,
+    );
     await checkHistory(client, local, "after");
     // Issue #212: the privilege is a database setting, not a migration (the tests of 0025/0026
     // create temporary objects as the runtime role on purpose). A no-op when already revoked; a
@@ -346,7 +361,13 @@ export async function runMigrations(config: MigrateConfig): Promise<MigrateResul
 
 if (import.meta.url === `file://${process.argv[1] ?? ""}`) {
   Promise.resolve()
-    .then(() => runMigrations(loadMigrateConfig(process.env)))
+    .then(() =>
+      runMigrations(loadMigrateConfig(process.env), {
+        onBusy: (line) => {
+          console.log(line);
+        },
+      }),
+    )
     .then((r) => {
       const auth =
         r.authRuntimeRole === undefined

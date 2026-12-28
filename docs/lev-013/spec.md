@@ -284,7 +284,9 @@ As built (A4.3 first part, amendment of 4/12):
 - The verify job of a `generic` action reads the type, the stored plan and the snapshot of
   its own action under its org, resolves the adapter in the registry and runs the adapter's
   `verification_plan` for that snapshot. It records nothing (`skipped`, verification stays
-  `NOT_CHECKED`) when the plan is empty or is not exactly `actions.planned_checks`. A planned
+  `NOT_CHECKED`) when the plan is empty or is not exactly `actions.planned_checks`, or when the
+  action's type resolves to no adapter in this build. Such a job is left claimed for 5 claims (a
+  rolling deploy's span, another build may still run it) and then ends (F16-52, R7API-3). A planned
   check this worker cannot run is stored as `unknown` with `error: "unsupported_check"`.
 - `conclude` (`packages/db/src/verify/record.ts`) takes the plan: the stored one, or the two
   WordPress checks for a `cms_post` action that stores none (0034). The database rule of §5a
@@ -327,6 +329,10 @@ Source: ADR-007 §2.4 item 1, §2.8; `docs/lev-012/spec.md` §9.1 (last amendmen
     no `observe_result`, no snapshot, an empty plan, or a plan that is not exactly the stored one.
   - The stored evidence and result come from the read itself: an adapter answer `present`
     without a passing read is stored as `inconclusive`.
+  - **`connector_read`** (F16-13, 28/12): a passing read is stored with `address_class` `public`, or
+    `dev_allowed` where development allows a private host. An object that another action of the org
+    has verified, observed or reported as its own (a report other than `failed`) settles nothing: the read is stored as `not_seen`
+    with `verdict: mismatch`, `failed: object_reused` (F1 §4a.3), and the schedule goes on.
 - **`http.request`**: `capabilities.observe` is true; `observe_result` runs the read of §5
   through the port `http_check` the worker supplies (the package stays without network code):
   `pass` → `present`; `fail`, or a 2xx status other than the expected one → `not_seen`; any
