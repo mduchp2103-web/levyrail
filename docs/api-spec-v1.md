@@ -2615,11 +2615,11 @@ more than `LEVYRAIL_FREE_MAX_KEYS` live keys is `409 key_limit_reached`.
 
 **Trial keys** (ADR-005 §10, `planned` until the route serves them). The agent body may add
 `"trial": true`: a key that stops working 24 hours after it is made, for the install prompt.
-`trial` on a human key, `trial` that is not a boolean, or `trial: true` with `sandbox: true` is
-`400 validation_failed` and makes no key; `false` or absent is an ordinary key. Every `ApiKey`
-then carries `expires_at`: `created_at` plus 24 hours on a trial key, set by the server, never
-changed; `null` on every other key. An expired key answers as a revoked one does (`401`), is not
-revoked in the list, and does not count toward `LEVYRAIL_FREE_MAX_KEYS`.
+`trial` on a human key or `trial` that is not a boolean is `400 validation_failed` and makes no
+key; `false` or absent is an ordinary key, and a sandbox key may also be a trial key (ADR-014).
+Every `ApiKey` then carries `expires_at`: `created_at` plus 24 hours on a trial key, set by the
+server, never changed; `null` on every other key. An expired key answers as a revoked one does
+(`401`), is not revoked in the list, and does not count toward `LEVYRAIL_FREE_MAX_KEYS`.
 
 `agent_name` (proposal for C2 to confirm) matches `^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`. A key's
 `scopes` are exactly the ones of its kind, each once, in any order; a request that names `scopes`,
