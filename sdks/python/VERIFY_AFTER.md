@@ -235,21 +235,21 @@ with the history and the gate's message as a user turn, then raises `LevyrailGat
 
 ## Options
 
-| Option            | Default      | Meaning                                                                                                                                                                           |
-| ----------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tools`           | required     | the write tools you map: name to `Tool(type, expected, object_id, account, allow_repeat)`                                                                                         |
-| `api_key`         | none         | your key from configuration (needs the verify-only API, not live yet); or give `verifications` (a client port, or a function of the key)                                          |
-| `base_url`        | the SDK's    | an `https` address, or `http` to localhost; no user name, query or fragment                                                                                                       |
-| `source`          | `sdk_python` | the ADR-032 `external.source` value                                                                                                                                               |
-| `gate`            | `required`   | `required` continues the run until a write is verified; `report` only records; `off` skips the gate                                                                               |
-| `min_verified`    | `1`          | the `VERIFIED` writes a run needs (0 to 1000); two writes on one object count as two; `0` lets a run with no mapped write pass                                                    |
-| `on_no_verdict`   | `closed`     | `open` lets a call through when Levyrail could not be reached or gave no answer after the retries; a spent quota fails the gate in both modes; the run still needs `min_verified` |
-| `max_gate_rounds` | `2`          | times the gate continues the run (0 to 10); then `result.exhausted` and `raise_if_exhausted()`                                                                                    |
-| `unmapped`        | `allow`      | `block` refuses any unmapped tool except those in `read_only`                                                                                                                     |
-| `read_only`       | none         | tool names that are never verified and never blocked                                                                                                                              |
-| `since_margin_ms` | `60000`      | `since` is the time before the tool ran minus this (0 to one day)                                                                                                                 |
-| `wait_ms`         | `10000`      | `0` asks for an async verification, anything else a sync one (0 to 10000); see the limits                                                                                         |
-| `now`             | the clock    | a function returning milliseconds, for tests                                                                                                                                      |
+| Option            | Default      | Meaning                                                                                                                                                                                                        |
+| ----------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tools`           | required     | the write tools you map: name to `Tool(type, expected, object_id, account, allow_repeat)`                                                                                                                      |
+| `api_key`         | none         | your key from configuration (needs the verify-only API, not live yet); or give `verifications` (a client port, or a function of the key)                                                                       |
+| `base_url`        | the SDK's    | an `https` address, or `http` to localhost; no user name, query or fragment                                                                                                                                    |
+| `source`          | `sdk_python` | the ADR-032 `external.source` value                                                                                                                                                                            |
+| `gate`            | `required`   | `required` continues the run until a write is verified; `report` only records; `off` skips the gate                                                                                                            |
+| `min_verified`    | `1`          | the `VERIFIED` writes a run needs (0 to 1000); two writes on one object count as two; `0` lets a run with no mapped write pass                                                                                 |
+| `on_no_verdict`   | `closed`     | `open` lets a call through when Levyrail could not be reached or gave no answer after the retries; a `429` (a spent quota, too many requests) fails the gate in both modes; the run still needs `min_verified` |
+| `max_gate_rounds` | `2`          | times the gate continues the run (0 to 10); then `result.exhausted` and `raise_if_exhausted()`                                                                                                                 |
+| `unmapped`        | `allow`      | `block` refuses any unmapped tool except those in `read_only`                                                                                                                                                  |
+| `read_only`       | none         | tool names that are never verified and never blocked                                                                                                                                                           |
+| `since_margin_ms` | `60000`      | `since` is the time before the tool ran minus this (0 to one day)                                                                                                                                              |
+| `wait_ms`         | `10000`      | `0` asks for an async verification, anything else a sync one (0 to 10000); see the limits                                                                                                                      |
+| `now`             | the clock    | a function returning milliseconds, for tests                                                                                                                                                                   |
 
 ## What the gate checks, and what it does not
 
@@ -262,7 +262,7 @@ believe a result.
 
 It checks that each **mapped** write landed at the source, read by Levyrail with a read-only
 credential, and was made at or after `since`. A missing verdict is never a pass, except when
-Levyrail could not be reached or gave no answer after the retries (a rate limit included) under
+Levyrail could not be reached or gave no answer after the retries under
 `on_no_verdict="open"`, and then the result lists the call as not checked. `open` only stops that
 one call from failing the gate: the run still needs `min_verified` writes with a `VERIFIED` verdict
 (the default is 1), so with the network down the gate goes on asking until a retry is verified or
@@ -285,6 +285,7 @@ with no function of their own, cannot be wrapped: they are unmapped.
 - **`wait_ms`** only chooses `sync` or `async` for the call (0 is async). The server's sync wait is
   10 seconds and the client's own timeout bounds the call (issue #1869).
 - **Each verification counts on the org's quota**, the gate's extra attempts included.
-  **A call refused because the quota is spent fails the gate, with `open` too,** until the quota
-  resets: an agent can use the quota up itself.
+  **A call refused with a `429` fails the gate, with `open` too:** an agent can use the quota up, or
+  send too many requests, itself. A spent quota stays so until it resets; after too many requests the
+  gate's next round checks the call again.
 - Levyrail is not affiliated with the authors of any agent framework.

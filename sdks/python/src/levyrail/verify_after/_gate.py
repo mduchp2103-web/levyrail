@@ -13,11 +13,12 @@ GATES = ("required", "report", "off")
 ON_NO_VERDICT = ("closed", "open")
 UNMAPPED = ("allow", "block")
 #: ADR-033 §2.3: the reasons that ``on_no_verdict="open"`` lets through. Every other reason fails,
-#: a spent quota too: an agent can use the quota up itself.
+#: every ``429`` too (a spent quota, too many requests): an agent can cause one itself.
 OPEN_REASONS = ("levyrail_unavailable",)
 #: A call that may be verified once more per round (ADR-033 §2.4). A refusal, a failed tool or a
 #: map that threw has nothing new to read, and a spent quota would only be spent again.
-RETRY_REASONS = ("levyrail_unavailable",)
+#: A request limit has a short window, so the next round may be answered.
+RETRY_REASONS = ("levyrail_unavailable", "rate_limited")
 
 
 @dataclass(frozen=True)

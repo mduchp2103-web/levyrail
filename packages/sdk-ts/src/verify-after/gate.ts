@@ -11,15 +11,16 @@ export type GateMode = (typeof GATES)[number];
 export const ON_NO_VERDICT = ["closed", "open"] as const;
 export type OnNoVerdict = (typeof ON_NO_VERDICT)[number];
 /**
- * ADR-033 §2.3: the reasons that `onNoVerdict: "open"` lets through. Every other reason fails, a
- * spent quota too: an agent can use the quota up itself.
+ * ADR-033 §2.3: the reasons that `onNoVerdict: "open"` lets through. Every other reason fails,
+ * every `429` too (a spent quota, too many requests): an agent can cause one itself.
  */
 export const OPEN_REASONS: readonly string[] = ["levyrail_unavailable"];
 /**
  * A call that may be verified once more per round (ADR-033 §2.4). A refusal, a failed tool or a map
  * that threw has nothing new to read, and a spent quota would only be spent again.
+ * A request limit has a short window, so the next round may be answered.
  */
-export const RETRY_REASONS: readonly string[] = ["levyrail_unavailable"];
+export const RETRY_REASONS: readonly string[] = ["levyrail_unavailable", "rate_limited"];
 
 /** One mapped call at the gate: its tool, type, state and, if it has one, its verification. */
 export interface CallState {

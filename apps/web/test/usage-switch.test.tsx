@@ -29,8 +29,8 @@ const orgSwitch = async () => (await screen.findByTestId("org-switch")).textCont
 const giveReason = (text: string) => {
   fireEvent.change(screen.getByLabelText(/^Reason/), { target: { value: text } });
 };
-const STOP = "Switch on: refuse new proposals and tokens";
-const OFF = "Workspace switch OFF.";
+const STOP = "Pause all agents";
+const OFF = "Agents not paused.";
 
 describe("usage (ADR-005 §2.10)", () => {
   it("shows the signed-in org's count for the day", async () => {
@@ -68,11 +68,11 @@ describe("org kill switch (ADR-008 §2.5)", () => {
     expect(stop.getAttribute("aria-disabled")).toBe("true");
     giveReason(" key leaked ");
     fireEvent.click(stop);
-    await screen.findByText(/^Workspace switch ON since 1 Dec 2026, 10:00 UTC/);
+    await screen.findByText(/^Agents paused since 1 Dec 2026, 10:00 UTC/);
     expect(sent).toEqual([{ scope: "org", state: "on", reason: "key leaked" }]);
     expect((await fake.getKillSwitch()).org.state).toBe("on");
     expect(screen.getByRole("button", { name: "Resume agents" })).toBeTruthy();
-    expect(screen.getByText(/Switching off restores nothing by itself/)).toBeTruthy();
+    expect(screen.getByText(/Resuming restores nothing by itself/)).toBeTruthy();
   });
 
   it("one org's switch does not show for the other org", async () => {
@@ -81,7 +81,7 @@ describe("org kill switch (ADR-008 §2.5)", () => {
     await orgSwitch();
     giveReason("stop");
     fireEvent.click(screen.getByRole("button", { name: STOP }));
-    await screen.findByText(/^Workspace switch ON since/);
+    await screen.findByText(/^Agents paused since/);
     cleanup();
     fake.signInAs(ORG_B);
     render(<UsageAndSwitch api={fake} />);
@@ -92,7 +92,7 @@ describe("org kill switch (ADR-008 §2.5)", () => {
     const { api, sent, fake } = setup();
     await fake.setKillSwitch({ scope: "org", state: "on", reason: "earlier" });
     render(<UsageAndSwitch api={api} />);
-    await screen.findByText(/^Workspace switch ON since/);
+    await screen.findByText(/^Agents paused since/);
     giveReason("rotated the key");
     fireEvent.click(screen.getByRole("button", { name: "Resume agents" }));
     await screen.findByText(OFF);
@@ -112,7 +112,7 @@ describe("org kill switch (ADR-008 §2.5)", () => {
     fireEvent.click(screen.getByRole("button", { name: STOP }));
     await screen.findByText(/^No clear answer arrived/);
     expect(sent).toHaveLength(1);
-    expect(await orgSwitch()).toMatch(/^Workspace switch ON since/);
+    expect(await orgSwitch()).toMatch(/^Agents paused since/);
   });
 
   it("a refused change says so and shows the switch unchanged", async () => {
@@ -143,7 +143,7 @@ describe("org kill switch (ADR-008 §2.5)", () => {
     render(<UsageAndSwitch api={api} />);
     await screen.findByText(/^Levyrail's system-wide switch is ON/);
     expect(await orgSwitch()).toBe(
-      "Workspace switch OFF, but another switch above or below still applies.",
+      "Agents not paused here, but another pause above or below still applies.",
     );
   });
 
@@ -151,8 +151,8 @@ describe("org kill switch (ADR-008 §2.5)", () => {
     const { api, fake } = setup(ORG_B);
     await fake.setKillSwitch({ scope: "api_key", api_key_id: KEY_B, state: "on", reason: "leak" });
     render(<UsageAndSwitch api={api} />);
-    expect(await orgSwitch()).toMatch(/^Workspace switch OFF, but another switch/);
-    expect(screen.getByText(new RegExp(`^Key ${KEY_B}: switch on since`))).toBeTruthy();
+    expect(await orgSwitch()).toMatch(/^Agents not paused here, but another pause/);
+    expect(screen.getByText(new RegExp(`^Key ${KEY_B}: paused since`))).toBeTruthy();
   });
 
   it.each([
@@ -172,7 +172,7 @@ describe("org kill switch (ADR-008 §2.5)", () => {
     fireEvent.click(screen.getByRole("button", { name: STOP }));
     await screen.findByText(/may or may not have changed/);
     expect(document.body.textContent).not.toMatch(/was not changed/);
-    expect(await orgSwitch()).toMatch(/^Workspace switch ON since/);
+    expect(await orgSwitch()).toMatch(/^Agents paused since/);
     expect(sent).toHaveLength(1);
   });
 
@@ -204,7 +204,7 @@ describe("org kill switch (ADR-008 §2.5)", () => {
     expect(screen.queryByTestId("org-switch")).toBeNull();
     expect(screen.queryByRole("button", { name: STOP })).toBeNull();
     finish();
-    await screen.findByText(/^Workspace switch ON since/);
+    await screen.findByText(/^Agents paused since/);
     expect(sent).toHaveLength(1);
   });
 });
