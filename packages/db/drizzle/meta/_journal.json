@@ -1380,6 +1380,13 @@
       "when": 1798417753233,
       "tag": "0196_usage_held_elsewhere",
       "breakpoints": true
+    },
+    {
+      "idx": 197,
+      "version": "7",
+      "when": 1798418353233,
+      "tag": "0197_anchor_revert_cap",
+      "breakpoints": true
     }
   ]
 }
