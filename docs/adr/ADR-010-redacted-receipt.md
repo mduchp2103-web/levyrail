@@ -255,6 +255,47 @@ Classified here by C1 with the migration, as ADR-009 §5 asks:
 - `vat_checks` holds a result, two times and a consultation number, no VAT number and nothing VIES
   says about the trader: **kept**.
 
+### 2.11 Strings the caller chose (R6PD-2, amended 28/12/2026)
+
+The Idempotency-Key (printable ASCII, up to 255 characters), the object id of a verification (up to 512) and the reporter's `external_action_id` are chosen by the customer's agent. They can hold a
+name, an order number or an address. §2.1 replaces the customer's own content, but these columns
+were not on the list, so they stayed in clear. This section adds them.
+
+1. **A new tombstone kind `key`:** `erased:<row id>`. When the old value starts with
+   `user:<user id>:` (42 characters: the form `actions_idempotency_key_namespace` and
+   `verifications_guard` require for a person's key) the tombstone keeps that prefix:
+   `user:<user id>:erased:<row id>`. It is computed from the old value and the row id only, as
+   `erasure_tombstone()` already is, it is printable ASCII, and it is unique by row id, so every
+   CHECK and unique key holds. Nothing of the customer's is in it except the opaque user id that the
+   ledger keeps as the actor id anyway (§2.2).
+2. **Group 1, decided here by the rule of §2.1:** `actions.idempotency_key`,
+   `workflows.idempotency_key`, `execution_tokens.idempotency_key`,
+   `execution_reports.idempotency_key`, `execution_reports.external_action_id` and
+   `verifications.idempotency_key`. They become rows of `erasure_columns` with kind `key`.
+   `workflows` and `execution_reports` are guarded by the append-only function and need nothing else.
+   `guard_actions`, `guard_execution_tokens` and `verifications_guard` refuse any change outside their
+   own columns, so each gets one more branch with the three conditions of §2.3: the setting
+   `levyrail.erasure` is on, the row's org has its marker, and `erasure_change_ok()` is true. Without
+   the setting, or for an org with no marker, each guard refuses exactly what it refused before.
+3. **Group 2, not decided here:** `verifications.object_id`, `verifications.object_key` and
+   `connector_evidence_keys.object_id`. §2.7 and §4 point 2 keep provider object ids by default and
+   leave the decision to the maintainer; that stays open. If the answer is "erase":
+   - `verifications.object_id` and `object_key` take kind `key`; `verifications_object_key_once()`
+     gets the same branch as the guards of point 2;
+   - `connector_evidence_keys` has no `id` column and `object_id` is part of its primary key, so the
+     rows of the erased orgs are deleted under the same setting and marker. The table only stops one
+     object from being used twice, and an erased org takes no new rows.
+
+   If the answer is "keep", the data map says so, as today. Group 2 may be a second migration of the
+   same shape; group 1 does not wait for it.
+
+4. **Unchanged:** stored hashes (§2.2). A reader that returns one of these columns returns the
+   tombstone for an erased org; C1 lists such readers by a grep on `main`, as §2.4 point 1 does.
+5. **Tests (red first):** two orgs and two sites; every column of group 1, in each kind of row
+   (an agent's key, a person's key); the other org byte-identical; a second run changes nothing; each
+   guard still refuses the same UPDATE without the setting and for an org with no marker; a person's
+   tombstone keeps the `user:<user id>:` prefix.
+
 ## 3. Consequences
 
 - One migration (C1): `org_content_erasures` (§2.1), the write guard of §2.8 and the guards of
@@ -262,6 +303,7 @@ Classified here by C1 with the migration, as ADR-009 §5 asks:
   refusal. Code (C1): the receipt builder and the `content_erased` refusal in the paths of §2.4.
   Contract (C3): `snapshot.erased_at`. Web (C2): the sentence of §2.5. Operator script and
   runbook (C2): `infra/ops/erase-account.sh`, after this ADR is accepted and the staging check.
+- A later migration (C1): the columns and guard branches of §2.11, after this section is agreed.
 - A restore from backup brings erased content back; the runbook re-applies `erasure_requests`
   made after the backup before the service opens (spec-erasure §7), and the same step re-inserts the marker row(s).
 - The tests (red first, spec-erasure §8 plus, and the interleaving test of §2.8): the receipt of an erased action has `content`
