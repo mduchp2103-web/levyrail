@@ -183,6 +183,13 @@ describe("slack.post_message verification plan and registry", () => {
     );
   });
 
+  it("a stored snapshot with the hash of the empty text has no plan (F16-15)", () => {
+    const stored = snap();
+    const text_sha256 = createHash("sha256").update("").digest("hex");
+    const empty = { ...stored, payload: { ...stored.payload, text_sha256 } };
+    expect(adapter.verification_plan(empty)).toEqual([]);
+  });
+
   it("registers as a delegated-only adapter that can observe and verify", () => {
     const reg = createRegistry([stripeRefundAdapter, adapter]);
     expect(reg.resolve("slack.post_message", "delegated")).toBe(adapter);
