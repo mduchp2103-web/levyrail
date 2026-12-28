@@ -130,6 +130,8 @@ client the credential does not allow is the same generic 404 (§6.3a).
   spelling and an idempotent retry has one fingerprint; `"00"`, `"-0"`, `"1e3"` and `" 1"` are
   `400`. Response amounts can be negative where the field says so (an overdrawn `available`).
 - Text is normalised to NFC with LF line ends before length limits apply and before it is hashed.
+  A text with more than 64 combining marks in a row is refused: `400 validation_failed`, or
+  `422 invalid_payload` (`string_invalid`) inside a generic payload.
 - **Requests are strict:** an unknown field is `400 validation_failed`. **Responses may gain
   fields** (§1.9): clients must ignore response fields they do not know.
 
