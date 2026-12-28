@@ -42,6 +42,15 @@ describe("erase-account.sh: no address in the operator's note", () => {
     expect(r.out).not.toContain("example.test");
   });
 
+  it.each(["bước 4711, là yêu cầu", "pan ż 4711"])(
+    "does not take a letter for an @ without a UTF-8 locale: %s",
+    (note) => {
+      const r = run(["--person", PERSON, "--by", "ops:on-call", "--reason", note]);
+      expect(r.out).not.toContain("must not contain an e-mail address");
+      expect(r.out).toContain("MIGRATION_DATABASE_URL");
+    },
+  );
+
   it("still gets past the check with a note that holds no @ (it then stops on the missing database setting)", () => {
     const r = run(["--person", PERSON, "--by", "ops:on-call", "--reason", "customer request 4711"]);
     expect(r.code).toBe(2);

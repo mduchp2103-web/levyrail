@@ -30,6 +30,15 @@ describe("account-lock.sh: no address in the operator's note", () => {
     },
   );
 
+  it.each(["bước 4711, là yêu cầu", "pan ż 4711"])(
+    "does not take a letter for an @ without a UTF-8 locale: %s",
+    (note) => {
+      const r = run(["lock", ACCOUNT, "ops:on-call", note]);
+      expect(r.out).not.toContain("must not contain an e-mail address");
+      expect(r.out).toContain("MIGRATION_DATABASE_URL");
+    },
+  );
+
   it("gets past the check with a note that holds no @ (it then stops on the missing database setting)", () => {
     const r = run(["lock", ACCOUNT, "ops:on-call", "request 4711"]);
     expect(r.code).toBe(2);

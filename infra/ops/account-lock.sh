@@ -38,7 +38,7 @@ if [[ -z ${label//[[:space:]]/} || -z ${reason//[[:space:]]/} ]]; then
 fi
 # LABEL and REASON are kept for good in the kill-switch rows, which an erasure does not remove: an
 # e-mail address in them would outlive it (R8-4). The line does not repeat them.
-if [[ $label == *[@＠]* || $reason == *[@＠]* ]]; then
+if [[ $label == *@* || $label == *＠* || $reason == *@* || $reason == *＠* ]]; then
   echo 'OPERATOR_LABEL and REASON must not contain an e-mail address (no "@"); write the request number instead.' >&2
   exit 2
 fi

@@ -74,7 +74,7 @@ else
   fi
   # LABEL and REASON are kept for good with the request and its logs, which an erasure does not
   # remove: an e-mail address in them would outlive it (R8-4). The line does not repeat them.
-  if [[ $by == *[@＠]* || $reason == *[@＠]* ]]; then
+  if [[ $by == *@* || $by == *＠* || $reason == *@* || $reason == *＠* ]]; then
     echo 'erase-account: --by and --reason must not contain an e-mail address (no "@"); write the request number in --reason.' >&2
     exit 2
   fi
