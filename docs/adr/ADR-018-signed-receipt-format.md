@@ -213,8 +213,10 @@ amended #1404). Reads only
   that is only announced (ADR-018a §2.6). A revoked key stays `key_revoked`, one revoked before its
   time too. The time is compared with the reader's own clock, five minutes of difference allowed, and
   never with a time in the payload, which the signer chooses. A JWKS saved while a key was announced
-  needs no update once the time has passed. A key that names no `activated_at` is taken as it is; one
-  whose `activated_at` is not an RFC 3339 time is absent. This only refuses more: for a reader whose
+  needs no update once the time has passed. A key that names no
+  `activated_at` is taken as it is: §5 always names it, but a caller may pass one key it already
+  trusts, as the signer's own check does (ADR-018a §2.2). One whose `activated_at` is not an RFC 3339
+  time is absent. This only refuses more: for a reader whose
   clock is right to five minutes, no receipt Levyrail signed changes; a clock further behind gives
   `unknown_kid` for a new key until it reaches the time. It holds for every kind of signature these
   libraries check. Shared cases: `tests/contract/fixtures/signed-receipts/key-activation.json`.
