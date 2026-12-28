@@ -126,23 +126,47 @@ export function classifyError(e: unknown): Outcome {
   return { state: "NOT_CHECKED", reason: "rejected", code: "client_error" };
 }
 
-/** The server's answer as an outcome: one of the five verdicts, or `READING`. */
-export function outcomeOf(answer: unknown): Outcome {
+/** The write an answer was asked for: the type of its mapped tool and the call id that was sent. */
+export interface Asked {
+  readonly type: string;
+  readonly callId: string;
+}
+
+/**
+ * Whether the answer can be about this write: a field it carries must be the one that was sent, the
+ * type and the call id (`external.action_id`). A field it leaves out is not held against it.
+ */
+function isAbout(answer: Record<string, unknown>, asked: Asked): boolean {
+  if (answer.type !== undefined && answer.type !== asked.type) return false;
+  const external = answer.external;
+  if (external === undefined || external === null) return true;
+  if (!isRecord(external)) return false;
+  return external.action_id === undefined || external.action_id === asked.callId;
+}
+
+/**
+ * The server's answer as an outcome: one of the five verdicts, or `READING`. With `asked`, an answer
+ * about another write is no verdict of this one (rule 6).
+ */
+export function outcomeOf(answer: unknown, asked?: Asked): Outcome {
   const bad: Outcome = { state: "NOT_CHECKED", reason: "rejected", code: "invalid_response" };
   if (!isRecord(answer)) return bad;
   try {
     const vid = text.safeId(answer.verification_id);
     const verdict = answer.verdict;
-    if (vid === null) return bad;
-    if (typeof verdict === "string" && (text.VERDICTS as readonly string[]).includes(verdict))
+    const state = answer.state;
+    if (vid === null || (asked !== undefined && !isAbout(answer, asked))) return bad;
+    if (typeof verdict === "string" && (text.VERDICTS as readonly string[]).includes(verdict)) {
+      // a verdict is that of a finished record
+      if (state !== undefined && state !== null && state !== "done") return bad;
       return {
         state: verdict as text.Verdict,
         verification_id: vid,
         code: text.safeCode(answer.code),
         failed: text.safeCode(answer.failed),
       };
-    if (verdict === null && answer.state === "reading")
-      return { state: "READING", verification_id: vid };
+    }
+    if (verdict === null && state === "reading") return { state: "READING", verification_id: vid };
   } catch {
     // an answer that throws when read (a getter) is not an answer
   }
@@ -368,7 +392,8 @@ export class Run {
   private async send(call: Call, body: Record<string, unknown>): Promise<Outcome> {
     try {
       const key = await text.idempotencyKey(this.runId, call.callId, call.attempt, call.since);
-      return this.set(call, outcomeOf(await this.port.create(body, { idempotencyKey: key })));
+      const answer = await this.port.create(body, { idempotencyKey: key });
+      return this.set(call, outcomeOf(answer, this.asked(call)));
     } catch (e) {
       return this.set(call, classifyError(e));
     }
@@ -430,7 +455,7 @@ export class Run {
       if (o?.state !== "READING" || typeof o.verification_id !== "string") continue;
       let answer: Outcome | null = null;
       try {
-        answer = outcomeOf(await this.port.get(o.verification_id));
+        answer = outcomeOf(await this.port.get(o.verification_id), this.asked(call));
       } catch {
         // still reading: the next round reads again
       }
@@ -530,6 +555,10 @@ export class Run {
   line(call: Call): string {
     const type = this.tools.get(call.tool)?.type ?? "";
     return text.line(call.tool, type, call.outcome ?? { state: "READING" });
+  }
+
+  private asked(call: Call): Asked {
+    return { type: this.tools.get(call.tool)?.type ?? "", callId: call.callId };
   }
 
   private set(call: Call, outcome: Outcome): Outcome {
