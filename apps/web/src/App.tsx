@@ -1036,7 +1036,7 @@ function route(
             pack={api}
           />
         );
-      return <ActionDetail key={actionId} api={api} id={actionId} />;
+      return <ActionDetail key={actionId} api={api} id={actionId} clientSwitch />;
     } catch {
       // A malformed escape is not an action id: fall through to "not found".
     }
