@@ -61,13 +61,13 @@ function holds(
 const NO_SPACES =
   "\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}\\p{sc=Thai}\\p{sc=Lao}\\p{sc=Khmer}\\p{sc=Myanmar}";
 /** What stands between words as a space does. */
-const BREAK = new RegExp(`[\\s\\ufdd1\\u2014\\u2026${NO_SPACES}]`, "u");
+const BREAK = new RegExp(`[\\s\\ufdd1\\ufffc\\u2014\\u2026${NO_SPACES}]`, "u");
 const ENDS_WITHOUT_SPACES = new RegExp(`[${NO_SPACES}][^\\p{L}\\p{N}]*$`, "u");
 const STARTS_WITHOUT_SPACES = new RegExp(`^[^\\p{L}\\p{N}]*[${NO_SPACES}]`, "u");
 /** Percent and the like, degrees, minutes and seconds, and every currency. */
 const UNIT = "%\\u066a\\u2030\\u2031\\u00b0\\u2032\\u2033\\ufe6a\\uff05\\p{Sc}";
 /** A sign, or none, between two numbers that may make them one: "1 – 2", "100 000", "3 : 2". */
-const BETWEEN = "(?: ?(?:(?!\\|)[\\p{Pd}\\p{Sm}~/\\u2026_'’\"”\\u2032\\u2033] ?)?|:| : )";
+const BETWEEN = "(?: ?(?:(?!\\|)[\\p{Pd}\\p{Sm}~/\\u2026_'’\"”\\u2032\\u2033\\ufffc] ?)?|:| : )";
 /** A number with what is written before and after it: "$5", ".5", "10 €". */
 const STARTS_WITH_NUMBER = /^[\p{Sc}.,]* ?\p{N}/u;
 const ENDS_WITH_NUMBER = new RegExp(`\\p{N} ?[${UNIT}]*$`, "u");

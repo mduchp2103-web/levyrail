@@ -325,6 +325,7 @@ describe("publicPageVerdict: not found", () => {
       ["The ticket price is 100<s>.50</s> euros", "The ticket price is 100"],
       ["The ticket price is 100<select><option>000</select> euros", "The ticket price is 100"],
       ["The ticket price is 100<img src=000.png> euros", "The ticket price is 100"],
+      ["The ticket price is 100<img src=dot.png>000 euros for each", "000 euros for each"],
       ["The ticket price is 100<svg></svg>000 euros", "The ticket price is 100"],
       ["The ticket price is 100\u2029000 euros", "The ticket price is 100"],
       ["The ticket price is 100&#xfdd1;000 euros", "The ticket price is 100"],
