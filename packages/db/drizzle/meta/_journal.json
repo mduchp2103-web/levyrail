@@ -1422,6 +1422,13 @@
       "when": 1798460948838,
       "tag": "0202_client_holder",
       "breakpoints": true
+    },
+    {
+      "idx": 203,
+      "version": "7",
+      "when": 1798495382567,
+      "tag": "0203_client_add_lock_gate",
+      "breakpoints": true
     }
   ]
 }
