@@ -287,11 +287,41 @@ export function verificationItem(
     addressClass: string | null;
   },
   checkedAt: string,
+  /** The action is the undo of a CMS post: its read-back answers another question. */
+  undo = false,
 ): Item[] {
   const e = obj(r.evidence);
   const base = { result_id: r.id, result: resultValue(r.result), checked_at: checkedAt } as const;
   if (r.check === "rest_readback") {
     const c = obj(e.checks);
+    const read = {
+      fetched_at: time(e.fetched_at, checkedAt),
+      post_id: pattern(e.post_id, /^\d{1,20}$/),
+      status: pattern(e.status, /^[a-z0-9_-]{1,32}$/),
+      modified_gmt: wpTime(e.modified_gmt),
+    };
+    // The read-back of an undo has a token time and checks of its own (ADR-020 §3.2).
+    if (undo) {
+      const checks =
+        typeof c.post_id === "boolean" &&
+        typeof c.draft === "boolean" &&
+        typeof c.content === "boolean" &&
+        typeof c.after_token === "boolean"
+          ? { post_id: c.post_id, draft: c.draft, content: c.content, after_token: c.after_token }
+          : null;
+      const error =
+        e.error === "same_second_as_token" || e.error === "no_undo_target"
+          ? e.error
+          : restCode(e.error);
+      const token_at = typeof e.token_at === "string" ? time(e.token_at, checkedAt) : null;
+      return [
+        {
+          ...base,
+          check: "rest_readback",
+          evidence: { ...read, token_at, checks, error },
+        },
+      ];
+    }
     const checks =
       typeof c.post_id === "boolean" &&
       typeof c.published === "boolean" &&
@@ -303,10 +333,7 @@ export function verificationItem(
         ...base,
         check: "rest_readback",
         evidence: {
-          fetched_at: time(e.fetched_at, checkedAt),
-          post_id: pattern(e.post_id, /^\d{1,20}$/),
-          status: pattern(e.status, /^[a-z0-9_-]{1,32}$/),
-          modified_gmt: wpTime(e.modified_gmt),
+          ...read,
           content_hash: hex64(e.content_hash),
           expected_content_hash: hex64(e.expected_content_hash),
           checks,
@@ -798,7 +825,7 @@ export async function buildReceipt(
           checked_at: iso(r.checkedAt),
           evidence: null,
         }))
-      : rows.flatMap((r) => verificationItem(r, iso(r.checkedAt)));
+      : rows.flatMap((r) => verificationItem(r, iso(r.checkedAt), a.type === "cms.unpublish_post"));
   // A cited row with no evidence type is refused, not dropped (spec §3.2 rule 7): a receipt
   // that left it out would show a status on less evidence than the database holds.
   if (results.length !== rows.length)
