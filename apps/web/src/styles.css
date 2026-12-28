@@ -914,6 +914,18 @@ main.auth-card {
   align-items: center;
   min-height: 44px; /* a touch target */
 }
+/* /r and /rv: the page and its footer in one column at least as tall as the screen, so the footer
+   starts at the foot while the answer loads and does not drop when it lands (R7-12-F1, C12
+   8160429152). The page keeps its own width and centring. */
+.public-page {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100svh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+.public-page > main {
+  width: 100%;
+}
+
 /* On a phone, on /r and /rv, the first link takes a line of its own and the three short ones share the next,
    so "Terms" never stands alone (R7-12i, C12 8143149951). */
 @media (max-width: 479px) {
