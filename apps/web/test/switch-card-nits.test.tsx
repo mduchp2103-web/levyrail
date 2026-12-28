@@ -50,6 +50,8 @@ describe.each([
     show();
     const pause = await screen.findByRole("button", { name: "Pause all agents" });
     expect(pause.classList.contains("lr-btn--secondary")).toBe(false);
+    // C12's nit on #2833: both are the kit's buttons, so the form keeps its height.
+    expect(pause.classList.contains("lr-btn--primary")).toBe(true);
     await press("Pause all agents");
     const resume = await screen.findByRole("button", { name: "Resume agents" });
     expect(resume.classList.contains("lr-btn")).toBe(true);

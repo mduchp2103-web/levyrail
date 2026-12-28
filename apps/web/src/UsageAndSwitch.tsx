@@ -333,9 +333,9 @@ export function UsageAndSwitch({
               )}
               <button
                 type="submit"
-                // Resuming is the calm way back: the kit's secondary button, not the accent that
-                // pausing keeps (C12's nit on #2794).
-                className={turnTo === "off" ? buttonClass("secondary") : undefined}
+                // Resuming is the calm way back: the kit's secondary button; pausing keeps the accent,
+                // as the kit's primary, so both are the kit's 44 px (C12's nits on #2794, #2833).
+                className={buttonClass(turnTo === "off" ? "secondary" : "primary")}
                 disabled={busy}
                 aria-disabled={reason.trim() === "" ? true : undefined}
               >
