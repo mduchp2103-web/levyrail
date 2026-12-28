@@ -61,6 +61,9 @@ describe("the API's pools and a database that goes silent", () => {
           ? createPool(config, () => undefined)
           : createAuthPool(config, { authDatabaseUrl: null } as never, () => undefined);
       pool = p;
+      // the connections that wait beside a lost one leave the pool before a call would take the next of them
+      expect(p.options.idleTimeoutMillis).toBeGreaterThan(0);
+      expect(p.options.idleTimeoutMillis).toBeLessThan(12_000);
       const from = performance.now();
       await expect(p.query("select 1")).rejects.toThrow();
       expect(performance.now() - from).toBeGreaterThan(silentMs(config) - 200);
