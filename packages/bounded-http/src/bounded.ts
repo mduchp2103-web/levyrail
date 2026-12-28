@@ -155,6 +155,8 @@ export interface AnswerFacts {
    * half-way looks like a normal end.
    */
   readonly endKnown: boolean;
+  /** Whether the body was sent in another coding than chunks (`Transfer-Encoding: gzip, chunked`). */
+  readonly transferCoded: boolean;
 }
 
 const factsOf = (res: IncomingMessage, names: readonly string[]): AnswerFacts => ({
@@ -165,6 +167,7 @@ const factsOf = (res: IncomingMessage, names: readonly string[]): AnswerFacts =>
   endKnown:
     res.headers["content-length"] !== undefined ||
     /(^|,)\s*chunked\s*$/i.test(res.headers["transfer-encoding"] ?? ""),
+  transferCoded: !/^\s*(chunked)?\s*$/i.test(res.headers["transfer-encoding"] ?? ""),
 });
 
 /** The named headers of an answer, each as one string; absent or repeated ones are left out. */

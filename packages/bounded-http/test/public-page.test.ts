@@ -1,6 +1,7 @@
 // The read of a public page a stranger names: which address is taken, and what the one read may do.
 // A local TLS server writes raw answers; the hosts resolve through an injected lookup.
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { createSocket } from "node:dgram";
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -72,6 +73,14 @@ describe("publicPageAddress", () => {
     ["https://nas.lan/", "address_not_a_public_name"],
     ["https://x.onion/", "address_not_a_public_name"],
     ["https://x.test/", "address_not_a_public_name"],
+    ["https://x.corp/", "address_not_a_public_name"],
+    ["https://x.home/", "address_not_a_public_name"],
+    ["https://x.private/", "address_not_a_public_name"],
+    ["https://x.intranet/", "address_not_a_public_name"],
+    ["https://x.localdomain/", "address_not_a_public_name"],
+    ["https://x.invalid/", "address_not_a_public_name"],
+    ["https://x.example/", "address_not_a_public_name"],
+    ["https://example.com/a b", "address_invalid"],
   ])("refuses %j: %s", (text, code) => {
     expect(refusal(text)).toBe(code);
   });
@@ -180,7 +189,9 @@ describe("readPublicPage", () => {
       bytes: 19,
       host: HOST,
     });
-    expect(r.kind === "page" ? r.sha256 : "").toMatch(/^[0-9a-f]{64}$/);
+    expect(r.kind === "page" ? r.sha256 : "").toBe(
+      createHash("sha256").update("<p>Tere, maailm</p>").digest("hex"),
+    );
     expect(seen).toHaveLength(1);
     expect(seen[0]).toMatch(
       /^user-agent: LevyrailBot\/0\.1 \(\+https:\/\/levyrail\.com\/bot\)\r$/im,
@@ -221,7 +232,19 @@ describe("readPublicPage", () => {
     answers["/a"] = to("/b");
     answers["/b"] = to(`https://www.${HOST}:${String(port)}/c`);
     answers[`www.${HOST}/c`] = whole("<p>x</p>");
-    expect(await read("/a")).toMatchObject({ kind: "page", redirects: 2 });
+    expect(await read("/a")).toMatchObject({
+      kind: "page",
+      redirects: 2,
+      finalUrl: `https://www.${HOST}:${String(port)}/c`,
+    });
+  });
+
+  it("follows one from the www. name to the plain one, and one that names a place in the page", async () => {
+    answers[`www.${HOST}/a`] = to(`https://${HOST}:${String(port)}/b#top`);
+    answers[`${HOST}/b`] = whole("<p>x</p>");
+    const r = await readPublicPage(`https://www.${HOST}:${String(port)}/a`, base);
+    expect(r).toMatchObject({ kind: "page", redirects: 1 });
+    expect(seen[1]).toMatch(/^GET \/b HTTP/);
   });
 
   it.each([
@@ -279,10 +302,14 @@ describe("readPublicPage", () => {
       "Content-Encoding: gzip\r\n",
       "Content-Encoding: identity\r\nContent-Encoding: gzip\r\n",
       "Content-Encoding: identity, br\r\n",
+      "Content-Encoding: BR\r\n",
     ]) {
       answers["/z"] = zipped(h);
       expect(code(await read("/z")), h).toBe("compressed");
     }
+    answers["/t"] =
+      `HTTP/1.1 200 OK\r\n${HTML}Transfer-Encoding: gzip, chunked\r\n\r\n4\r\n<p>x\r\n0\r\n\r\n`;
+    expect(code(await read("/t"))).toBe("compressed");
     answers["/i"] = whole("<p>x</p>", `${HTML}Content-Encoding: identity\r\n`);
     expect(code(await read("/i"))).toBe("page");
   });
@@ -323,6 +350,15 @@ describe("readPublicPage", () => {
         bytes("text/html", meta("<!-- <meta charset=iso-8859-1> -->")),
         null,
       ],
+      // A page cannot name UTF-16 in its own first letters: a browser reads UTF-8 then.
+      ["meta UTF-16", bytes("text/html", Buffer.from("<meta charset=utf-16><p>café</p>")), "café"],
+      // The page's word and its letters disagree: both could be meant.
+      ["meta against UTF-8", bytes("text/html", Buffer.from("<meta charset=iso-8859-1><p>café</p>")), null], // prettier-ignore
+      ["meta in a script", bytes("text/html", Buffer.from('<script>"<meta charset=iso-8859-1>"</script><p>café</p>')), null], // prettier-ignore
+      ["meta too late", bytes("text/html", meta(`${"<!---->".repeat(150)}<meta charset=iso-8859-1>`)), null], // prettier-ignore
+      ["meta in plain text", bytes("text/plain", meta("<meta charset=iso-8859-1>")), null],
+      ["UTF-16 mark, little end first", bytes("text/html", Buffer.from("\ufeff<p>café</p>", "utf16le")), "café"], // prettier-ignore
+      ["UTF-16 mark, big end first", bytes("text/html", Buffer.from("\ufeff<p>café</p>", "utf16le").swap16()), "café"], // prettier-ignore
       ["unknown", bytes("text/html; charset=klingon", latin), null],
     ] as const) {
       answers["/c"] = answer;
@@ -340,6 +376,19 @@ describe("readPublicPage", () => {
     answers["/chunks"] =
       `HTTP/1.1 200 OK\r\n${HTML}Transfer-Encoding: chunked\r\n\r\n4\r\n<p>x\r\n0\r\n\r\n`;
     expect(await read("/chunks")).toMatchObject({ kind: "page", wholeBody: true });
+  });
+
+  it("says when the development exception was used, whatever came of the read", async () => {
+    answers["/a"] = whole("<p>x</p>");
+    answers["/404"] = "HTTP/1.1 404 X\r\nContent-Length: 0\r\n\r\n";
+    answers["/500"] = "HTTP/1.1 500 X\r\nContent-Length: 0\r\n\r\n";
+    for (const path of ["/a", "/404", "/500"])
+      expect(await read(path), path).toMatchObject({ addressClass: "dev_allowed" });
+    // Before an address passed there is no class to state.
+    expect(await read("/a?x")).toMatchObject({ addressClass: null });
+    names["public.example.com"] = ["10.0.0.1"];
+    const refusedRead = await readPublicPage("https://public.example.com/", base);
+    expect(refusedRead).toMatchObject({ code: "blocked_address", addressClass: null });
   });
 
   it("a failed certificate is no reading", async () => {
@@ -374,7 +423,7 @@ describe("resolverLookup: a name server that never answers", () => {
         expect(r).toMatchObject({ kind: "unread", code: "timeout" });
       expect(asked).toBeGreaterThan(0);
       const after = asked;
-      await new Promise((r) => setTimeout(r, 600));
+      await new Promise((r) => setTimeout(r, 3_000));
       expect(asked).toBe(after); // cancelled: no question is asked after the end
     } finally {
       silent.close();
@@ -384,22 +433,24 @@ describe("resolverLookup: a name server that never answers", () => {
   it("answers both families, and fails when there is no address", async () => {
     const server = createSocket("udp4").bind(0, "127.0.0.1");
     await once(server, "listening");
-    // A: 192.0.2.7 for one.example, nothing for others; AAAA: always an empty answer.
+    // A: 192.0.2.7 for one.example; AAAA: 2001:db8::7 for six.example; nothing else.
     server.on("message", (q: Buffer, from) => {
       const type = q.readUInt16BE(q.indexOf(0, 12) + 1);
       const end = q.indexOf(0, 12) + 5;
-      const hit = type === 1 && q.includes("one");
+      const hit = type === 1 ? q.includes("one") : type === 28 && q.includes("six");
       const head = Buffer.from(q.subarray(0, 12));
       head.writeUInt16BE(0x8180, 2);
       head.writeUInt16BE(hit ? 1 : 0, 6);
       head.writeUInt16BE(0, 8);
       head.writeUInt16BE(0, 10);
-      const answer = hit ? Buffer.from([0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 9, 0, 4, 192, 0, 2, 7]) : Buffer.alloc(0); // prettier-ignore
+      const data = type === 1 ? [0, 4, 192, 0, 2, 7] : [0, 16, 0x20, 1, 0xd, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7]; // prettier-ignore
+      const answer = Buffer.from(hit ? [0xc0, 12, 0, type, 0, 1, 0, 0, 0, 9, ...data] : []);
       server.send(Buffer.concat([head, q.subarray(12, end), answer]), from.port, from.address);
     });
     const dns = resolverLookup([`127.0.0.1:${String(server.address().port)}`]);
     try {
       expect(await dns.lookup("one.example")).toEqual([{ address: "192.0.2.7", family: 4 }]);
+      expect(await dns.lookup("six.example")).toEqual([{ address: "2001:db8::7", family: 6 }]);
       await expect(dns.lookup("two.example")).rejects.toThrow();
     } finally {
       dns.cancel();
