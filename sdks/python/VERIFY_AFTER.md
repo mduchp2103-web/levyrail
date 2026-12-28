@@ -261,11 +261,12 @@ port of your own that returns `VERIFIED` passes the gate. Use the mock to try th
 believe a result.
 
 It checks that each **mapped** write landed at the source, read by Levyrail with a read-only
-credential, and was made at or after `since`. A missing verdict is never a pass, except when Levyrail
-could not be reached under `on_no_verdict="open"`, and then the result lists the call as not checked. `open` only stops that
-one call from failing the gate: the run still needs `min_verified` writes with a `VERIFIED` verdict
-(the default is 1), so with the network down the gate goes on asking until a retry is verified or
-its rounds are spent (then `LevyrailGateError`). Only a configuration with `min_verified=0` passes without one.
+credential, and was made at or after `since`. A missing verdict is never a pass, except when
+Levyrail could not be reached under `on_no_verdict="open"`, and then the result lists the call as
+not checked. `open` only stops that one call from failing the gate: the run still needs
+`min_verified` writes with a `VERIFIED` verdict (the default is 1), so with the network down the
+gate goes on asking until a retry is verified or its rounds are spent (then `LevyrailGateError`).
+Only a configuration with `min_verified=0` passes without one.
 
 It does **not** check that the agent's whole task was right, that an unmapped tool did what the
 model says, or that a write is the one the user wanted. Hosted or provider-executed tools, and tools
