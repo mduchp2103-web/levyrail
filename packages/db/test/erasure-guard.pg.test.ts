@@ -245,9 +245,16 @@ describePg("erasure write guard, append-only content (0065, real Postgres)", () 
   it("after the erasure: a report, its replay and an alert hold the tombstone only", async () => {
     const first = await reportDelegated(app, started.a4, "failed");
     expect(first.executionStatus).toBe("FAILED");
-    // The replay reads the stored row: it answers, with no usage to show.
-    const replay = await reportDelegated(app, started.a4, "failed");
-    expect(replay).toMatchObject({ replayed: true, usage: [] });
+    // The stored key is a tombstone (ADR-010 §2.11): a replay is refused, sends and stores nothing.
+    const stored = () =>
+      queryRows(
+        pgx.admin,
+        sql`select * from execution_reports where action_id = ${started.a4.action}::uuid`,
+      );
+    const once = await stored();
+    await expectDbError(reportDelegated(app, started.a4, "failed"), /result_already_reported/);
+    expect(once).toHaveLength(1);
+    expect(await stored()).toEqual(once);
     expect(await ledger(started.a4)).toEqual([
       { t: "event", reason: null, data: TOMB },
       { t: "report", reason: null, data: TOMB },

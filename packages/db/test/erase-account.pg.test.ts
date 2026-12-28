@@ -565,7 +565,7 @@ describePg("erase_account (0068, real Postgres)", () => {
     const bWords = await mentions("bravo");
     const kept = await queryRows<{ k: string; v: string }>(
       pgx.admin,
-      sql`select 'actions' as k, md5(string_agg(to_jsonb(a)::text, '|' order by a.id)) as v from actions a where a.org_id = ${A.org}::uuid
+      sql`select 'actions' as k, md5(string_agg((to_jsonb(a) - 'idempotency_key')::text, '|' order by a.id)) as v from actions a where a.org_id = ${A.org}::uuid
           union all select 'approvals', md5(string_agg(to_jsonb(a)::text, '|' order by a.id)) from approvals a where a.org_id = ${A.org}::uuid
           union all select 'cost_events', md5(string_agg((to_jsonb(a) - 'reason' - 'data')::text, '|' order by a.id)) from cost_events a where a.org_id = ${A.org}::uuid
           union all select 'action_events', md5(string_agg((to_jsonb(a) - 'reason' - 'data')::text, '|' order by a.id)) from action_events a where a.org_id = ${A.org}::uuid
@@ -645,7 +645,7 @@ describePg("erase_account (0068, real Postgres)", () => {
     expect(await sums([B.org, B.child])).toEqual(bBefore);
     const keptAfter = await queryRows<{ k: string; v: string }>(
       pgx.admin,
-      sql`select 'actions' as k, md5(string_agg(to_jsonb(a)::text, '|' order by a.id)) as v from actions a where a.org_id = ${A.org}::uuid
+      sql`select 'actions' as k, md5(string_agg((to_jsonb(a) - 'idempotency_key')::text, '|' order by a.id)) as v from actions a where a.org_id = ${A.org}::uuid
           union all select 'approvals', md5(string_agg(to_jsonb(a)::text, '|' order by a.id)) from approvals a where a.org_id = ${A.org}::uuid
           union all select 'cost_events', md5(string_agg((to_jsonb(a) - 'reason' - 'data')::text, '|' order by a.id)) from cost_events a where a.org_id = ${A.org}::uuid
           union all select 'action_events', md5(string_agg((to_jsonb(a) - 'reason' - 'data')::text, '|' order by a.id)) from action_events a where a.org_id = ${A.org}::uuid
