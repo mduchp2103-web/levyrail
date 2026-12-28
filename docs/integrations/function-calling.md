@@ -96,7 +96,7 @@ For the Responses API use `tools.openai_responses_tools()` (the flat form of the
 
 `run_tool` never raises for an API or network failure: it returns `is_error` true and JSON with
 `code`, `status`, `retryable`, `outcome_unknown`, `attempts` and `idempotency_key` (and
-`retry_after_seconds`, `errors`, `scope` (of a `kill_switch_active`), and `limit` and `held` (of a
+`retry_after_seconds`, `detail` when it is a code such as `invalid_title`, `errors`, `scope` (of a `kill_switch_active`), and `limit` and `held` (of a
 `wallet_limit_exceeded`; `held` only for `per_day` or `per_month`, a decimal string of atomic
 units), and `reason` (of a `not_undoable`), when the API gave them). The model branches on `code`, never on text.
 The text is not only JSON: the JSON is one line, and a plain sentence can sit next to it. When the

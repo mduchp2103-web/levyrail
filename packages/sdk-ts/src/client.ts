@@ -64,26 +64,26 @@ export function createClient(options: ClientOptions) {
         post<ProposeReply>("/v1/actions", body, undefined, options),
       get: (actionId: string) => get<Reply<"getAction">>("/v1/actions/{id}", undefined, actionId),
       list: (query: ListActionsQuery = {}) => get<ActionsPage>("/v1/actions", query),
-      /** Every page of `list`, following `next_cursor`; stops with an error at a cursor the server repeats. */
+      /**
+       * Every page of `list`, following `next_cursor`. Stops with `invalid_response` at a cursor the
+       * server repeats or leaves empty, and at an answer that is no page, after handing over what the
+       * earlier pages held.
+       */
       async *listAll(query: Omit<ListActionsQuery, "cursor"> = {}) {
         const followed = new Set<string>();
         let cursor: string | undefined;
         do {
-          const page: ActionsPage = await get("/v1/actions", {
-            ...query,
-            ...(cursor === undefined ? {} : { cursor }),
-          });
+          const page = checkPage(
+            await get<ActionsPage>("/v1/actions", {
+              ...query,
+              ...(cursor === undefined ? {} : { cursor }),
+            }),
+          );
           yield* page.data;
           cursor = page.next_cursor ?? undefined;
           // An empty cursor, or one already followed, would loop for ever: the server is wrong.
           if (cursor !== undefined) {
-            if (cursor === "" || followed.has(cursor))
-              throw new LevyrailError({
-                status: 200,
-                code: "invalid_response",
-                retryable: false,
-                attempts: 1,
-              });
+            if (cursor === "" || followed.has(cursor)) throw notAPage();
             followed.add(cursor);
           }
         } while (cursor !== undefined);
@@ -214,3 +214,16 @@ export function createClient(options: ClientOptions) {
 }
 
 export type LevyrailClient = ReturnType<typeof createClient>;
+
+const notAPage = () =>
+  new LevyrailError({ status: 200, code: "invalid_response", retryable: false, attempts: 1 });
+
+/** The answer, if it is an object with a list in `data` and a text or no cursor. */
+function checkPage(answer: ActionsPage): ActionsPage {
+  const page: unknown = answer;
+  if (typeof page !== "object" || page === null) throw notAPage();
+  const { data, next_cursor: next } = page as { data?: unknown; next_cursor?: unknown };
+  if (!Array.isArray(data) || (typeof next !== "string" && (next ?? null) !== null))
+    throw notAPage();
+  return answer;
+}
