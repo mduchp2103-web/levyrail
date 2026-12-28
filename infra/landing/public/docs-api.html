@@ -113,7 +113,7 @@
               <code>429</code> carries <code>Retry-After</code>.
             </li>
           </ul>
-          <h2 id="propose">Propose an action</h2>
+          <h2 id="verify">Check what your agent already did</h2>
           <p id="uuidgen-note">
             The samples make each Idempotency-Key with <code>uuidgen</code>. Where it is missing (a
             minimal Linux image, Windows), define it first:
@@ -121,6 +121,39 @@
           <div class="code" tabindex="0" role="group" aria-labelledby="uuidgen-note">
             <pre><code>command -v uuidgen &gt;/dev/null || uuidgen() { node -p &quot;crypto.randomUUID()&quot;; }</code></pre>
           </div>
+          <p>
+            Your agent acted with its own tools. Levyrail reads the result at the source, through a
+            read-only connection you set up, and answers a verdict. No policy, approval or token is
+            involved. Accepted types: <code>notion.create_page</code>,
+            <code>notion.update_page</code>, <code>shopify.publish_product</code>,
+            <code>shopify.publish_article</code> and <code>shopify.refund_order</code>.
+          </p>
+          <div class="code" tabindex="0" role="group" aria-labelledby="verify">
+            <pre><code>SINCE=&quot;$(date -u +%Y-%m-%dT%H:%M:%S.000Z)&quot;  # before the agent writes
+# ... your agent makes the Notion page here, with its own Notion access ...
+curl -sS &quot;https://api.levyrail.com/v1/verifications&quot; \
+  -H &quot;Authorization: Bearer YOUR_AGENT_KEY&quot; \
+  -H &quot;Idempotency-Key: \&quot;$(uuidgen)\&quot;&quot; \
+  -H &quot;Content-Type: application/json&quot; \
+  -d &#x27;{
+    &quot;type&quot;: &quot;notion.create_page&quot;,
+    &quot;expected&quot;: {
+      &quot;parent&quot;: { &quot;page_id&quot;: &quot;THE_SHARED_PARENT_PAGE_ID&quot; },
+      &quot;title&quot;: &quot;Hello from my agent&quot;
+    },
+    &quot;object&quot;: { &quot;id&quot;: &quot;THE_NEW_PAGE_ID&quot; },
+    &quot;since&quot;: &quot;&#x27;&quot;$SINCE&quot;&#x27;&quot;
+  }&#x27;</code></pre>
+          </div>
+          <p>
+            <code>since</code> is taken before the write, as a UTC time with three fraction digits.
+            The answer is <code>VERIFIED</code>, <code>MISMATCH</code> with the first check that
+            differs, <code>NOT_FOUND</code> or <code>UNVERIFIABLE</code>. Only
+            <code>VERIFIED</code> means it happened as claimed; after any other answer, do not
+            repeat the write. A <code>202</code> means Levyrail is still reading: send the same
+            request again with the same Idempotency-Key.
+          </p>
+          <h2 id="propose">Propose an action</h2>
           <div class="code" tabindex="0" role="group" aria-labelledby="propose">
             <pre><code>curl -sS &quot;https://api.levyrail.com/v1/actions&quot; \
   -H &quot;Authorization: Bearer YOUR_AGENT_KEY&quot; \

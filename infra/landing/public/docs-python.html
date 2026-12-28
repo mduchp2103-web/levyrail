@@ -98,6 +98,36 @@
           <div class="code" tabindex="0" role="group" aria-labelledby="install">
             <pre><code>pip install levyrail</code></pre>
           </div>
+          <h2 id="verify">Check what your agent already did</h2>
+          <p>
+            Your agent acted with its own tools. Levyrail reads the result at the source, through a
+            read-only connection you set up, and answers a verdict. No policy or approval is
+            involved.
+          </p>
+          <div class="code" tabindex="0" role="group" aria-labelledby="verify">
+            <pre><code>import os
+from datetime import datetime, timezone
+
+from levyrail import Client
+
+client = Client(api_key=os.environ[&quot;LEVYRAIL_API_KEY&quot;])  # an agent key
+since = datetime.now(timezone.utc).strftime(&quot;%Y-%m-%dT%H:%M:%S.000Z&quot;)
+# ... your agent makes the Notion page here, with its own Notion access ...
+result = client.verify(
+    {
+        &quot;type&quot;: &quot;notion.create_page&quot;,
+        &quot;expected&quot;: {&quot;parent&quot;: {&quot;page_id&quot;: parent_id}, &quot;title&quot;: &quot;Hello from my agent&quot;},
+        &quot;object&quot;: {&quot;id&quot;: new_page_id},
+        &quot;since&quot;: since,
+    }
+)
+print(result[&quot;state&quot;], result[&quot;verdict&quot;])  # done VERIFIED, or MISMATCH, NOT_FOUND, UNVERIFIABLE</code></pre>
+          </div>
+          <p>
+            Only <code>VERIFIED</code> means it happened as claimed; after any other answer, do not
+            repeat the write. While <code>state</code> is <code>reading</code>, read it again with
+            <code>client.get_verification(result[&quot;verification_id&quot;])</code>.
+          </p>
           <h2 id="propose">Propose an action</h2>
           <div class="code" tabindex="0" role="group" aria-labelledby="propose">
             <pre><code>import os
