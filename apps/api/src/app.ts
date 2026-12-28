@@ -422,6 +422,16 @@ export function createApp(deps: ApiDeps): Hono<Env> {
       ...(deps.apiKey === undefined ? {} : { apiKey: deps.apiKey }),
       ...(deps.maxLiveKeys === undefined ? {} : { maxLiveKeys: deps.maxLiveKeys }),
       credentialLimit: (bucket) => credentialLimit(deps, bucket),
+      ...(deps.timeoutMs === undefined ? {} : { timeoutMs: deps.timeoutMs }),
+      ...(deps.logger?.info === undefined
+        ? {}
+        : {
+            logger: {
+              info: (message: string) => {
+                deps.logger?.info?.(message);
+              },
+            },
+          }),
     });
 
   app.notFound((c) => problemResponse(c, "not_found"));

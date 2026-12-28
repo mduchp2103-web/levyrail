@@ -449,6 +449,9 @@ async function startApi(
   const signIn = auth.signIn;
   const authPool = signIn === null ? null : createAuthPool(config, signIn);
   const logger = {
+    info: (message: string) => {
+      console.log(message);
+    },
     // Never the error itself: it may carry a connection string or a row.
     error: (message: string, e?: unknown) => {
       console.error(`${message}: ${e instanceof Error ? e.name : "error"}`);

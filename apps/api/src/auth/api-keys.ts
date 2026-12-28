@@ -5,7 +5,9 @@ import {
   type ApiKeyScope,
   type Db,
   actionAgents,
+  type CancelKeyCursor,
   apiKeys,
+  cancelOpenActionsOfKey,
   createApiKey,
   revokeApiKey,
   users,
@@ -39,6 +41,78 @@ export interface ApiKeyRouteDeps extends SessionDeps {
    * counted and allowed, else the `429` or the fail-closed `503`. Absent: no limit is wired.
    */
   readonly credentialLimit?: (bucket: string) => Promise<Response | null>;
+  /** The request budget, ms (`timeoutMs` of the app; default 10 000): the cancels after a revocation use half of it (ADR-005 §19). */
+  readonly timeoutMs?: number;
+  /** One counts-only line per revocation that looked for open actions (ADR-005 §19 point 4). */
+  readonly logger?: { info(message: string): void };
+}
+
+/** ADR-005 §19: at most this many batches (of the function's own 50) in one call. */
+export const REVOKE_CANCEL_MAX_BATCHES = 20;
+/** ADR-005 §19: the longest wait for one lock while cancelling, ms. */
+export const REVOKE_CANCEL_LOCK_WAIT_MS = 250;
+
+/**
+ * ADR-005 §19: after a key's revocation has committed, cancels the actions it proposed that have not
+ * started, as the signed-in person, in batches that each commit on their own, inside half of the
+ * request's budget. It never throws and never changes the answer: a failure, a lower role or the
+ * budget ends the loop and is counted in the one log line (counts only, no id).
+ */
+export async function cancelOpenActionsAfterRevoke(
+  deps: Pick<ApiKeyRouteDeps, "db" | "timeoutMs" | "logger">,
+  who: { readonly orgId: string; readonly userId: string; readonly role: string },
+  keyId: string,
+  started: number,
+  maxBatches: number = REVOKE_CANCEL_MAX_BATCHES,
+): Promise<void> {
+  const deadline = started + Math.floor((deps.timeoutMs ?? 10_000) / 2);
+  let cancelled = 0;
+  let skipped = 0;
+  let more = false;
+  let failed = false;
+  const roleRefused = !roleAtLeast(who.role, "approver");
+  if (!roleRefused) {
+    let after: CancelKeyCursor | undefined;
+    for (let batch = 0; batch < maxBatches + 1; batch++) {
+      if (batch === maxBatches) {
+        more = true;
+        break;
+      }
+      const left = deadline - Date.now();
+      if (left <= 0) {
+        more = true;
+        break;
+      }
+      try {
+        const done = await withOrg(deps.db, who.orgId, async (tx) => {
+          // A statement limit no longer than the time left, and a short wait for each lock: one
+          // locked action does not use up the batch (it is skipped, 55P03; the cursor moves past it).
+          await tx.execute(
+            sql`select set_config('statement_timeout', ${String(left)}, true),
+                       set_config('lock_timeout', ${String(Math.min(REVOKE_CANCEL_LOCK_WAIT_MS, left))}, true)`,
+          );
+          const at = await databaseClock(tx);
+          return cancelOpenActionsOfKey(
+            tx,
+            { orgId: who.orgId, userId: who.userId },
+            keyId,
+            at,
+            after === undefined ? {} : { after },
+          );
+        });
+        cancelled += done.cancelled;
+        skipped += done.skipped.length;
+        if (done.next === null) break;
+        after = done.next;
+      } catch {
+        failed = true;
+        break;
+      }
+    }
+  }
+  deps.logger?.info(
+    `api key revoked: cancelled ${String(cancelled)}, skipped ${String(skipped)}, more ${String(more)}, role not allowed ${String(roleRefused)}, failed ${String(failed)}`,
+  );
 }
 
 /** Scopes are fixed by the kind of key, never chosen by the caller (ADR-005 §2.9). */
@@ -323,6 +397,7 @@ export function registerApiKeyRoutes(app: Hono, deps: ApiKeyRouteDeps): void {
   });
 
   app.post("/v1/api-keys/:id/revoke", async (c) => {
+    const started = Date.now();
     const state = await signedIn(c);
     if (state instanceof Response) return state;
     const id = c.req.param("id");
@@ -349,6 +424,15 @@ export function registerApiKeyRoutes(app: Hono, deps: ApiKeyRouteDeps): void {
     });
     if (row === "forbidden")
       return requireRole(c, state.session.role, "admin") ?? refused("not_found");
-    return row === undefined ? refused("not_found") : json(200, view(row));
+    if (row === undefined) return refused("not_found");
+    // ADR-005 §19: the revocation has committed; now the actions it proposed that have not started.
+    // Also when the key was already revoked: a second call finishes what the first one left.
+    await cancelOpenActionsAfterRevoke(
+      deps,
+      { orgId, userId, role: state.session.role },
+      id,
+      started,
+    );
+    return json(200, view(row));
   });
 }
