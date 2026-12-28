@@ -15,6 +15,7 @@ import {
   verificationMismatches,
   withOrg,
 } from "@levyrail/db";
+import { readCapped } from "./resend-mail.js";
 import { buildWeeklyMail } from "./weekly-email.js";
 import {
   type DeliveryAttempt,
@@ -368,9 +369,9 @@ export function telegramMethod(
         redirect: "error",
         signal: AbortSignal.timeout(opts.timeoutMs ?? 10_000),
       });
-      const text = await res.text();
+      const text = await readCapped(res, MAX_ANSWER_BYTES);
       let body: unknown = null;
-      if (text.length <= MAX_ANSWER_BYTES)
+      if (text !== null)
         try {
           body = JSON.parse(text) as unknown;
         } catch {
