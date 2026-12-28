@@ -184,13 +184,14 @@ const restReadbackResult = resultOf("rest_readback", RestReadback).superRefine((
  * `rest_readback` of an undo (`cms.unpublish_post`, ADR-020 §3.2): is the post a draft again,
  * changed after the undo's attempt started (`token_at`), with the original's content? It stores ids,
  * states and times only: no hash and no link. A variant of its own, so that the frozen results keep
- * their shapes (spec §1.9); `token_at` tells the two apart.
+ * their shapes (spec §1.9); the key `token_at` tells the two apart.
  */
 const UndoReadback = z
   .object({
     ...RestReadback.pick({ fetched_at: true, post_id: true, status: true, modified_gmt: true })
       .shape,
-    token_at: OutRfc3339,
+    /** Null when nothing could be compared (`no_undo_target`); never on a pass. */
+    token_at: OutRfc3339.nullable(),
     checks: z
       .object({
         post_id: z.boolean(),
@@ -200,8 +201,15 @@ const UndoReadback = z
       })
       .strict()
       .nullable(),
-    /** `same_second_as_token`: the change is not shown to be after the attempt. */
-    error: z.enum([...REST_READBACK_ERRORS, "same_second_as_token", "unrecognised"]).nullable(),
+    /** Of a change stamped before the attempt; another failed check is said by `checks`. */
+    failed: z.enum(["object_older_than_token", "unrecognised"]).nullable(),
+    /**
+     * `same_second_as_token`: the change is not shown to be after the attempt. `no_undo_target`: the
+     * attempt or the original's hash is missing, so nothing was read.
+     */
+    error: z
+      .enum([...REST_READBACK_ERRORS, "same_second_as_token", "no_undo_target", "unrecognised"])
+      .nullable(),
   })
   .strict();
 const undoReadbackResult = resultOf("rest_readback", UndoReadback).superRefine((r, ctx) => {
@@ -1069,11 +1077,6 @@ export const ActionReceiptV1 = z
      * §2.7). `null` for every other type; absent on a receipt that predates it (read as `null`).
      */
     x402: ReceiptX402.nullable().optional(),
-    /**
-     * Of an undo: the action it reverses, as in its signed payload (ADR-020 §2.7). Absent on every
-     * other receipt.
-     */
-    undoes: Uuid.optional(),
     events: z.array(Event).max(1000),
     /**
      * The signatures of this action's receipt versions and, when there is none, why (ADR-018 §4,
@@ -1111,10 +1114,6 @@ export const ActionReceiptV1 = z
         ["type"],
         "a CMS target is the target of cms.publish_post and its undo, and of no other action",
       );
-    // A reverse type exists only as the undo of an action (ADR-020 §2.1).
-    if (unpublish && r.undoes === undefined)
-      fail(["undoes"], "cms.unpublish_post names the action it reverses");
-    if (r.undoes === r.action_id) fail(["undoes"], "an action does not reverse itself");
     if (r.execution_mode === "delegated") {
       if (r.workflow_id !== null) fail(["workflow_id"], "a delegated action has no workflow");
       if (r.execution.attempts.length > 0)
@@ -1480,12 +1479,15 @@ export const ActionReceiptV1 = z
         );
       if (x.result !== "pass") return;
       if ("token_at" in e) {
+        const token = e.token_at === null ? NaN : Date.parse(e.token_at);
+        const began = Date.parse(r.execution.attempts.at(-1)?.started_at ?? "");
         if (
           r.target.kind !== "cms_post" ||
           e.post_id !== r.target.post_id ||
           e.status !== "draft" ||
           e.modified_gmt === null ||
-          Date.parse(`${e.modified_gmt}Z`) < Math.floor(Date.parse(e.token_at) / 1000) * 1000 + 1000
+          token !== Math.floor(began / 1000) * 1000 ||
+          Date.parse(`${e.modified_gmt}Z`) <= token
         )
           fail(
             ["verification", "results", i, "result"],

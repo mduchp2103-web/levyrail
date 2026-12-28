@@ -4,9 +4,9 @@
 import { describe, expect, it } from "vitest";
 import { ActionReceiptV1 } from "../../packages/contracts/src/api/index.js";
 
-const [ACTION, ORIGINAL, SITE, FLOW, USER, RESULT] = [1, 2, 3, 4, 5, 6].map(
+const [ACTION, SITE, FLOW, USER, RESULT] = [1, 3, 4, 5, 6].map(
   (n) => `0190a7c2-1111-7000-8000-00000000000${String(n)}`,
-) as [string, string, string, string, string, string];
+) as [string, string, string, string, string];
 const HASH = "a".repeat(64);
 const T = "2026-12-28T10:00:00.000Z";
 const END = "2027-01-04T10:00:00.000Z";
@@ -19,6 +19,7 @@ const evidence: Obj = {
   modified_gmt: "2026-12-28T10:00:01",
   checks: { post_id: true, draft: true, content: true, after_token: true },
   token_at: T,
+  failed: null,
   error: null,
 };
 const row = (over: Obj = {}, result = "pass"): Obj => ({
@@ -72,7 +73,6 @@ const undo = (status: string, results: Obj[], over: Obj = {}): Obj => ({
   },
   verification: { status, planned_checks: ["rest_readback"], results },
   cost: COST,
-  undoes: ORIGINAL,
   events: [
     event(1, "authorization", "PENDING", "AUTHORIZED", "user", "approval"),
     event(2, "execution", "NOT_STARTED", "QUEUED", "user", "approval"),
@@ -106,15 +106,6 @@ describe("the receipt of cms.unpublish_post", () => {
     expect(why(undo("UNKNOWN", [row(same, "unknown")]))).toEqual([]);
   });
 
-  it("names the action it reverses, and not itself", () => {
-    expect(why(without(undo("NOT_CHECKED", []), "undoes"))).toEqual([
-      "undoes: cms.unpublish_post names the action it reverses",
-    ]);
-    expect(why(undo("NOT_CHECKED", [], { undoes: ACTION }))).toEqual([
-      "undoes: an action does not reverse itself",
-    ]);
-  });
-
   it("plans the read-back, exactly", () => {
     for (const planned_checks of [[], ["public_url"], ["rest_readback", "public_url"]])
       expect(
@@ -133,6 +124,8 @@ describe("the receipt of cms.unpublish_post", () => {
       ["published", { status: "publish" }],
       ["no time of the change", { modified_gmt: null }],
       ["the attempt's own second", { modified_gmt: "2026-12-28T10:00:00" }],
+      ["no token time", { token_at: null }],
+      ["a token time before the attempt", { token_at: "2026-12-28T09:59:58.000Z" }],
       ["before the attempt", { modified_gmt: "2026-12-28T09:59:59" }],
     ] as const)
       expect(why(undo("VERIFIED", [row(over)])), name).toEqual([not]);
@@ -164,7 +157,7 @@ describe("the receipt of cms.unpublish_post", () => {
       },
     };
     expect(why(undo("VERIFIED", [publish]))).toContain(mixed);
-    const forward = without(undo("VERIFIED", [row()]), "undoes");
+    const forward = undo("VERIFIED", [row()]);
     const planned_checks = ["rest_readback", "public_url"];
     expect(
       why({

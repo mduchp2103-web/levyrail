@@ -1,7 +1,7 @@
 // REAL POSTGRES. ADR-020 §2.7 and §3.2, spec §3.2 rule 13: the receipt of an undo of a WordPress
-// post (`cms.unpublish_post`) at every state it passes through, as the worker writes them. It names
-// the action it reverses, plans the read-back alone and shows what that read saw. Before this, every
-// read of such a receipt failed its own contract. Two tenants with two sites each (rule 16).
+// post (`cms.unpublish_post`) at every state it passes through, as the worker writes them. It plans
+// the read-back alone and shows what that read saw. Before this, every read of such a receipt
+// failed its own contract. Two tenants with two sites each (rule 16).
 import {
   type CmsPost,
   type CmsWriter,
@@ -10,7 +10,7 @@ import {
 } from "@levyrail/contracts";
 import { ActionReceiptV1 } from "@levyrail/contracts/api";
 import { actionSnapshots, claimJobs, type ClaimedJob, decideApproval, withOrg } from "@levyrail/db";
-import { buildReceipt } from "@levyrail/receipt";
+import { buildReceipt, verificationItem } from "@levyrail/receipt";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { runDispatch } from "../src/index.js";
 import { runVerify } from "../src/verify/index.js";
@@ -61,7 +61,7 @@ describePg("the receipt of an undo (real Postgres)", () => {
     return j;
   };
   /** An undo as `proposeUndo` stores it: its snapshot and its type's plan. */
-  const proposed = async (t: UndoTenant): Promise<{ o: Action; u: Action }> => {
+  const proposed = async (t: UndoTenant): Promise<{ u: Action }> => {
     const o = await fx.cmsOriginal(t, "SUCCEEDED");
     const { snapshot, hash } = cmsUnpublishSnapshot({
       org_id: t.org,
@@ -88,7 +88,7 @@ describePg("the receipt of an undo (real Postgres)", () => {
         hash,
       }),
     );
-    return { o, u };
+    return { u };
   };
   const approved = async (t: UndoTenant) => {
     const p = await proposed(t);
@@ -149,11 +149,10 @@ describePg("the receipt of an undo (real Postgres)", () => {
         [approved, "AUTHORIZED", "QUEUED"],
         [dispatched, "AUTHORIZED", "SUCCEEDED"],
       ] as const) {
-        const { o, u } = await step(t);
+        const { u } = await step(t);
         const r = await receiptOf(t, u.id);
         expect(r).toMatchObject({
           type: "cms.unpublish_post",
-          undoes: o.id,
           target: { kind: "cms_post", site_id: t.site, post_id: u.postId },
           authorization: { status: authorization },
           execution: { status: execution },
@@ -169,10 +168,10 @@ describePg("the receipt of an undo (real Postgres)", () => {
 
   it("shows the read that verified it: a draft, changed after the attempt, no text and no hash", async () => {
     for (const t of [ten.A, ten.B]) {
-      const { o, u, outcome } = await verified(t, { status: "draft", version: at(1) });
+      const { u, outcome } = await verified(t, { status: "draft", version: at(1) });
       expect(outcome).toBe("VERIFIED");
       const r = await receiptOf(t, u.id);
-      expect(r).toMatchObject({ undoes: o.id, evidence_level: "verified" });
+      expect(r).toMatchObject({ evidence_level: "verified" });
       expect(r.verification.status).toBe("VERIFIED");
       expect(r.verification.results).toHaveLength(1);
       expect(r.verification.results[0]).toMatchObject({
@@ -211,6 +210,38 @@ describePg("the receipt of an undo (real Postgres)", () => {
     expect((await receiptOf(t, down.u.id)).verification.results[0]).toMatchObject({
       result: "unknown",
       evidence: { checks: null, error: "read_failed" },
+    });
+    const older = await verified(t, { status: "draft", version: at(-5) });
+    expect(older.outcome).toBe("FAILED");
+    expect((await receiptOf(t, older.u.id)).verification.results[0]).toMatchObject({
+      result: "fail",
+      evidence: { checks: { draft: true, after_token: false }, failed: "object_older_than_token" },
+    });
+  });
+
+  it("shows that nothing could be compared, as the worker stores it without a token", async () => {
+    // Dispatch refuses an undo without the original's hash, so no row reaches this end today; the
+    // worker has the branch, and its evidence must be readable all the same.
+    const t = ten.B;
+    const down = await verified(t, new Error("down"));
+    const r = await receiptOf(t, down.u.id);
+    const [row] = r.verification.results;
+    const stored = { post_id: down.u.postId, fetched_at: at(1) + "Z", error: "no_undo_target" };
+    const results = verificationItem(
+      {
+        id: row?.result_id ?? "",
+        check: "rest_readback",
+        result: "unknown",
+        evidence: stored,
+        addressClass: null,
+      },
+      row?.checked_at ?? "",
+      true,
+    );
+    const read = ActionReceiptV1.parse({ ...r, verification: { ...r.verification, results } });
+    expect(read.verification.results[0]).toMatchObject({
+      result: "unknown",
+      evidence: { status: null, token_at: null, checks: null, error: "no_undo_target" },
     });
   });
 });

@@ -549,13 +549,13 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     read **this** post back (`post_id` is the target's), `status` is `publish`, and the content
     hash is the approved one (`content_hash` equals a non-null `expected_content_hash`); it fails
     with no error and a check that is false. The **undo** of a WordPress post
-    (`cms.unpublish_post`, ADR-020 §3.2) is a managed action with a `cms_post` target too: its
-    receipt has `undoes` (the action it reverses), it plans `rest_readback` alone, and the `checks`
-    of that read are `post_id`, `draft`, `content` and `after_token` (no `published`). A pass read
-    this post, a `draft`, with a `modified_gmt` in a later second than `token_at`, the start of the
-    undo's attempt; the same second is `unknown` with the error `same_second_as_token`. That
-    evidence has no content hash and no link; it is a variant of its own, told apart by `token_at`.
-    A `public_url` passes with no error, a 2xx page, both
+    (`cms.unpublish_post`, ADR-020 §3.2) is a managed action with a `cms_post` target too: it plans
+    `rest_readback` alone, and the `checks` of that read are `post_id`, `draft`, `content` and
+    `after_token` (no `published`). A pass read this post, a `draft`, with a `modified_gmt` in a
+    later second than `token_at`, the start of the undo's attempt; the same second is `unknown`
+    with the error `same_second_as_token`, and an earlier one is a fail that says
+    `object_older_than_token`. That evidence has no content hash and no link; it is a variant of
+    its own, told apart by the key `token_at`. A `public_url` passes with no error, a 2xx page, both
     markers true and an address class, and fails on a 2xx page whose markers are those of another
     post (`postid_class: "other"`); anything else it cannot decide is `unknown`. An
     `http_check` with no error, the **expected status** (`checks.status` is true exactly when the

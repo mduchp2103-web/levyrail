@@ -287,6 +287,8 @@ export function verificationItem(
     addressClass: string | null;
   },
   checkedAt: string,
+  /** The action is the undo of a CMS post: its read-back answers another question. */
+  undo = false,
 ): Item[] {
   const e = obj(r.evidence);
   const base = { result_id: r.id, result: resultValue(r.result), checked_at: checkedAt } as const;
@@ -299,7 +301,7 @@ export function verificationItem(
       modified_gmt: wpTime(e.modified_gmt),
     };
     // The read-back of an undo has a token time and checks of its own (ADR-020 §3.2).
-    if (e.token_at !== undefined) {
+    if (undo) {
       const checks =
         typeof c.post_id === "boolean" &&
         typeof c.draft === "boolean" &&
@@ -307,9 +309,19 @@ export function verificationItem(
         typeof c.after_token === "boolean"
           ? { post_id: c.post_id, draft: c.draft, content: c.content, after_token: c.after_token }
           : null;
-      const error = e.error === "same_second_as_token" ? e.error : restCode(e.error);
-      const token_at = time(e.token_at, checkedAt);
-      return [{ ...base, check: "rest_readback", evidence: { ...read, token_at, checks, error } }];
+      const failed = known(["object_older_than_token"] as const, e.failed);
+      const error =
+        e.error === "same_second_as_token" || e.error === "no_undo_target"
+          ? e.error
+          : restCode(e.error);
+      const token_at = typeof e.token_at === "string" ? time(e.token_at, checkedAt) : null;
+      return [
+        {
+          ...base,
+          check: "rest_readback",
+          evidence: { ...read, token_at, checks, failed, error },
+        },
+      ];
     }
     const checks =
       typeof c.post_id === "boolean" &&
@@ -814,7 +826,7 @@ export async function buildReceipt(
           checked_at: iso(r.checkedAt),
           evidence: null,
         }))
-      : rows.flatMap((r) => verificationItem(r, iso(r.checkedAt)));
+      : rows.flatMap((r) => verificationItem(r, iso(r.checkedAt), a.type === "cms.unpublish_post"));
   // A cited row with no evidence type is refused, not dropped (spec §3.2 rule 7): a receipt
   // that left it out would show a status on less evidence than the database holds.
   if (results.length !== rows.length)
@@ -974,8 +986,6 @@ export async function buildReceipt(
     cost: costOf(own?.currency ?? currency, cost),
     // The block is redacted with the snapshot (ADR-012 §2.6): an erased org's receipt has none.
     vat: erasedAt !== null ? null : await vatOf(tx, a.id),
-    // An undo names the action it reverses, as its signed payload does (ADR-020 §2.7).
-    ...(a.undoesActionId === null ? {} : { undoes: a.undoesActionId }),
     // The whole chain, never filtered: the contract replays it (spec §3.2 rule 15).
     events: events.map((e) => ({
       seq: e.seq,

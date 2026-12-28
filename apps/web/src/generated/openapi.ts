@@ -2776,15 +2776,15 @@ export interface components {
                         post_id: string | null;
                         status: string | null;
                         modified_gmt: string | null;
-                        /** Format: date-time */
-                        token_at: string;
+                        token_at: string | null;
                         checks: {
                             post_id: boolean;
                             draft: boolean;
                             content: boolean;
                             after_token: boolean;
                         } | null;
-                        error: ("read_failed" | "incomplete_readback" | "same_second_as_token" | "unrecognised") | null;
+                        failed: ("object_older_than_token" | "unrecognised") | null;
+                        error: ("read_failed" | "incomplete_readback" | "same_second_as_token" | "no_undo_target" | "unrecognised") | null;
                     };
                 } | {
                     /** Format: uuid */
@@ -2815,8 +2815,6 @@ export interface components {
             cost: components["schemas"]["CostV1"];
             vat?: components["schemas"]["ReceiptVat"] | null;
             x402?: components["schemas"]["ReceiptX402"] | null;
-            /** Format: uuid */
-            undoes?: string;
             events: {
                 seq: number;
                 /** @enum {string} */

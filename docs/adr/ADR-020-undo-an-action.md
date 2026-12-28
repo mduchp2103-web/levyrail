@@ -328,11 +328,12 @@ is `404 not_found`, never `not_undoable` (§2.1).
   with it, is refused.
 - **Receipt meaning:** an undo's receipt says "reverses action <id>" and its own verification of
   §3.2; it never says the original "did not happen". The original's receipt is unchanged.
-- **The receipt as JSON (clarified 28/12):** the receipt of an undo has the key `undoes`, the id in
-  its signed payload; no other receipt has the key. A `cms.unpublish_post` receipt keeps the
-  `cms_post` target, plans `rest_readback` alone and shows that read as §3.2 defines it: the checks
-  `post_id`, `draft`, `content`, `after_token` and the time `token_at` (spec §3.2 rule 13). The
-  meaning does not change: the contract had left the type out, so the receipt could not be read.
+- **The receipt as JSON (clarified 28/12):** a `cms.unpublish_post` receipt keeps the `cms_post`
+  target, plans `rest_readback` alone and shows that read as §3.2 defines it: the checks `post_id`,
+  `draft`, `content`, `after_token` and the time `token_at` (spec §3.2 rule 13). The meaning does not
+  change: the contract had left the type out, so the receipt could not be read. The key `undoes` joins
+  the JSON together with its signed payload (`v2` above), not before: until then the payload is `v1`,
+  and a key on one side only reads as a mismatch. The snapshot names the original meanwhile.
 - **OpenAPI and api-spec:** the route of §3.5 (status `planned` until implemented), the three
   fields, `undo_only_type`, the reasons of §3.4. The mock server serves the route.
 - **api-spec §1.6, `Idempotency-Key` (amended, §2.1):** the header rules of api-spec lines 134–147

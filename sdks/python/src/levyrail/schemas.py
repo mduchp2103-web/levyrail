@@ -758,9 +758,10 @@ class ActionReceiptV1VerificationResultsOption5Evidence(TypedDict):
     post_id: str | None
     status: str | None
     modified_gmt: str | None
-    token_at: str
+    token_at: str | None
     checks: ActionReceiptV1VerificationResultsOption5EvidenceChecksOption0 | None
-    error: Literal["read_failed", "incomplete_readback", "same_second_as_token", "unrecognised"] | None
+    failed: Literal["object_older_than_token", "unrecognised"] | None
+    error: Literal["read_failed", "incomplete_readback", "same_second_as_token", "no_undo_target", "unrecognised"] | None
 
 class ActionReceiptV1VerificationResultsOption5(TypedDict):
     result_id: str
@@ -870,7 +871,6 @@ class _ActionReceiptV1Required(TypedDict):
 class _ActionReceiptV1Optional(TypedDict, total=False):
     vat: ReceiptVat | None
     x402: ReceiptX402 | None
-    undoes: str
     signatures: list[ReceiptSignature]
     unsigned_reason: str | None
     anchors: list[ActionReceiptV1Anchors]
