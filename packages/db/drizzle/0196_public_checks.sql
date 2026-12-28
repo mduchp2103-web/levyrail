@@ -20,7 +20,8 @@ ALTER TABLE "verifications" ADD CONSTRAINT "verifications_public_check" CHECK ((
 -- Hand-written from here. ADR-038: checks of a public page without an account.
 -- * One organization holds every such check, with one user, the system actor. It has no person, key
 --   or session, so nobody signs in to it and no request can name it (hard rule 2). `internal` keeps it
---   out of the public numbers. verifications_public_check (above) ties the type to this organization
+--   out of the public numbers. The first check makes both (create_public_check), so a deployment that
+--   never turns the feature on has neither. verifications_public_check (above) ties the type to this organization
 --   both ways: no other org has such a row, and this one has no other.
 -- * The address stays 90 days, or until the asker withdraws the check or its host is refused; then it
 --   only becomes null. The public id and the hash of the asker's secret never change.
@@ -29,12 +30,6 @@ ALTER TABLE "verifications" ADD CONSTRAINT "verifications_public_check" CHECK ((
 --   verification_payload_core (0163), verification_publishable and stamp_verification_publication
 --   (0185), claim_verification_job (0153), record_verification_read (0154), evidence_pack_signable
 --   (0177), rate_limit_hit (0035). Owner and grants stay.
-INSERT INTO "organizations" ("id", "kind", "name", "internal")
-  VALUES ('00000000-0000-4000-8000-000000000038', 'platform', 'Levyrail public checks', true);
---> statement-breakpoint
-INSERT INTO "users" ("id", "org_id", "display_name", "role")
-  VALUES ('00000000-0000-4000-8000-000000000138', '00000000-0000-4000-8000-000000000038', 'Levyrail', 'viewer');
---> statement-breakpoint
 REVOKE ALL ON "public_check_refused_hosts" FROM PUBLIC;
 --> statement-breakpoint
 ALTER TABLE "public_check_refused_hosts" ENABLE ROW LEVEL SECURITY;
@@ -433,6 +428,11 @@ BEGIN
       RAISE EXCEPTION 'public_check_ceiling' USING ERRCODE = 'LRC02';
     END IF;
   END LOOP;
+  -- The first check of all makes the organization and its actor. The counter above is held, so one does.
+  IF NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id = actor) THEN
+    INSERT INTO public.organizations (id, kind, name, internal) VALUES (org, 'platform', 'Levyrail public checks', true);
+    INSERT INTO public.users (id, org_id, display_name, role) VALUES (actor, org, 'Levyrail', 'viewer');
+  END IF;
   INSERT INTO public.verifications (id, org_id, created_by_user_id, type, provider, since, tier, wait,
       idempotency_key, request_sha256, expected_sha256, payload, state, created_at, public_check_id,
       public_check_url, check_secret_sha256)
