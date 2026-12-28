@@ -75,7 +75,36 @@ describePg("the turns of the orgs in the pack queue (F16-7, real Postgres)", () 
     expect(new Set(got.map((j) => j.jobId)).size).toBe(got.length);
     await raw(sql`update evidence_pack_sign_jobs set lease_until = now() - interval '1 second'
       where id = ${got[0]?.jobId ?? ""}::uuid`);
-    const again = await claimEvidencePackSignJobs(pgx.worker, 1, 60);
-    expect(again.map((j) => [j.jobId, j.claims])).toEqual([[got[0]?.jobId, 2]]);
+    // one place for each of the three orgs: its own org's turn goes to the claim that ran out
+    const again = await claimEvidencePackSignJobs(pgx.worker, 3, 60);
+    expect(again.map((j) => [j.jobId, j.claims])).toContainEqual([got[0]?.jobId, 2]);
+  });
+
+  it("an org whose oldest jobs are locked by a change still gets its others", async () => {
+    await queue(orgs[0], 30, 9_000);
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(
+        sql`select 1 from evidence_pack_sign_jobs order by run_after limit 12 for update`,
+      );
+      expect(await claimEvidencePackSignJobs(pgx.worker, 5, 60)).toHaveLength(5);
+    });
+  });
+
+  it("six workers at once on one org's jobs: none comes back short", async () => {
+    await queue(orgs[0], 200, 9_000);
+    const got = await Promise.all(
+      [1, 2, 3, 4, 5, 6].map(() => claimEvidencePackSignJobs(pgx.worker, 5, 60)),
+    );
+    expect(got.map((g) => g.length)).toEqual([5, 5, 5, 5, 5, 5]);
+    expect(new Set(got.flat().map((j) => j.jobId)).size).toBe(30);
+  });
+
+  it("claims that ran out take their org's turns, not everyone's", async () => {
+    await queue(orgs[0], 20, 9_000);
+    expect(await claimEvidencePackSignJobs(pgx.worker, 20, 60)).toHaveLength(20);
+    await raw(sql`update evidence_pack_sign_jobs set lease_until = now() - interval '1 second'`);
+    await queue(orgs[1], 1, 1);
+    const got = await claimEvidencePackSignJobs(pgx.worker, 5, 60);
+    expect(got.map((j) => orgs.indexOf(j.orgId)).sort()).toEqual([0, 0, 0, 0, 1]);
   });
 });
