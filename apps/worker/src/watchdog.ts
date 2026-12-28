@@ -19,9 +19,9 @@ export const STALL_CHECK_MS = 10_000;
 
 /**
  * The limit for these settings: never less than three leases with their pauses. The longest honest
- * step is the last job of a batch with both signing passes and a pause after it: a job may take the
- * job budget (two site or connector deadlines and 5 s: below one lease), and a signing pass hands a
- * job back once half its lease is gone. With a lease of 60 s that is about 95 s.
+ * step is the last job of a batch with both signing passes after it: the job budget (two site or
+ * connector deadlines, 5 s and the settle time of an undo: within one lease), and passes that start no
+ * job with less than half its lease left. With today's settings that is less than two minutes.
  */
 export function stallLimitMs(s: {
   readonly leaseSeconds: number;
