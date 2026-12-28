@@ -66,10 +66,10 @@ function stepLine(r: Response): string {
   if (r.status === 429) {
     const after = Number(r.headers.get("Retry-After"));
     return Number.isSafeInteger(after) && after > 0
-      ? `Too many codes. Try again in ${String(Math.ceil(after / 60))} min.`
-      : "Too many codes. Try again later.";
+      ? `Too many tries. Try again in ${String(Math.ceil(after / 60))} min.`
+      : "Too many tries. Try again later.";
   }
-  if (r.status === 503) return "Could not check the code just now. Try again.";
+  if (r.status === 503) return "Could not check the code. Try again in a minute.";
   return "The code was not accepted.";
 }
 
