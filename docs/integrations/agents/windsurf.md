@@ -77,7 +77,8 @@ Seven tools: `propose_action`, `check_budget`, `get_action`, `list_actions`, `ge
 them approves an action. A person approves in the dashboard.
 
 Two more, `verify` and `get_verification`, when the server offers checks: Levyrail reads the source
-and says whether what the agent wrote is there. They need no policy and no approval.
+and says whether what the agent wrote is there. They need no policy and no approval. A sandbox key
+cannot verify, and there is a daily limit.
 
 ## Check that it works
 
@@ -87,11 +88,13 @@ You need Notion connected on the **Connections** page of your dashboard, and a t
 makes Notion pages. (`verify` also reads Shopify products, articles and refunds.)
 
 1. Ask Cascade: "Make a page titled Levyrail test under my Notion page, then verify it with Levyrail." Say
-   which page.
+   which page, and pick one that the Notion connection can read: under any other page the verdict is
+   `NOT_FOUND`, although the page exists.
 2. The answer should start with `VERIFIED` and give a verification ID. Any other verdict means the
-   page is not confirmed. `still reading` means: ask for the verification again later.
-3. Open the receipt in your dashboard: its address, then `/v/` and the verification ID. From there you
-   can make a public link or download the evidence pack.
+   page is not confirmed. "Still reading" means: ask for the verification again later.
+3. Open the receipt in your dashboard: its address, then `/v/` and the verification ID. Once there is
+   a verdict you can download the evidence pack there. A public link is offered for a `VERIFIED` check
+   once its receipt is signed, if your role allows it.
 
 ### Or: a proposal that you approve
 

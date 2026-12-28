@@ -32,7 +32,7 @@ Windows is not covered yet: use WSL, or edit the agent's user file by hand.
 | [Claude Desktop](claude-desktop.md)               | stdio, once the package is published     |
 | [claude.ai and ChatGPT](claude-ai-and-chatgpt.md) | Not offered yet                          |
 
-Every page ends with the same first check: with Notion connected, ask the agent to make a page and
+Every page for an agent that is offered ends with the same first check: with Notion connected, ask the agent to make a page and
 then to verify it with Levyrail. The answer is `VERIFIED` only when Levyrail found the page at the
 source. It needs no policy and no approval.
 
