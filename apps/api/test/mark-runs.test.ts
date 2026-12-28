@@ -43,7 +43,7 @@ describe.each(["A", "B"] as const)("a long run of combining marks (org %s)", (na
     ] as const) {
       const from = performance.now();
       const res = await send(body);
-      expect(performance.now() - from).toBeLessThan(2_000); // some 12 s before
+      expect(performance.now() - from).toBeLessThan(2_000);
       expect(res.status).toBe(status);
       expect(await res.json()).toMatchObject({ code });
     }

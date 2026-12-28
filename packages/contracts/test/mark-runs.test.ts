@@ -17,7 +17,7 @@ const marks = (n: number) => `a${"\u0300\u0316".repeat(n / 2)}${n % 2 === 0 ? ""
 const quick = <T>(f: () => T): T => {
   const from = performance.now();
   const got = f();
-  expect(performance.now() - from).toBeLessThan(1_000); // some 12 s before, a few ms now
+  expect(performance.now() - from).toBeLessThan(1_000);
   return got;
 };
 
@@ -62,9 +62,17 @@ describe("a run of combining marks", () => {
     }
   });
 
-  it("in a text of up to 10,000 characters is normalised as before", () => {
-    expect(normalizeText(marks(9_998)) === marks(9_998).normalize("NFC")).toBe(true);
+  it("in a text of up to 10,000 units is normalised as before", () => {
+    expect(marks(9_999)).toHaveLength(10_000);
+    expect(normalizeText(marks(9_999)) === marks(9_999).normalize("NFC")).toBe(true);
     expect(normalizeText(marks(10_000)) === marks(10_000)).toBe(true);
+  });
+
+  it("is normalised once and for all, also when the line ends shorten the text", () => {
+    for (const s of [marks(9_000) + "\r\n".repeat(600), marks(10_500), marks(64) + "\r\n"]) {
+      const once = normalizeText(s);
+      expect(normalizeText(once) === once).toBe(true);
+    }
   });
 
   it("normalizeText keeps such a text as it is, but for its line ends, and quickly", () => {
@@ -98,6 +106,9 @@ describe("free text takes exactly what it took before", () => {
       (n: number) => `\u03b1\u0313\u0300\u0345${"\u0316".repeat(n)}`,
     ],
     ["one mark over and over", (n: number) => `e${"\u0301".repeat(n)}`],
+    // vowels of two and three parts: marks that NFC joins to each other
+    ["Bengali vowel parts", (n: number) => `a${"\u09c7\u09be".repeat(n)}`],
+    ["Sinhala vowel parts", (n: number) => `a${"\u0dd9\u0dcf\u0dca".repeat(n)}`],
     ["a mark that becomes two", (n: number) => `a${"\u0344".repeat(n)}`],
   ])("%s", (_name, text) => {
     for (const n of [64, 65, 200, 250, 495, 496, 497, 498, 499, 500, 501, 502, 503, 504, 600])

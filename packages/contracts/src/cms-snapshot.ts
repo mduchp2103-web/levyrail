@@ -6,19 +6,19 @@ export const MAX_MARKS_IN_A_ROW = 64;
 /** The two halfwidth sound marks are no marks to Unicode, but NFKC turns them into marks. */
 const MARK = /^[\p{M}\uff9e\uff9f]$/u;
 
-/** Up to this length a text is always normalised: at worst some 50 ms. */
+/** Up to this length a text is always normalised: the work is small. */
 const ALWAYS_NORMALIZED = 10_000;
 
 /**
- * Whether `s` holds more than `limit` combining marks in a row. Normalising takes the
+ * Whether `s` holds more than `MAX_MARKS_IN_A_ROW` combining marks in a row. Normalising takes the
  * square of such a run, so ask this first. One pass over the characters: a pattern with a count
  * (`\p{M}{65}`) starts again at every mark.
  */
-export function tooManyMarks(s: string, limit = MAX_MARKS_IN_A_ROW): boolean {
+export function tooManyMarks(s: string): boolean {
   let run = 0;
   for (const c of s) {
     if (c < "\u0300" || !MARK.test(c)) run = 0;
-    else if (++run > limit) return true;
+    else if (++run > MAX_MARKS_IN_A_ROW) return true;
   }
   return false;
 }
@@ -28,15 +28,14 @@ export function tooManyMarks(s: string, limit = MAX_MARKS_IN_A_ROW): boolean {
  * is used for the approval snapshot and for the CMS read-back, so both sides compare equal. A long
  * text with too many marks in a row keeps its characters as they are; no proposal may bring one.
  */
-export const normalizeText = (s: string): string =>
-  (s.length > ALWAYS_NORMALIZED && tooManyMarks(s) ? s : s.normalize("NFC")).replace(
-    /\r\n?/g,
-    "\n",
-  );
+export const normalizeText = (s: string): string => {
+  const text = s.replace(/\r\n?/g, "\n"); // first, so that the length is the result's own
+  return text.length > ALWAYS_NORMALIZED && tooManyMarks(text) ? text : text.normalize("NFC");
+};
 
 /**
  * Whether a proposal may bring `s`: not too many marks in a row, neither as sent nor in NFC, where
- * one mark can become two or three. So a stored text always passes again.
+ * one mark can become two. So a stored text always passes again.
  */
 export const marksInLimit = (s: string): boolean =>
   !tooManyMarks(s) && !tooManyMarks(s.normalize("NFC"));

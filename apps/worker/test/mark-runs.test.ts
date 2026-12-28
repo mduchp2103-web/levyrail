@@ -1,5 +1,5 @@
 // ADR-001 §7: a post read back with more than 64 combining marks in a row does not match what was
-// approved: a fail with its evidence, never an exception, and never seconds of work.
+// approved: a fail with its evidence, never an exception, and quick.
 import { type CmsPost, cmsContentHash } from "@levyrail/contracts";
 import { describe, expect, it } from "vitest";
 import { restReadback } from "../src/verify/rest.js";
