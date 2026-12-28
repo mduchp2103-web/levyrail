@@ -205,7 +205,8 @@ binding**, not an adapter:
 - **Canonical payload rules** (enforced by the core before the adapter sees the payload):
   JSON objects, arrays, strings, booleans and null; numbers only as integers within
   ±(2^53 − 1), anything else as a string (amounts of money are always strings, rule 1); every
-  string and key valid Unicode, normalised to NFC; no duplicate key after normalisation; depth
+  string and key valid Unicode without U+0000 (which PostgreSQL cannot store; W2-2),
+  normalised to NFC; no duplicate key after normalisation; depth
   at most 16; canonical size at most 64 KiB. A violation is `422`, never a best-effort repair.
 - The estimate is inside the snapshot: an approver approves the cost figure too, and a
   different estimate is a different proposal.
