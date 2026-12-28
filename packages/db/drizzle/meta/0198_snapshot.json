@@ -7021,8 +7021,8 @@
           "method": "btree",
           "with": {}
         },
-        "evidence_pack_sign_jobs_latest_idx": {
-          "name": "evidence_pack_sign_jobs_latest_idx",
+        "evidence_pack_sign_jobs_ended_idx": {
+          "name": "evidence_pack_sign_jobs_ended_idx",
           "columns": [
             {
               "expression": "coalesce(\"action_id\", \"verification_id\")",
@@ -7044,6 +7044,7 @@
             }
           ],
           "isUnique": false,
+          "where": "\"evidence_pack_sign_jobs\".\"status\" IN ('done', 'cancelled')",
           "concurrently": false,
           "method": "btree",
           "with": {}

@@ -364,48 +364,53 @@ describePg("the queue of the evidence packs (real Postgres)", () => {
     expect(await waits(x)).toHaveLength(2);
   });
 
-  it("a list whose build was given up reads pending until a later job ends, for its org and audience only", async () => {
+  it("a list whose build was given up reads pending until a later job ends, for its org, kind and audience only", async () => {
     const [A, B] = await w.clients();
+    const end = async (js: Job[], status: "done" | "cancelled" = "done") => {
+      for (const j of js)
+        await w.raw(sql`update evidence_pack_sign_jobs set status = ${status}, lease_until = null, claim_token = null
+                         where id = ${j.job}::uuid`);
+    };
     for (const [t, other] of [
       [A, B],
       [B, A],
-    ] as const) {
-      const x = await w.action(t);
-      const y = await w.action(other);
-      for (const r of [x, y])
-        for (const j of await claim(r))
-          await w.raw(sql`update evidence_pack_sign_jobs set status = 'done', lease_until = null, claim_token = null
-                           where id = ${j.job}::uuid`);
-      expect(await pending(t.org, "action", x)).toBe(false);
-      await w.raw(sql`select queue_evidence_packs(${t.org}::uuid, ${x}::uuid, null)`);
-      const [job] = await claim(x);
-      expect(job?.audience).toBe("private");
-      await w.raw(sql`update evidence_pack_sign_jobs set lease_until = now() - interval '1 second', lapses = 9, claims = 12
-                       where id = ${job?.job ?? ""}::uuid`);
-      expect(await claim(x)).toEqual([]);
-      // given up: the list from before the change is not current, and only for this receipt, org and audience
-      expect(await pending(t.org, "action", x)).toBe(true);
-      expect(await pending(other.org, "action", x)).toBe(false);
-      expect(await pending(t.org, "verification", x)).toBe(false);
-      expect(await pending(t.org, "action", x, "public")).toBe(false);
-      expect(await pending(other.org, "action", y)).toBe(false);
-      // the download's request queues the next job, and the list is current again once that one is done
-      expect(await request(t.org, "action", x)).toBe(true);
-      const next = (await claim(x)).find((j) => j.audience === "private");
-      expect(await pending(t.org, "action", x)).toBe(true);
-      await w.raw(sql`update evidence_pack_sign_jobs set status = 'done', lease_until = null, claim_token = null
-                       where id = ${next?.job ?? ""}::uuid`);
-      expect(await pending(t.org, "action", x)).toBe(false);
-    }
-  });
-
-  it("a job that ends with fewer lapses, such as one of a list that is no longer public, leaves nothing pending", async () => {
-    const [A] = await w.clients();
-    const x = await w.action(A);
-    const [job] = await claim(x);
-    await w.raw(sql`update evidence_pack_sign_jobs set status = 'cancelled', lease_until = null, claim_token = null, lapses = 9, claims = 10
-                     where id = ${job?.job ?? ""}::uuid`);
-    expect(await pending(A.org, "action", x)).toBe(false);
+    ] as const)
+      for (const kind of ["action", "verification"] as const) {
+        const make = (c: Client) => (kind === "action" ? w.action(c) : w.verification(c));
+        const [x, y] = [await make(t), await make(other)];
+        for (const r of [x, y]) {
+          await clear(r);
+          expect(await request(r === x ? t.org : other.org, kind, r)).toBe(true);
+          await end(await claim(r));
+        }
+        expect(await pending(t.org, kind, x)).toBe(false);
+        const again = (r: string) =>
+          kind === "action"
+            ? w.raw(sql`select queue_evidence_packs(${t.org}::uuid, ${r}::uuid, null)`)
+            : w.raw(sql`select queue_evidence_packs(${t.org}::uuid, null, ${r}::uuid)`);
+        await again(x);
+        const got = await claim(x);
+        await end(got.filter((j) => j.audience !== "private"));
+        await w.raw(sql`update evidence_pack_sign_jobs set lease_until = now() - interval '1 second', lapses = 9, claims = 12
+                         where id = ${got.find((j) => j.audience === "private")?.job ?? ""}::uuid`);
+        expect(await claim(x)).toEqual([]);
+        // given up: the list from before the change is not current
+        expect(await pending(t.org, kind, x)).toBe(true);
+        expect(await pending(t.org, kind, x, "private_withheld")).toBe(false);
+        expect(await pending(t.org, kind === "action" ? "verification" : "action", x)).toBe(false);
+        expect(await pending(other.org, kind, x)).toBe(false);
+        expect(await pending(other.org, kind, y)).toBe(false);
+        // the download's request queues the next job; once that one is done, the list is current again
+        expect(await request(t.org, kind, x)).toBe(true);
+        const next = await claim(x);
+        expect(await pending(t.org, kind, x)).toBe(true);
+        await end(next);
+        expect(await pending(t.org, kind, x)).toBe(false);
+        // a job that ends without a list, but was not given up, leaves nothing pending
+        await again(x);
+        await end(await claim(x), "cancelled");
+        expect(await pending(t.org, kind, x)).toBe(false);
+      }
   });
 
   it("a job of an erased org, or one that lapsed ten times, ends and is not handed out", async () => {
