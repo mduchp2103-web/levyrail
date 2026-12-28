@@ -1,6 +1,7 @@
 // The maintainer's path that needs no plan (8135868321; C9 row 1 of 8136297250): the Overview's
-// setup card starts with a source that verify can read, "Connect Notion or a Shopify store", to
-// /connections. It is ticked from the connector list: one live Notion or Shopify account. Another
+// setup card starts with a source that verify can read, "Connect Notion", to /connections. It is
+// ticked from the connector list: one live Notion account (C9 8137410799: no Shopify until the
+// dashboard can connect it). Another
 // provider, a revoked account or a failed read ticks nothing. A first check gets no step: nothing
 // can tick it (verify writes no action; §4.17 has no key). Without the connector read, the card is
 // as before. Two workspaces.
@@ -20,7 +21,7 @@ const none: OnboardingSteps = {
   policy_published: false,
 };
 const all = Object.fromEntries(Object.keys(none).map((k) => [k, true])) as OnboardingSteps;
-const SOURCE = "Connect Notion or a Shopify store";
+const SOURCE = "Connect Notion";
 const acct = (org: string, provider: string, revoked: string | null = null) => ({
   id: `00000000-0000-4000-8000-0000000000${org}1`,
   provider,
@@ -53,7 +54,7 @@ describe.each(["a", "b"])("the setup card's source step (org %s)", (org) => {
 
   it.each([
     ["a live Notion account", [acct(org, "notion")], "1 of 6 done"],
-    ["a live Shopify account", [acct(org, "shopify")], "1 of 6 done"],
+    ["only Shopify, which the dashboard cannot connect", [acct(org, "shopify")], "0 of 6 done"],
     ["only Mailchimp", [acct(org, "mailchimp")], "0 of 6 done"],
     ["a revoked Notion account", [acct(org, "notion", "2026-12-02T10:00:00Z")], "0 of 6 done"],
     ["a failed read", new Error("down"), "0 of 6 done"],

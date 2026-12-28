@@ -30,16 +30,17 @@ const STEPS: readonly { key: keyof OnboardingSteps; label: string; to: string }[
 
 /**
  * The first step on the path that needs no plan (maintainer 8135868321, C9 row 1): a source that
- * verify can read. Ticked from the connector list, the API's word too: one live account of a
- * provider verify checks (`notion.*`, `shopify.*`). A first check cannot be ticked: verify writes
+ * verify can read. Ticked from the connector list, the API's word too: one live Notion account.
+ * Shopify, which verify also takes, is not named: the dashboard cannot connect it yet (C12, C9
+ * 8137410799). A first check cannot be ticked: verify writes
  * no action and §4.17 has no key for it, so no step is offered for it.
  */
 const SOURCE = {
   key: "source_connected",
-  label: "Connect Notion or a Shopify store",
+  label: "Connect Notion",
   to: CONNECTORS_PATH,
 } as const;
-const VERIFIABLE: ReadonlySet<string> = new Set(["notion", "shopify"]);
+const VERIFIABLE: ReadonlySet<string> = new Set(["notion"]);
 type SourceApi = Pick<ConnectorsApi, "listConnectorAccounts">;
 
 /** The steps an API without §4.17 can tell (as /start's fallback): a decision is not tracked. */
