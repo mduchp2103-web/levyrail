@@ -1,5 +1,6 @@
 // REAL POSTGRES, F16-52 (round 5, L5): a verify job whose stored plan is not the plan the worker
-// computes now (proposed under an older build) is ended on its first claim, with nothing read
+// computes now (proposed under an older build) is ended once it has been claimed
+// UNPLANNED_END_CLAIMS times (a deploy's span), with nothing read
 // and nothing stored: the action stays NOT_CHECKED (ADR-006 §7.2 item 6). Before, the job was
 // left claimed and handed out again every lease, for ever. Fixtures as in verify-http-run.
 import {
@@ -27,6 +28,7 @@ import {
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { runVerify } from "../src/verify/index.js";
+import { UNPLANNED_END_CLAIMS } from "../src/verify/run.js";
 import {
   T0,
   type Tenant,
@@ -248,8 +250,15 @@ describePg("F16-52: a verify job whose plan changed ends (real Postgres)", () =>
     for (const [what, type, payload, plan] of cases) {
       for (const k of ["A", "B"] as const) {
         const id = await proposed(k, type, payload, plan);
-        expect(await runVerify(deps(), await reported(k, id)), what).toBe("skipped");
-        expect(await job(id), what).toMatchObject({ status: "done", claims: 1 });
+        const held = await reported(k, id);
+        // Within a deploy's span another build may still run it: left claimed.
+        expect(await runVerify(deps(), held), what).toBe("skipped");
+        expect(await job(id), what).toMatchObject({ status: "claimed" });
+        // From the UNPLANNED_END_CLAIMS-th claim on, it ends.
+        expect(await runVerify(deps(), { ...held, claims: UNPLANNED_END_CLAIMS }), what).toBe(
+          "skipped",
+        );
+        expect(await job(id), what).toMatchObject({ status: "done" });
         expect(await state(id), what).toEqual({ v: "NOT_CHECKED", level: "self_reported" });
         expect(await rows(id), what).toEqual([]);
       }
@@ -265,9 +274,13 @@ describePg("F16-52: a verify job whose plan changed ends (real Postgres)", () =>
       ["public_url"],
     );
     const held = await reported("B", id);
-    expect(await runVerify(deps(), { ...held, claimToken: crypto.randomUUID() })).toBe(
-      "claim_lost",
-    );
+    expect(
+      await runVerify(deps(), {
+        ...held,
+        claims: UNPLANNED_END_CLAIMS,
+        claimToken: crypto.randomUUID(),
+      }),
+    ).toBe("claim_lost");
     expect(await job(id)).toMatchObject({ status: "claimed" });
   });
 });
