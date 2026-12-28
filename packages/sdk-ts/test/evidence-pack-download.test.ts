@@ -146,7 +146,9 @@ describe("a JSON answer is still decoded as before", () => {
   };
   it("a byte order mark is dropped, and a byte that is not UTF-8 is replaced", async () => {
     expect(await read([0xef, 0xbb, 0xbf, 0x7b, 0x7d])).toEqual({});
-    expect(await read([0x22, 0xff, 0x22])).toBe("\ufffd");
+    expect(await read([0x7b, 0x22, 0x61, 0x22, 0x3a, 0x22, 0xff, 0x22, 0x7d])).toEqual({
+      a: "\ufffd",
+    });
   });
 });
 

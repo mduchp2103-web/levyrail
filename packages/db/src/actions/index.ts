@@ -5,6 +5,7 @@ export * from "./workflows.js";
 export * from "./propose.js";
 export * from "./propose-generic.js";
 export * from "./hold-release.js";
+export * from "./cancel-key.js";
 export * from "./decide.js";
 export * from "./dispatch.js";
 export * from "./erasure.js";
