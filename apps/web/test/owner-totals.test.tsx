@@ -270,3 +270,23 @@ describe("the end of the owner's step (C14 8138567459)", () => {
     expect(screen.getByText("Since the start")).toBeTruthy();
   });
 });
+
+describe("anyone but the owner (C14 8138567459)", () => {
+  it("no session and another user's session draw the same screen", async () => {
+    const screenFor = async (cookie: string) => {
+      const fetcher = vi.fn(() =>
+        Promise.resolve(new Response('{"error":"not_found"}', { status: 404 })),
+      );
+      document.cookie = cookie;
+      const { container, unmount } = render(<OwnerPage fetcher={fetcher} />);
+      await screen.findByLabelText("Code from your authenticator app");
+      const html = container.innerHTML;
+      unmount();
+      return html;
+    };
+    const none = await screenFor("__Host-levyrail_csrf=; max-age=0");
+    const other = await screenFor("__Host-levyrail_csrf=another-user");
+    expect(other).toBe(none);
+    expect(none).not.toMatch(/Accounts|Checks|\d{2,}/);
+  });
+});
