@@ -65,12 +65,12 @@ function hostMatches(pattern: string, host: string): boolean {
 const UNCOMPARABLE_PATH = /%2e|%2f|%5c|%25|\\|;|%(?![0-9a-f]{2})/i;
 
 /**
- * More forms that a server may read as another path (F14-18): an escaped `?` or `#` (`/admin%3Fx` is
+ * More forms that a server may read as another path (F14-18): an escaped `?`, `#` or `;` (`/admin%3Fx` is
  * `/admin` to a server that decodes before it splits), and a segment that starts or ends with a space or
  * ends with a dot (`/admin%20` and `/admin.` are `/admin` to one that trims). The segments `.` and `..`
  * are gone from the parsed path already.
  */
-const TRIMMED_OR_SPLIT = /%3f|%23|\/(?: |%20)|(?: |%20|\.)(?:\/|$)/i;
+const TRIMMED_OR_SPLIT = /%3f|%23|%3b|\/(?: |%20)|(?: |%20|\.)(?:\/|$)/i;
 
 /** A control character escaped (`%00` to `%1f`, `%7f`): no prefix is compared with it (L1-2). */
 const CONTROL_ESCAPE = /%(?:[01][0-9a-f]|7f)/i;

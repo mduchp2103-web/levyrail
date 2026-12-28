@@ -54,13 +54,18 @@ const TRIMMED = [
   "/admin%20",
   "/admin%20/users",
   "/%20admin",
-  "/admin ", // raw, escaped by the URL parser
+  "/admin /x", // raw: the URL parser escapes it
   "/admin.",
   "/admin./users",
   "/admin...",
   "/admin%3Fx",
   "/admin%3fx=1",
   "/admin%23x",
+  "/admin%3B",
+  "/admin%3bx/users",
+  "/public/..%3B/admin",
+  "/public/..%20/admin",
+  "/public/.../admin",
   "/admin%20?q=1",
 ];
 
@@ -73,6 +78,19 @@ describe("a path that a server may trim or split (F14-18)", () => {
   it("an ALLOW on a prefix does not take such a path below it", () => {
     for (const path of ["/public/a%20", "/public/a.", "/public/a%3Fb", "/public/%20a"])
       expect([path, allowed("/public/", path)]).toEqual([path, "REQUIRE_APPROVAL"]);
+  });
+
+  it("an entry that is itself in such a form holds a DENY and never an ALLOW", () => {
+    for (const [prefix, path] of [
+      ["/v1.", "/v1./x"],
+      ["/a%20", "/a%20/x"],
+      ["/s%3Fq", "/s%3Fq"],
+    ] as const)
+      expect([prefix, allowed(prefix, path), decide("DENY", prefix, path)]).toEqual([
+        prefix,
+        "REQUIRE_APPROVAL",
+        "DENY",
+      ]);
   });
 
   it("ordinary dots, spaces inside a name, dot segments and the query are compared as before", () => {
