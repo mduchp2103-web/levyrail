@@ -67,9 +67,10 @@ the grant applications (7685784813). The method:
   `SHA-256(0x00 ‖ salt ‖ jws_ascii)`, with no extra byte, and receipt leaves and their proofs are
   unchanged. Its salt is a fresh 32-byte CSPRNG value per signature, kept in the verification's own
   leaf row and never in the batch row. The two kinds cannot collide: the JWS signs `schema` and its
-  header's `typ` differs. Verification leaves enter the daily batch from January 2027 (coordinator
-  8036305930); until then a verification receipt is signed but not anchored, and nothing public
-  says otherwise.
+  header's `typ` differs. Verification leaves enter the daily batch as soon as anchoring is turned
+  on (coordinator 8036305930): no date in the code holds them back, so "from January 2027" holds
+  only because anchoring stays off until then. Until anchoring is on, a verification receipt is signed
+  but not anchored, and nothing public says otherwise.
 - **A third source (amended 25/12/2026, ADR-034 §3.3).** A leaf can also be a
   `confirmation_signatures` row, in exactly the verification leaf's form,
   `SHA-256(0x00 ‖ salt ‖ jws_ascii)`. Its salt is a fresh 32-byte CSPRNG value per signature, kept
