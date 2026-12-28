@@ -113,7 +113,9 @@ that exists nowhere:
    amount, currency and status match too (Stripe `succeeded`).
 3. **Used once.** One provider object id verifies at most one action per org: the evidence record
    carries a unique key `(org_id, provider, object_id)` (C1's migration, §5). A second action naming
-   the same object ends `mismatch` / `object_reused`.
+   the same object ends `mismatch` / `object_reused`. The read that lets an action leave `UNKNOWN`
+   (§3, LEV-013 §5c) keeps the same rule, and also passes over an object that another action has
+   observed or reported and not verified yet.
 4. **Notion values.** Properties that already held the proposed values prove nothing without check
    1. Equality is exact: string with string, boolean with boolean, number with number compared as
       its canonical decimal string (no float); any other value type is `invalid_properties` at prepare.
