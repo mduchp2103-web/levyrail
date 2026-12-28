@@ -275,4 +275,54 @@ describePg("L1-1: one org whose own site hangs", () => {
     expect(hangs).toBeGreaterThan(0);
     expect(b).toEqual({ check: "VERIFIED", publish: "SUCCEEDED" });
   });
+
+  // C14's gate finding on #2606: quick reads must not add up to "slow". One healthy org alone, 30
+  // checks that each take 0.7 s and verify: all are read in about their own time (21 s on main),
+  // not held back a lease at a time.
+  it("one healthy org with 30 checks of 0.7 s each: all verified in about their reading time", async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 30; i++) ids.push(await checked("A"));
+    let clock = Date.now() + 1_000;
+    const start = clock;
+    const end = clock + 45_000;
+    let reads = 0;
+    const stop = new AbortController();
+    const now = () => {
+      if (clock >= end) stop.abort();
+      return new Date(clock);
+    };
+    await runLoop(
+      {
+        db: pgx.worker,
+        reader: memory,
+        writer: memory,
+        now,
+        publicCheck: {
+          devPrivateHosts: new Set<string>(Object.values(HOST)),
+          ca: site.ca,
+          env: { LEVYRAIL_ENV: "development" },
+          lookup: (host) => {
+            reads++;
+            clock += 700; // a working site that answers in 0.7 s
+            if (reads >= 30) stop.abort();
+            return checkLookup(host);
+          },
+        },
+      },
+      { leaseSeconds: 60, pollMs: 1000, batch: 10 },
+      stop.signal,
+      async (ms) => {
+        clock += ms;
+        if (clock >= end) stop.abort();
+        await new Promise((r) => setTimeout(r, 0));
+      },
+    );
+    const rows = await queryRows<{ v: string }>(
+      pgx.admin,
+      sql`select verification_status as v from actions where id::text in ${ids}`,
+    );
+    expect(reads).toBe(30);
+    expect(rows.filter((r) => r.v === "VERIFIED")).toHaveLength(30);
+    expect(clock - start).toBeLessThan(45_000);
+  });
 });
