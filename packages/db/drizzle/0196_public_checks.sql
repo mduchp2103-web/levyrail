@@ -558,7 +558,8 @@ $$;
 -- record_public_check (the worker, the live claim of the job): the verdict of the one read, by the
 -- closed table of §2.4. The database works out `matched_by` from it, and holds the status of the answer
 -- against it: no verdict on a text without a 200 (hard rule 6). The evidence has the named members
--- in their own forms only, so no address, path or text gets in. The time of the read is kept within the check's own life.
+-- in their own forms only, so no address, path or text gets in. The time of the read is kept within
+-- the check's own life. `read_interrupted`: the worker gives the check up, its answer fits no form here.
 CREATE FUNCTION record_public_check(p_job uuid, p_claim uuid, p_verdict text, p_code text,
                                     p_evidence jsonb, p_checked_at timestamptz)
 RETURNS void
@@ -588,7 +589,7 @@ BEGIN
       CASE WHEN matched THEN status = '200'
            WHEN p_code = 'http_status' THEN pg_catalog.jsonb_typeof(status) = 'number' AND status NOT IN ('200', '404', '410')
            ELSE p_code IN ('timeout', 'too_large', 'transport', 'blocked_host', 'blocked_address',
-                           'address_refused', 'redirect_limit', 'compressed') END
+                           'address_refused', 'redirect_limit', 'compressed', 'read_interrupted') END
     END;
   IF fits IS NOT TRUE THEN
     RAISE EXCEPTION 'record_public_check: verdict %, code %, status % is not in the table of ADR-038 §2.4',
@@ -600,10 +601,10 @@ BEGIN
         SELECT 1 FROM pg_catalog.jsonb_each(p_evidence) e
          WHERE (CASE e.key
                   WHEN 'fetched_at' THEN e.value::text ~ '^"20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3])(:[0-5][0-9]){2}[.][0-9]{3}Z"$'
-                  WHEN 'status' THEN e.value::text ~ '^[1-5][0-9]{2}$'
+                  WHEN 'status' THEN e.value::text ~ '^[0-9]{1,3}$' -- any three digits: some sites answer 999
                   WHEN 'type' THEN e.value IN ('"text/html"', '"text/plain"')
                   WHEN 'bytes' THEN e.value::text ~ '^[0-9]{1,7}$'
-                  WHEN 'redirects' THEN e.value::text ~ '^[0-3]$'
+                  WHEN 'redirects' THEN e.value::text ~ '^[0-4]$' -- the fourth is counted and not followed
                   WHEN 'address_class' THEN e.value IN ('"public"', '"dev_allowed"')
                 END) IS NOT TRUE)
       AND (NOT (matched OR p_evidence ? 'status') OR p_evidence ? 'fetched_at')
