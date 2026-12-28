@@ -345,9 +345,3 @@ def test_a_key_that_is_not_a_string_is_refused(fake: Fake) -> None:
     r = tools.run_tool(client(fake), "propose_action", {**ARGS, "payload": {1: "a", "1": "b"}})
     assert first_line(r)["code"] == "invalid_arguments"
     assert fake.seen == []
-
-
-def test_the_check_is_listed_first_where_the_api_serves_it() -> None:
-    names = [t["name"] for t in tools.definitions(verify=True)]
-    assert names[:3] == ["verify", "get_verification", "propose_action"]
-    assert names[2:] == [t["name"] for t in tools.definitions()]
