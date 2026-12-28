@@ -67,6 +67,17 @@ describe("PublicReceiptV1 confirmations (ADR-034 §3.2, F4-10)", () => {
     const other = "0a1b2c3d-0000-4000-8000-0000000000a2";
     expect(ok(receipt({ confirmations: list({ receipt_id: other }) }))).toBe(false);
   });
+  it("a connector receipt that shows no host shows no confirmation's JWS or anchor", () => {
+    const signed = list({
+      signature_status: "signed",
+      signatures: [{ kid: "lr-202612-1a2b3c4d", jws: "eyJh.eyJi.c2ln", signed_at: AT }],
+    });
+    expect(ok(receipt({ confirmations: signed }))).toBe(false);
+    expect(
+      ok(receipt({ signatures: [], unsigned_reason: "not_signed_yet", confirmations: signed })),
+    ).toBe(false);
+    expect(ok(receipt({ confirmations: list() }))).toBe(true);
+  });
   it("an action receipt lists no confirmation of a verification", () => {
     expect(ok(receipt({ confirmations: list({ receipt_kind: "verification" }) }))).toBe(false);
   });
