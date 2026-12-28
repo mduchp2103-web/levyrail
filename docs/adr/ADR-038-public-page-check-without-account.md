@@ -20,8 +20,8 @@
     when the verdict is `VERIFIED`, and its page ends after the retention time (§2.5);
   - ADR-032 §3.8: checks count against no org's quota; they have their own counts (§2.7);
   - ADR-032 §3.9: three new nullable columns (`public_check_id`, `public_check_url`,
-    `check_secret_sha256`), a `null` object id, and the address and the evidence's host cleared
-    after the retention time (§2.8);
+    `check_secret_sha256`), a `null` object id, and the address cleared after the retention
+    time (§2.8);
   - ADR-017 §2.2: three routes with no role (§2.3, §2.6);
   - ADR-005 §2.11: one more kind of public page;
   - api-spec: §4.20 a new verifiable type, §6.6k an optional `host` in
@@ -31,7 +31,7 @@
   anchored as a verification leaf (ADR-023 §2.1).
 - Owners:
   - C3: this ADR, the spec and the contract;
-  - C1: the migration and the database functions;
+  - C16: the migration and the database functions (moved from C1 by the coordinator, 8139734771);
   - C2: the routes, Turnstile and the counts;
   - C16: the read;
   - C8: the result and the public page;
@@ -75,7 +75,8 @@ receipt with a public page. It is a demonstration of the chain, not a second pro
   `web.page_contains`, provider `web`. It is not a new table and not an action.
 - **Hard rule 2:**
   - The row belongs to one fixed organization, `Levyrail public checks`. The migration creates it,
-    with one client and one system actor; it has no member and no key, and no request can name it.
+    with one system actor; it has no member and no key, and no request can name it. `verifications`
+    has no client column, so the organization alone is the scope.
   - The route sets the scope on the server. No field of the body is an organization, client,
     agent or user, and the request has no credential to read one from.
   - That organization has no login, no list and no `GET /v1/verifications` reader.
@@ -206,10 +207,11 @@ The reader is the existing `boundedGet` (`packages/bounded-http`); there is no s
 
 - **No duplicate search.** `duplicate_of` is always `null`. In one shared organization the search of
   ADR-032 §3.4 would link two strangers' checks.
-- **What the evidence stores:** `fetched_at`, the host, the status, the type, the byte count, the
-  address class, the number of redirects and the result. Never the page, a path or a full
-  address: the evidence and any `address_…` record hold the host only. (The address itself is
-  kept apart, in `public_check_url`, for the retention time; §2.8.)
+- **What the evidence stores:** `fetched_at`, the status, the type, the byte count, the address
+  class, the number of redirects and the result. Never the page, a path, a host or a full address:
+  evidence rows are append-only (rule 3) and could not be cleared later. (The address itself is
+  kept apart, in `public_check_url`, for the retention time, and the host shown on the page is
+  read from it; §2.8.)
 
 ### 2.5 The receipt and the public page
 
@@ -320,17 +322,16 @@ dropped with its window.
 **The public suffix list.** Counting by registrable domain needs it. It is shipped as a data file
 with a fixed date, not fetched at run time. Adding it as a package needs maintainer approval.
 
-### 2.8 How a check fits the `verifications` row (C1)
+### 2.8 How a check fits the `verifications` row (C16, by the coordinator's 8139734771)
 
-- **`client_id`:** the system organization's single client.
 - **`idempotency_key`:** a random value the server makes; `request_sha256` as ADR-032 §3.5.
 - **The object rule is new: "address from the caller".** The object id is `null`: the address is
   up to 2048 characters, longer than an `AsciiId`, and it is not a key in the payload (as "found by
   key" is). `matched_by` follows §2.4: `reported` when a `200` body was read, else `null`.
 - **The `public_id`** goes in a new unique nullable column, `public_check_id` (§2.5).
 - **The address** goes in a new nullable column, `public_check_url`. It is kept for the retention
-  time, then cleared, together with the evidence's host. The row keeps `object_sha256`, the
-  verdict, the times and the hashes.
+  time, then cleared. The page reads its host from it, so the host goes with it. The row keeps
+  `object_sha256`, the verdict, the times and the hashes.
 - **The text** is held in the row's `payload` only until the read ends, so the reader can compare
   it. The transaction that writes the verdict clears it, by a read, the sweep or the switch. After
   that only `expected_sha256` stays, and nobody can match it without the salt.
@@ -384,9 +385,9 @@ Each item of C14's lists 8137569597 and 8137607035 is a test, among them:
 ## 6. Plan (rule 11)
 
 1. This ADR and the contract (C3).
-2. The migration: the system organization with its client and actor, the type, the codes, the
+2. The migration: the system organization with its actor, the type, the codes, the
    columns `public_check_id` (unique), `public_check_url` and `check_secret_sha256`, and the
-   refused hosts (C1, a window agreed
+   refused hosts (C16, a window agreed
    with C4).
 3. The read (C16).
 4. The routes and the counts (C2).
