@@ -297,6 +297,20 @@ def test_a_refused_payload_names_the_code_of_its_field_and_no_sentence(
     assert err.get("detail") == (detail if told else None)
 
 
+@pytest.mark.parametrize("kind", ["deep", "inf"])
+def test_a_payload_that_cannot_be_json_is_invalid_request_and_nothing_is_sent(
+    fake: Fake, kind: str
+) -> None:
+    bad: Any = float("inf")
+    if kind == "deep":
+        for _ in range(100_000):
+            bad = [bad]
+    args = {**ARGS, "payload": {**ARGS["payload"], "n": bad}}
+    err = first_line(tools.run_tool(client(fake), "propose_action", args))
+    assert (err["code"], err["attempts"]) == ("invalid_request", 0)
+    assert fake.seen == []
+
+
 def test_a_reply_with_a_fractional_number_is_still_the_answer(fake: Fake) -> None:
     # the transport reads numbers as Decimal: the action exists, so this must not raise
     body = {"action_id": ID, "policy": {"decision": "ALLOW"}, "r": 0.5, "big": 1e30}

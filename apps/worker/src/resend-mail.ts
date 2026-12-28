@@ -87,7 +87,7 @@ export function resendMailSender(options: ResendMailOptions): EmailSend {
 }
 
 /** The body as text, or null when it is longer than `cap` bytes (the rest is not read). */
-async function readCapped(res: Response, cap: number): Promise<string | null> {
+export async function readCapped(res: Response, cap: number): Promise<string | null> {
   if (res.body === null) return "";
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
