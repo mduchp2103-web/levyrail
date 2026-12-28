@@ -3352,7 +3352,9 @@ verification of its own. The contracts are in `packages/contracts/src/api/confir
   in the account org and a row of `approver` or above in the receipt's client org, both read at
   each call. `{ "withdraws": <id> }` withdraws an agency confirmation; it is a new row,
   never an edit. A second agency confirmation while one is active is `409 already_confirmed`; a
-  `withdraws` that names no active agency confirmation is `409 not_withdrawable`. A role below
+  `withdraws` that names no active agency confirmation is `409 not_withdrawable`. A version the agency
+  confirmed ten times in the last 24 hours is `429 rate_limited` with `Retry-After: 86400`; a
+  withdrawal is never refused for it. A role below
   `approver` is `403 insufficient_role`, and a person with no row in the account org is
   `403 not_agency_member` (no `required_role`), both before the receipt is read. When the database is busy (a lock or statement timeout, a serialisation failure or a
   deadlock), the answer is the retryable `503 service_unavailable` with `Retry-After: 1`, and

@@ -103,11 +103,16 @@ async function listOf(
   });
 }
 
+/** `rate_limited` (ten confirmations of one version in 24 hours): late, but never early. */
+const CONFIRM_RETRY_AFTER_SECONDS = 86_400;
+
 /** The answer of a refusal of the database; `not_found` is the generic 404 of every other id. */
-const refusal = (c: Context<Env>, why: AgencyConfirmationRefusal): Response =>
-  why === "not_found"
-    ? notFound()
-    : problemResponse(c, why, why === "insufficient_role" ? { required_role: "approver" } : {});
+function refusal(c: Context<Env>, why: AgencyConfirmationRefusal): Response {
+  if (why === "not_found") return notFound();
+  if (why === "rate_limited")
+    return problemResponse(c, why, {}, { "Retry-After": String(CONFIRM_RETRY_AFTER_SECONDS) });
+  return problemResponse(c, why, why === "insufficient_role" ? { required_role: "approver" } : {});
+}
 
 /** What `run` gives, or `503` when the database is busy; any other failure is thrown on. */
 async function orBusy<T>(c: Context<Env>, run: () => Promise<T>): Promise<T | Response> {

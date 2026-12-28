@@ -266,6 +266,7 @@ A role just below each minimum gets `403 insufficient_role` (test 11).
 | `{ "as": "agency" }`, or a request while the client has no active confirmation, on a receipt that is not `VERIFIED` and signed | `409 not_confirmable`                      |
 | `{ "as": "agency" }` while an agency confirmation of the receipt is active                                                     | `409 already_confirmed`                    |
 | `withdraws` names no active agency confirmation of this receipt                                                                | `409 not_withdrawable`                     |
+| `{ "as": "agency" }` for a version the agency confirmed ten times in the last 24 hours (amended 28/12/2026)                    | `429 rate_limited`                         |
 | A request while the client org has no checked address                                                                          | `409 confirmation_email_unchecked`         |
 | A request while one is open for the receipt                                                                                    | `409 confirmation_request_open`            |
 | More than 20 requests per org in an hour                                                                                       | `429 rate_limited`                         |
@@ -280,6 +281,9 @@ A role just below each minimum gets `403 insufficient_role` (test 11).
   (as `not_account_holder`, spec §6.3a).
 - `code_invalid` is a `409`, not a `422`, because one body serves the three cases, so it never tells
   a wrong code from an expired or exhausted one.
+- **At most ten agency confirmations of one version in 24 hours** (amended 28/12/2026): each row is
+  signed and is a leaf of the daily anchor, whose size limit all orgs share. A withdrawal is never
+  refused for it. `Retry-After` is 86400: late, but never early.
 - **At most one active confirmation per receipt and side,** in any version. A withdrawal is never
   refused for the receipt's state: `not_confirmable` gates only what would confirm (§3.3, "Who may
   withdraw").

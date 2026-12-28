@@ -10,6 +10,9 @@ import { sqlStateOf } from "../receipt-signer.js";
  */
 export type ConfirmationReceiptKind = "action" | "verification";
 
+/** Of one version of a receipt, by the agency, in 24 hours (0195): then `rate_limited`. */
+export const CONFIRMATIONS_PER_VERSION_PER_DAY = 10;
+
 /** Why an agency's confirmation or withdrawal was refused, in the order of ADR-034 §3.2. */
 export const AGENCY_CONFIRMATION_REFUSALS = [
   "insufficient_role",
@@ -18,6 +21,7 @@ export const AGENCY_CONFIRMATION_REFUSALS = [
   "not_confirmable",
   "already_confirmed",
   "not_withdrawable",
+  "rate_limited",
 ] as const;
 export type AgencyConfirmationRefusal = (typeof AGENCY_CONFIRMATION_REFUSALS)[number];
 
