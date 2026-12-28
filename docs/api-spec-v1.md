@@ -1564,7 +1564,8 @@ binds an agent that asks first, and a key used outside Levyrail is outside it. T
 and verification stays `NOT_CHECKED` (hard rule 6).
 
 **Atomic amounts.** An amount of a token in its smallest unit is a decimal string matching
-`^(0|[1-9][0-9]{0,77})$` (an unsigned 256-bit integer), never a JSON number. It is **not** a cost
+`^(0|[1-9][0-9]{0,77})$` (an unsigned 256-bit integer; a reported amount above 2^256 - 1 is
+`400 validation_failed`), never a JSON number. It is **not** a cost
 micro-amount: it is never added to a cost, never converted to a currency, and two atomic amounts
 compare only within one asset.
 
