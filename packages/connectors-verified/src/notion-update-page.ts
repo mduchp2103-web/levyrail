@@ -68,9 +68,12 @@ function expected(v: Json | undefined): NotionPropertyValue | null {
 
 /** The same rule for a Webflow field (F1b §2): both providers compare by one definition. */
 export const plainFieldValue = (v: Json | undefined): NotionPropertyValue | null => expected(v);
-/** A property or field name: 1 to 100 characters, no control character (spec §4a.4). */
+/**
+ * A property or field name: 1 to 100 characters, no control character (spec §4a.4). Not `__proto__`:
+ * an assignment to it makes no key, so its value would be missing from the plan (F16-14).
+ */
 export const validFieldName = (name: string): boolean =>
-  name !== "" && length(name) <= MAX_NAME && !NAME_CONTROL.test(name);
+  name !== "" && name !== "__proto__" && length(name) <= MAX_NAME && !NAME_CONTROL.test(name);
 
 /**
  * `notion.update_page` (spec §2): the agent updates the page with its own Notion token; Levyrail
@@ -104,8 +107,7 @@ export const notionUpdatePageAdapter: Adapter = {
       fail("invalid_properties", "$.properties");
     for (const name of names) {
       const path = `$.properties.${name}`;
-      if (name === "" || length(name) > MAX_NAME || NAME_CONTROL.test(name))
-        fail("invalid_properties", path);
+      if (!validFieldName(name)) fail("invalid_properties", path);
       if (expected(props[name]) === null) fail("invalid_properties", path);
     }
     const out: Record<string, Json> = { page_id: pageId as string, properties: props };
@@ -132,7 +134,7 @@ export const notionUpdatePageAdapter: Adapter = {
     const properties: Record<string, NotionPropertyValue> = {};
     for (const [name, v] of Object.entries(p.properties)) {
       const e = expected(v);
-      if (e === null) return [];
+      if (e === null || !validFieldName(name)) return [];
       properties[name] = e;
     }
     if (Object.keys(properties).length === 0) return [];

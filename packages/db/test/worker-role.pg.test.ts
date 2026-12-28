@@ -351,6 +351,7 @@ describePg("only the worker's role records a verification (0107, real Postgres)"
       { what: "claim_confirmation_mail(text)", privilege: "EXECUTE" },
       { what: "claim_confirmation_sign_job(integer,integer)", privilege: "EXECUTE" },
       { what: "claim_evidence_pack_sign_job(integer,integer)", privilege: "EXECUTE" },
+      { what: "claim_public_check(boolean,integer)", privilege: "EXECUTE" },
       { what: "claim_verification_job(integer,integer)", privilege: "EXECUTE" },
       { what: "claim_verification_sign_job(integer,integer)", privilege: "EXECUTE" },
       { what: "confirmation_sign_input(uuid,uuid)", privilege: "EXECUTE" },
@@ -361,6 +362,7 @@ describePg("only the worker's role records a verification (0107, real Postgres)"
       { what: "end_verification_sign_job(uuid,uuid)", privilege: "EXECUTE" },
       { what: "enqueue_anchor_timestamp(uuid,uuid,uuid)", privilege: "EXECUTE" },
       { what: "evidence_pack_sign_input(uuid,uuid,bytea,bytea)", privilege: "EXECUTE" },
+      { what: "expire_public_checks(integer)", privilege: "EXECUTE" },
       { what: "finish_anchor_job(uuid,uuid)", privilege: "EXECUTE" },
       {
         what: "finish_confirmation_mail(uuid,integer,text,text,integer)",
@@ -392,6 +394,10 @@ describePg("only the worker's role records a verification (0107, real Postgres)"
       },
       {
         what: "record_evidence_pack(uuid,uuid,bytea,bytea,bytea,text,bytea)",
+        privilege: "EXECUTE",
+      },
+      {
+        what: "record_public_check(uuid,uuid,text,text,jsonb,timestamp with time zone)",
         privilege: "EXECUTE",
       },
       {

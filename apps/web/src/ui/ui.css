@@ -421,6 +421,12 @@
 }
 
 /* A deadline's exact instant in sight (R10-F8): quieter than its words, never cut. */
+.lr-time.lr-time--exact {
+  white-space: normal;
+}
+.lr-time-words {
+  white-space: nowrap;
+}
 .lr-time-exact {
   color: var(--lr-color-text-muted);
   font-size: var(--lr-text-sm);
