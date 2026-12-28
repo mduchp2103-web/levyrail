@@ -140,7 +140,10 @@ describe("views outside the signed-in screens: one landmark, one heading", () =>
 
   it("the sign-in link page, with its answer as an alert", async () => {
     window.history.replaceState(null, "", "/auth/callback#token=t");
-    open({ "GET /v1/session": () => json(401, { code: "unauthorized" }), "POST /v1/auth/magic-link/verify": () => json(400, { code: "invalid_token" }) });
+    open({
+      "GET /v1/session": () => json(401, { code: "unauthorized" }),
+      "POST /v1/auth/magic-link/verify": () => json(400, { code: "invalid_token" }),
+    });
     const alert = await screen.findByRole("alert");
     const main = expectPage("Sign in to Levyrail");
     expect(main.getByRole("alert")).toBe(alert);
