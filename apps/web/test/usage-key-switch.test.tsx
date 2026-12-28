@@ -72,7 +72,7 @@ const optionTexts = (select: HTMLSelectElement) =>
 const giveReason = (text: string) => {
   fireEvent.change(screen.getByLabelText(/^Why this key/), { target: { value: text } });
 };
-const KEY_ON = "Switch this key on: refuse its proposals and tokens";
+const KEY_ON = "Pause this key";
 
 describe("the switch of one key (api-spec §4.6)", () => {
   it("offers the keys of the signed-in org only, and not a revoked one", async () => {
@@ -97,7 +97,7 @@ describe("the switch of one key (api-spec §4.6)", () => {
       { scope: "api_key", api_key_id: KEY_A2, state: "on", reason: "leaked in a log" },
     ]);
     expect((await screen.findByTestId("org-switch")).textContent).toMatch(
-      /^Workspace switch OFF, but another switch/,
+      /^Agents not paused here, but another pause/,
     );
     expect(screen.queryByText(new RegExp(`^Key ${KEY_A1}`))).toBeNull();
   });

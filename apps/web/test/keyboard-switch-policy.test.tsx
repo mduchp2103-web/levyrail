@@ -31,10 +31,10 @@ describe("kill switch by keyboard", () => {
     render(<UsageAndSwitch api={switchApi(ORG_A)} />);
     await screen.findByTestId("org-switch");
     fireEvent.change(screen.getByLabelText(/^Reason/), { target: { value: "test" } });
-    const on = button("Switch on: refuse new proposals and tokens");
+    const on = button("Pause all agents");
     on.focus();
     fireEvent.submit(on);
-    await screen.findByText(/^Workspace switch ON since/);
+    await screen.findByText(/^Agents paused since/);
     await waitFor(() => {
       expect(focused()).toBe(screen.getByTestId("org-switch"));
     });
@@ -45,7 +45,7 @@ describe("kill switch by keyboard", () => {
     fireEvent.change(await screen.findByLabelText(/^Why this key/), {
       target: { value: "test" },
     });
-    const on = button(/^Switch this key on/);
+    const on = button(/^Pause this key/);
     on.focus();
     fireEvent.submit(on);
     const line = await screen.findByText(new RegExp(`^Key ${KEY_B}: switch on`));
