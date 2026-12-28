@@ -1,7 +1,6 @@
 // What one reading of a public page says about a text a stranger expects there. The page's bytes
 // come in as `readPublicPage` hands them on; nothing here reads the network.
 import type { PublicPageRead } from "@levyrail/bounded-http";
-import { expectedTextProblem } from "@levyrail/bounded-http";
 import { describe, expect, it } from "vitest";
 import { publicPageVerdict } from "../src/verify/public-page.js";
 
@@ -27,18 +26,6 @@ const says = (read: PublicPageRead, expected = TEXT, address = ADDRESS) => {
   return code === null ? verdict : `${verdict} ${code}`;
 };
 
-describe("expectedTextProblem", () => {
-  it("asks for a text that says something, and no more than 1,000 characters", () => {
-    expect(expectedTextProblem(TEXT)).toBeNull();
-    for (const short of ["", "a", "e e e e e e e e e e e e", "\u200b".repeat(40), "x".repeat(19)])
-      expect(expectedTextProblem(short), JSON.stringify(short)).toBe("expected_too_short");
-    expect(expectedTextProblem("x".repeat(20))).toBeNull();
-    expect(expectedTextProblem("😀".repeat(19))).toBe("expected_too_short");
-    expect(expectedTextProblem("x".repeat(1_000))).toBeNull();
-    expect(expectedTextProblem("x".repeat(1_001))).toBe("expected_too_long");
-  });
-});
-
 describe("publicPageVerdict: found", () => {
   it.each([
     ["in one piece", `<p>${TEXT}.</p>`],
@@ -61,6 +48,10 @@ describe("publicPageVerdict: found", () => {
     expect(says(page("", { type: "text/plain", text: `x\n${TEXT}\n` }))).toBe("VERIFIED");
     const accents = "Biblioteka jest otwarta do późna w piątek";
     expect(says(page(`<p>${accents.normalize("NFD")}</p>`), accents)).toBe("VERIFIED");
+  });
+
+  it("never for an empty text, which stands on every page", () => {
+    for (const nothing of ["", " ", "\u200b"]) expect(says(page(""), nothing)).not.toBe("VERIFIED");
   });
 
   it("in a page whose end is not known: what came, came", () => {

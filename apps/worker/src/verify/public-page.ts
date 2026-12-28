@@ -1,4 +1,4 @@
-import { type PublicPageRead, type UnreadCode, pageText } from "@levyrail/bounded-http";
+import type { PublicPageRead, UnreadCode } from "@levyrail/bounded-http";
 import type { DefaultTreeAdapterTypes } from "parse5";
 import { containsText, foldTitle, parsePage } from "./public.js";
 
@@ -16,6 +16,17 @@ export interface PublicPageOutcome {
   /** Why there is no other verdict; null unless UNVERIFIABLE. */
   readonly code: PublicPageCode | null;
 }
+
+/**
+ * The form in which both texts are compared: Unicode NFC, without the marks that only say where a
+ * word may break, each run of white space one space. Nothing else is changed.
+ */
+const pageText = (text: string) =>
+  text
+    .normalize("NFC")
+    .replace(/[\u00ad\u200b\u2060\ufeff]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 
 /** A page with less text than this may be built by a script, which this reader does not run. */
 export const MIN_PAGE_CHARACTERS = 200;
@@ -86,7 +97,7 @@ export function publicPageVerdict(
   if (read.kind === "unread") return doubt(read.code);
   const expected = pageText(asked.expected);
   const looseExpected = loose(expected);
-  // An empty text stands on every page; the route refuses it, and it is never a VERIFIED here.
+  // An empty text stands on every page; the contract refuses it, and it is never a VERIFIED here.
   if (looseExpected === "") return doubt("differs_in_form");
   if (inAddress(asked.address, looseExpected) || inAddress(read.finalUrl, looseExpected))
     return doubt("text_in_address");
