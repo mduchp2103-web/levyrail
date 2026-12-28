@@ -2770,6 +2770,29 @@ export interface components {
                     result: "pass" | "fail" | "unknown";
                     /** Format: date-time */
                     checked_at: string;
+                    evidence: {
+                        /** Format: date-time */
+                        fetched_at: string;
+                        post_id: string | null;
+                        status: string | null;
+                        modified_gmt: string | null;
+                        token_at: string | null;
+                        checks: {
+                            post_id: boolean;
+                            draft: boolean;
+                            content: boolean;
+                            after_token: boolean;
+                        } | null;
+                        error: ("read_failed" | "incomplete_readback" | "same_second_as_token" | "no_undo_target" | "unrecognised") | null;
+                    };
+                } | {
+                    /** Format: uuid */
+                    result_id: string;
+                    check: string;
+                    /** @enum {string} */
+                    result: "pass" | "fail" | "unknown";
+                    /** Format: date-time */
+                    checked_at: string;
                     evidence: null;
                 } | {
                     /** Format: uuid */
