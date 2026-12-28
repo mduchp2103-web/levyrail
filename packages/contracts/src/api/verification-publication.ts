@@ -32,14 +32,13 @@ const Sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
 
 /**
  * A host name as the page check shows it (ADR-038 §2.5): lower case, an IDN in its `xn--` form, at
- * least two labels, a top-level label with a letter (never an IP literal), at most 253 characters.
+ * least two labels, a top-level label that starts with a letter as in `PublicCheckUrl` (never an IP
+ * literal, not even `1.2.3.0x7f`), at most 253 characters.
  */
 const PublicHost = z
   .string()
   .max(253)
-  .regex(
-    /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?=[a-z0-9-]*[a-z])[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/,
-  );
+  .regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/);
 
 /** One read, exactly as signed (ADR-032 §3.6): `check`, `result` and `checked_at`. */
 const PublicVerificationCheck = z
