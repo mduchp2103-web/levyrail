@@ -264,7 +264,7 @@ describePg("a check of a public page, the functions (ADR-038, real Postgres)", (
       ["UNVERIFIABLE", "http_status", evidence()],
       ["UNVERIFIABLE", "http_status", evidence(404)],
       ["UNVERIFIABLE", "charset", evidence(500)],
-      ["UNVERIFIABLE", "read_interrupted", {}],
+      ["UNVERIFIABLE", "switched_off", {}],
       ["UNVERIFIABLE", "made_up", {}],
       ["FAILED", null, evidence()],
     ];
