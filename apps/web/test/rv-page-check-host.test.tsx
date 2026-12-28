@@ -170,5 +170,6 @@ describe("/rv, a long host breaks only after a dot", () => {
     expect(rule).toMatch(/display: inline-block;/);
     expect(rule).toMatch(/max-width: 100%;/);
     expect(rule).toMatch(/overflow-wrap: anywhere;/);
+    expect(rule).toMatch(/line-break: anywhere;/);
   });
 });

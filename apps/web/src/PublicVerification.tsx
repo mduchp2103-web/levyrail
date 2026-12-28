@@ -166,6 +166,28 @@ export function CheckName({ check }: { check: string }) {
   );
 }
 
+/**
+ * A page check's host, each label whole with its dot, a line breaking only after a dot (C12
+ * 8163103489): a break after a hyphen made part of a label read as a name of its own. A label wider
+ * than the line still breaks inside (CSS). Copying gives the plain host.
+ */
+function HostName({ host }: { host: string }) {
+  const labels = host.split(".");
+  return (
+    <code className="public-host">
+      {labels.map((label, i) => {
+        const last = i === labels.length - 1;
+        return (
+          <Fragment key={i}>
+            <span className="public-host-label">{last ? label : `${label}.`}</span>
+            {!last && <wbr />}
+          </Fragment>
+        );
+      })}
+    </code>
+  );
+}
+
 export function PublicVerificationFrame({ children }: { children: ReactNode }) {
   return (
     <main>
@@ -331,7 +353,7 @@ export function PublicVerificationPage({
           <>
             <dt>Site</dt>
             <dd>
-              <code>{host}</code>
+              <HostName host={host} />
             </dd>
           </>
         )}

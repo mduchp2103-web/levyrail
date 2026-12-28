@@ -914,6 +914,16 @@ main.auth-card {
   align-items: center;
   min-height: 44px; /* a touch target */
 }
+/* /rv: a page check's host breaks only after a dot; a label wider than the line breaks inside
+   (C12 8163103489). */
+.public-host-label {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  /* A label wider than the line fills it to the edge, never choosing its hyphens to break at. */
+  line-break: anywhere;
+}
+
 /* On a phone, on /r and /rv, the first link takes a line of its own and the three short ones share the next,
    so "Terms" never stands alone (R7-12i, C12 8143149951). */
 @media (max-width: 479px) {
