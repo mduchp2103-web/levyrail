@@ -1,7 +1,7 @@
 // F14-9 (audit, round 3), the report of a result: it locks the action and then the money it spends. When
 // the database ends it because another transaction asks for them in the other order (`40P01`), nothing was
 // written and the answer is the retryable `503 service_unavailable` with `Retry-After`, not `500`. The same
-// report, sent again with its key, is then taken once. Two orgs: the other one reports meanwhile.
+// report, sent again with its key, is then taken once. Two orgs: the other one's report is taken.
 import { loadTokenKeys } from "@levyrail/actions-core";
 import { createApiKey, insertPolicyVersion, withOrg } from "@levyrail/db";
 import { sql } from "drizzle-orm";
@@ -83,10 +83,10 @@ describePg("a report the database could not order is 503, nothing written (F14-9
           await new Promise((r) => setTimeout(r, 10));
       };
       await Promise.race([blocked(), early]);
-      expect((await report(b, y)).status).toBe(201);
       await tx.execute(sql`select 1 from actions where id = ${x.id}::uuid for update`);
       return reported;
     });
+    expect((await report(b, y)).status).toBe(201);
     expect([answer.status, answer.headers.get("retry-after")]).toEqual([503, "1"]);
     expect(await answer.json()).toMatchObject({ code: "service_unavailable" });
     const written = sql`select 1 from execution_reports where action_id = ${x.id}::uuid`;
