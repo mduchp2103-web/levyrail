@@ -48,35 +48,43 @@ function holds(
   return false;
 }
 
-const DIGIT = /^\p{N}$/u;
-const WORD = /^[\p{L}\p{M}\p{N}]$/u;
 /** Writing that puts no space between words, so a place inside it is not seen to be inside a word. */
 const NO_SPACES =
-  /^[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]$/u;
+  "\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}\\p{sc=Thai}\\p{sc=Lao}\\p{sc=Khmer}\\p{sc=Myanmar}";
+/** What stands between words as a space does. */
+const BREAK = new RegExp(`[\\s\\u2014\\u2026${NO_SPACES}]`, "u");
+const ENDS_WITHOUT_SPACES = new RegExp(`[${NO_SPACES}][^\\p{L}\\p{N}]*$`, "u");
+const STARTS_WITHOUT_SPACES = new RegExp(`^[^\\p{L}\\p{N}]*[${NO_SPACES}]`, "u");
+/** Percent and the like, and degrees, also past a space; a currency, and a sign that says "or more". */
+const AFTER_NUMBER = /^(?: ?[%\u066a\u2030\u2031\u00b0\ufe6a\uff05]|[\p{Sc}\p{Sm}])/u;
+/** So many characters on one side are looked at. More signs in a row than this are no end of a word. */
+const AROUND = 64;
 
-/** Whether a place in `text` stands on its own: not a piece of a longer word ("open|ing") or number. */
+/**
+ * Whether a place in `text` stands on its own. What touches it, up to the next space, may hold no
+ * letter or number ("can|'t", "non-|smoking", "100|.50"), and a number there no sign or unit ("-|5",
+ * "10|%") and no other number beside it ("100| 000", "1| – 2"). Signs alone, as quotes and the end of
+ * a sentence, and a note's number ("[2]") change nothing.
+ */
 const standsAlone = (text: string) => (start: number, end: number) => {
-  const at = (i: number) => String.fromCodePoint(text.codePointAt(i) ?? 0x20);
-  const before = (i: number) =>
-    /[\udc00-\udfff]/.test(text.charAt(i - 1)) ? at(i - 2) : at(i - 1);
-  const joined = (left: string, right: string) =>
-    WORD.test(left) &&
-    WORD.test(right) &&
-    ((DIGIT.test(left) && DIGIT.test(right)) || !(NO_SPACES.test(left) || NO_SPACES.test(right)));
-  const left = text.slice(Math.max(0, start - 8), start);
-  const right = text.slice(end, end + 8);
-  const inNumber = (l: string, r: string) =>
-    // `100` of `100.50`, `1,100`, `100:30`, `100'000`, `100-200`, `100/2`
-    (/\p{N}$/u.test(l) && /^[.,:'’\u066b\u066c/–-]\p{N}/u.test(r)) ||
-    (/\p{N}[.,:'’\u066b\u066c/–-]$/u.test(l) && /^\p{N}/u.test(r)) ||
-    // and of `100 000`
-    (/(?:^|\P{N})\p{N}{1,3}$/u.test(l) && /^ \p{N}{3}(?!\p{N})/u.test(r)) ||
-    (/(?:^|\P{N})\p{N}{1,3} $/u.test(l) && /^\p{N}{3}(?!\p{N})/u.test(r));
+  const notes = (around: string) => around.replace(/\[\p{Nd}{1,4}\]/gu, "");
+  const left = notes(text.slice(Math.max(0, start - AROUND), start));
+  const right = notes(text.slice(end, end + AROUND));
+  const first = text.slice(start, Math.min(end, start + AROUND));
+  const last = text.slice(Math.max(start, end - AROUND), end);
+  const touchingLeft = left.split(BREAK).at(-1) ?? "";
+  const touchingRight = right.split(BREAK)[0] ?? "";
+  if (touchingLeft.length >= AROUND || touchingRight.length >= AROUND) return false;
+  // Beside writing without spaces only a mark goes on: it belongs to the sign before it.
+  const goesOn = (touching: string, withoutSpaces: boolean) =>
+    (withoutSpaces ? /^\p{M}/u : /[\p{L}\p{M}\p{N}]/u).test(touching);
   return !(
-    (start > 0 && joined(before(start), at(start))) ||
-    inNumber(left, text.slice(start, start + 8)) ||
-    (end < text.length && joined(before(end), at(end))) ||
-    inNumber(text.slice(Math.max(start, end - 8), end), right)
+    goesOn(touchingLeft, STARTS_WITHOUT_SPACES.test(first)) ||
+    goesOn(touchingRight, ENDS_WITHOUT_SPACES.test(last)) ||
+    (/^\p{N}/u.test(first) &&
+      (/[\p{Sm}\p{Sc}\p{Pd}~]$/u.test(touchingLeft) || /\p{N} ?(?:[\p{Pd}~] ?)?$/u.test(left))) ||
+    (/\p{N}$/u.test(last) &&
+      (AFTER_NUMBER.test(right) || /^ ?(?:[\p{Pd}\u2212~] ?)?\p{N}/u.test(right)))
   );
 };
 

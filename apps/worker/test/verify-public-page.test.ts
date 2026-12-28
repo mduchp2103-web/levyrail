@@ -149,9 +149,10 @@ describe("publicPageVerdict: not found", () => {
       expect(says(page(`<p>A ticket to the museum costs ${shown}</p>`), "A ticket to the museum costs 100"), shown).toBe("UNVERIFIABLE differs_in_form"); // prettier-ignore
     for (const before of ["1 ", "1.", "2-", "1'"])
       expect(says(page(`<p>${before}250,00 zł for one visit today</p>`), "250,00 zł for one visit today"), before).toBe("UNVERIFIABLE differs_in_form"); // prettier-ignore
-    for (const after of [" 5 rooms", " 1000 people", "- and more", " EUR"])
+    for (const after of ["- and more", " EUR", "[2] for all", "*", " — for all"])
       expect(says(page(`<p>A ticket to the museum costs 100${after}</p>`), "A ticket to the museum costs 100"), after).toBe("VERIFIED"); // prettier-ignore
-    expect(says(page("<p>In 2026 250 people came to the museum</p>"), "250 people came to the museum")).toBe("VERIFIED"); // prettier-ignore
+    // Two numbers with a space between them may be one.
+    expect(says(page("<p>In 2026 250 people came to the museum</p>"), "250 people came to the museum")).toBe("UNVERIFIABLE differs_in_form"); // prettier-ignore
     // A mark belongs to its letter: the first letter alone is another one.
     expect(says(page("<p>We all went to the cafe\u0332 today</p>"), "We all went to the cafe")).toBe("UNVERIFIABLE differs_in_form"); // prettier-ignore
     // A later place where it stands on its own counts, and so does the end of a sentence.
@@ -163,6 +164,91 @@ describe("publicPageVerdict: not found", () => {
     expect(says(page(`<p>通知${zh}谢谢</p>`), zh)).toBe("VERIFIED");
     const th = "ห้องสมุดเปิดถึงสองทุ่มในวันศุกร์";
     expect(says(page(`<p>วันนี้${th}นี้</p>`), th)).toBe("VERIFIED");
+  });
+
+  it.each([
+    ["Visitors with a ticket for the day can|'t enter"],
+    ["Visitors with a ticket for the day can|’t enter"],
+    ["We have non-|smoking rooms on every floor today"],
+    ["We have non\u2011|smoking rooms on every floor today"],
+    ["Every meal served here is sugar|-free"],
+    ["Every meal served here is sugar|(-free)"],
+    ["Tonight -|5 degrees in the whole of Warsaw"],
+    ["Tonight \u2212|5 degrees in the whole of Warsaw"],
+    ["Tonight (±|5 degrees in the whole of Warsaw)"],
+    ["Only $|5 for each visitor in the whole of Warsaw"],
+    ["図書館は金曜日の夜まで開いていますか|\u309a"],
+    ["Tonight ≤|5 degrees in the whole of Warsaw"],
+    ["All of our prices are lower by 10|% today"],
+    ["All of our prices are lower by 10| % today"],
+    ["All of our prices are lower by 10|‰ today"],
+    ["All of our prices are lower by 10|€ today"],
+    ["All of our prices are lower by 10|+ today"],
+    ["It was colder in all of Warsaw by 10|° today"],
+    ["The painting in this room is worth 100|_000 EUR"],
+    ["The walk through the museum takes 1| 1/2 hours"],
+    ["The walk through the museum takes 1| ½ hours"],
+    ["The walk through the museum takes 1| – 2 hours"],
+    ["It takes 1 – |2 hours for every visitor to the museum"],
+    ["You reach the museum's desk at 22 123 45| 67"],
+    ["You reach the museum's desk at 22| 123 45 67"],
+    ["The one true address is bank.com|.evil.net"],
+    ["The one true address is bank.|com and no other"],
+    ["The museum's door is open to all friend|(s)"],
+    ["We all went to the cafe|\u200e\u0332 today"],
+    [`The library is open until late today|${"!".repeat(30)}${"!)".repeat(20)}`],
+  ])("a word or number that goes on is not VERIFIED: %s", (shown) => {
+    const [a = "", b = ""] = shown.split("|");
+    const expected = (/^[\p{L}\p{N}]/u.test(b) && b.length > a.length ? b : a).trim();
+    expect(says(page(`<p>${shown.replace("|", "")}</p>`), expected)).toBe("UNVERIFIABLE differs_in_form"); // prettier-ignore
+  });
+
+  it.each([
+    ["“|The library is open until late today|”, they say"],
+    ["(|The library is open until late today|)."],
+    ["|The library is open until late today|.[12] It is a large one"],
+    ["|The library is open until late today|[3]"],
+    ["Yes—|the library is open until late today|—and tomorrow"],
+    ["Well…|the library is open until late today|…"],
+    ["- |5 degrees in the whole of Warsaw today|!"],
+    ["通知|The library is open until late today|谢谢"],
+    ["open|图书馆星期五开放到晚上八点整请大家准时入场|(open)"],
+  ])("and signs around it that change nothing leave it as it is: %s", (shown) => {
+    const expected = shown.split("|")[1] ?? "";
+    expect(says(page(`<p>${shown.replaceAll("|", "")}</p>`), expected)).toBe("VERIFIED");
+  });
+
+  it.each([
+    ["a closed popover", `<div popover>${TEXT}</div>`],
+    ["closed details", `<details><summary>Hours</summary><p>${TEXT}</p></details>`],
+    ["a second summary", `<details><summary>Hours</summary><summary>${TEXT}</summary></details>`],
+    ["a list to choose from", `<select><option>Hours<option>${TEXT}</select>`],
+    ["what stands in for a bar", `<progress>${TEXT}</progress>`],
+    ["what stands in for a gauge", `<meter>${TEXT}</meter>`],
+    ["what stands in for an applet", `<applet>${TEXT}</applet>`],
+    ["a drawing's parts", `<svg><defs><text>${TEXT}</text></defs></svg>`],
+    ["a drawing's symbol", `<svg><symbol><text>${TEXT}</text></symbol></svg>`],
+    ["a drawing's cut", `<svg><clipPath><text>${TEXT}</text></clipPath></svg>`],
+    ["a drawing's hidden text", `<svg><text display="none">${TEXT}</text></svg>`],
+    ["a drawing's unseen text", `<svg><text visibility=" Hidden ">${TEXT}</text></svg>`],
+    ["a drawing's mask", `<svg><mask><text>${TEXT}</text></mask></svg>`],
+    ["a table row put away", `<p style="visibility:collapse">${TEXT}</p>`],
+    ["a formula's empty place", `<math><mphantom><mtext>${TEXT}</mtext></mphantom></math>`],
+    ["a style with a comment", `<p style="display:/**/none">${TEXT}</p>`],
+    ["a style with an escape", `<p style="displa\\79 :none">${TEXT}</p>`],
+    ["a style with an escaped letter", `<p style="display:n\\one">${TEXT}</p>`],
+    ["a style past every character", `<p style="x:\\ffffff;display:none">${TEXT}</p>`],
+  ])("text in %s is not shown", (_n, html) => {
+    expect(says(page(html))).toBe("UNVERIFIABLE not_in_page_text");
+  });
+
+  it("an attribute of a drawing hides nothing outside one", () => {
+    expect(says(page(`<p visibility="hidden">${TEXT}</p>`))).toBe("VERIFIED");
+  });
+
+  it("open details show their text, and closed ones their first summary", () => {
+    expect(says(page(`<details open><summary>Hours</summary>${TEXT}</details>`))).toBe("VERIFIED");
+    expect(says(page(`<details><summary>${TEXT}</summary>More</details>`))).toBe("VERIFIED");
   });
 
   it("counts the characters of a page that a script may fill: 199 and 200", () => {
