@@ -20,10 +20,10 @@
 --   jobs_stuck: due, or held past their lease, for more than 10 minutes.
 -- * error: an execution that became FAILED or UNKNOWN (an action once on each day it did), or a
 --   verification whose read could not be made.
+-- * the org of public checks (ADR-038) is no account; its checks are counted.
 -- The sets of accounts are made once and joined: a membership test in a filter is repeated for
 -- each account as soon as the set does not fit in work_mem. Nested loops are off for the same
 -- reason: the planner knows no sizes of the sets, and every join here is on equal ids.
--- * the org of public checks (ADR-038) is no account; its checks are counted.
 DO $$ BEGIN
   CREATE ROLE levyrail_owner_read NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;
 EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
