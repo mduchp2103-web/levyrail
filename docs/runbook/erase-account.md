@@ -66,7 +66,7 @@ Một dòng `erase-account: refused: <mã>`; hàm không đổi gì. Ghi dòng �
 | `refused_active_actions` | còn việc đang chạy (job `queued`/`claimed`, hành động đang gửi/chưa rõ) | chờ worker xong (job hết hạn token chạy khi token hết hạn), chạy lại bước 5 |
 
 Mã thoát 2 là lỗi dùng lệnh (tham số sai, thiếu địa chỉ database); mã 1 là lỗi khác (dòng đầu của lỗi được in ra). `--execute` đã khoá
-tài khoản trước khi bị từ chối: nếu quyết định không xoá nữa thì mở lại bằng `infra/ops/account-lock.sh unlock <ORG_ID> ...` cho **từng** org mà `--find-email` đã in (mở org tài khoản là mở luôn các org con của nó).
+tài khoản trước khi bị từ chối, trừ `refused_shared_account`: mã này được kiểm trước khi khoá, nên không org nào bị khoá (R6PD-1). Với các mã khác: nếu quyết định không xoá nữa thì mở lại bằng `infra/ops/account-lock.sh unlock <ORG_ID> ...` cho **từng** org mà `--find-email` đã in (mở org tài khoản là mở luôn các org con của nó).
 
 ## Chưa làm
 

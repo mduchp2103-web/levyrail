@@ -15,6 +15,8 @@
 # * Without --execute it is a dry run: it prints the rows per class the real run would change and
 #   "dry run: nothing changed". The account must already be locked (infra/ops/account-lock.sh lock):
 #   the function refuses an unlocked account, and a dry run never locks anything.
+# * Both modes first refuse a shared account (another person has a user in the erasure set) with
+#   refused_shared_account, before anything is locked (R6PD-1).
 # * With --execute it first locks the account (its own committed step, so a refusal afterwards leaves
 #   the account locked: unlock it with account-lock.sh), then erases, then prints the rows per class
 #   and the id of the erasure_requests row.
@@ -146,6 +148,21 @@ SQL
 
 label=dry
 (( execute == 1 )) && label=execute
+
+# R6PD-1: a shared account is refused before anything is locked. The set and the test are the ones
+# erase_account() uses after its locks (0068, 0108): the roots and their children, and a user there
+# of another person. Locking first would lock the org for every person in it, only to learn that
+# refusal. Read only; the function checks again after its own locks, so a person who joins in
+# between is still refused (the account then stays locked, as before).
+shared=$("${PSQL[@]}" -v "person=$person" <<'SQL'
+SELECT EXISTS (
+  SELECT 1 FROM public.users u
+  WHERE u.person_id IS NOT NULL AND u.person_id <> :'person'::uuid
+    AND u.org_id IN (SELECT g.id FROM public.organizations g
+                      WHERE g.id IN (SELECT r.org_id FROM public.erasure_roots(:'person'::uuid) r)
+                         OR g.parent_org_id IN (SELECT r.org_id FROM public.erasure_roots(:'person'::uuid) r)));
+SQL
+) || { echo 'erase-account: the lookup failed.' >&2; exit 1; }
 audit() { printf 'erase-account: %s by=%s person=%s mode=%s result=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$by" "$person" "$label" "$1"; }
 
 # A refusal is the function's own word (a known code); anything else is a failure whose first line is shown.
@@ -165,6 +182,10 @@ refuse() {
   echo "erase-account: failed: $(printf '%s' "$err" | head -n 1)" >&2
   exit 1
 }
+
+if [[ $shared == t ]]; then
+  refuse 'erase_account: refused_shared_account'
+fi
 
 if (( execute == 1 )); then
   # Step 1: lock the account, committed on its own. A refusal in step 2 leaves it locked.
