@@ -96,7 +96,7 @@ export const CHAT_SEND_STOP_WAIT_MS = 15_000;
 /** The sender of chat deliveries (docs/debut/f2-chat-approval-spec.md §3 and §5). */
 export interface ChatSendSettings {
   /** One pass over the due deliveries (`sendChatDeliveries` with the process's bot). */
-  readonly run: (db: Db) => Promise<ChatSendReport>;
+  readonly run: (db: Db, stopped?: () => boolean) => Promise<ChatSendReport>;
   /** Replaced only in tests; default `CHAT_SEND_STOP_WAIT_MS`. */
   readonly stopWaitMs?: number;
 }
@@ -139,7 +139,7 @@ export const WEBHOOK_SEND_STOP_WAIT_MS = 15_000;
 /** The sender of outbound webhooks (ADR-028 §2.5). */
 export interface WebhookSendSettings {
   /** One pass over the due deliveries (`sendWebhooks` with the process's key and poster). */
-  readonly run: (db: Db) => Promise<WebhookSendReport>;
+  readonly run: (db: Db, stopped?: () => boolean) => Promise<WebhookSendReport>;
   /** Replaced only in tests; default `WEBHOOK_SEND_STOP_WAIT_MS`. */
   readonly stopWaitMs?: number;
 }
@@ -434,7 +434,7 @@ export async function runLoop(
         lastHooks = at;
         // Counts only: never a URL, a secret or an event's content.
         sendingHooks = wh
-          .run(deps.db)
+          .run(deps.db, stopped)
           .then((r) => {
             if (r.delivered + r.retry + r.failed + r.unknown + r.alreadyClosed + r.unrecorded > 0)
               console.log(
@@ -458,7 +458,7 @@ export async function runLoop(
         // The line holds counts only (never a chat id, a token or a tenant's text) and is
         // written only when a delivery was handled. A failure is said once, by class.
         sending = ch
-          .run(deps.db)
+          .run(deps.db, stopped)
           .then((r) => {
             if (r.sent + r.retry + r.unknown + r.failed + r.unrecorded > 0)
               console.log(
@@ -782,7 +782,8 @@ export async function runLoop(
   // and the webhook pass have claimed rows (recorded as `unknown`, hard rule 5) and may be between
   // a provider's answer and its verdict. Each gets its own bounded time, all at once: one after
   // the other they could outlast the platform's shutdown delay. A send cut off after its record
-  // stays unknown and is never sent again; what a pass does not write stays `unknown`.
+  // stays unknown and is never sent again; what a pass does not write stays `unknown`,
+  // and what it had not tried yet it hands back (F16-54).
   const over = new AbortController();
   const bounded = (p: Promise<void> | undefined, ms: number) =>
     p === undefined ? Promise.resolve() : Promise.race([p, pause(ms, over.signal)]);
