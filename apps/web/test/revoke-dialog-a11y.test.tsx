@@ -11,9 +11,18 @@ import { ORG_A, ORG_B } from "./fixtures.js";
 
 afterEach(cleanup);
 
-async function ask(org: string) {
-  const api = createFakeAccountApi(twoAccounts());
-  api.signInAs(org);
+async function ask(org: string, createHangs = false) {
+  const fake = createFakeAccountApi(twoAccounts());
+  fake.signInAs(org);
+  // A create that has not answered yet, from the second one on (C7's nit on #2829).
+  let creates = 0;
+  const api = createHangs
+    ? {
+        ...fake,
+        createApiKey: (body: Parameters<typeof fake.createApiKey>[0]) =>
+          ++creates === 1 ? fake.createApiKey(body) : new Promise<never>(() => undefined),
+      }
+    : fake;
   render(<ApiKeys api={api} />);
   await screen.findByRole("button", { name: "Create key" });
   fireEvent.change(screen.getByLabelText("Agent name"), { target: { value: `agent-${org}` } });
@@ -57,6 +66,20 @@ describe.each([
     const confirm = screen.getByRole("button", { name: /^Confirm: revoke/ });
     confirm.focus();
     fireEvent.keyDown(confirm, { key: "Escape" });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "API keys" }));
+  });
+
+  // C7's nit on #2829: Escape was held while a request was out. Confirm closes the question
+  // before its request, so only a create could be out then, and "Keep the key" works during one.
+  // Escape now does exactly what that button does.
+  it("Escape keeps the key while a create is out, as Keep the key does", async () => {
+    const q = await ask(org, true);
+    fireEvent.click(screen.getByRole("button", { name: "I have copied it" }));
+    fireEvent.change(screen.getByLabelText("Agent name"), { target: { value: "second" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create key" }));
+    expect(screen.getByRole("button", { name: "Create key" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.keyDown(q, { key: "Escape" });
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "API keys" }));
   });

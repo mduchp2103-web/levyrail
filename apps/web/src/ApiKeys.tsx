@@ -266,7 +266,7 @@ export function ApiKeys({
           ref={dialog}
           tabIndex={-1}
           onKeyDown={(e) => {
-            if (e.key === "Escape" && !busy) {
+            if (e.key === "Escape") {
               e.preventDefault();
               keepKey();
             }
