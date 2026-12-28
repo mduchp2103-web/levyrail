@@ -208,7 +208,8 @@ function bodyText(body: unknown): string {
       return v;
     });
   } catch (e) {
-    if (e instanceof RangeError) throw new TypeError("the body is nested too deeply", { cause: e });
+    if (e instanceof RangeError)
+      throw new TypeError("the body is nested too deeply, or too long", { cause: e });
     throw e;
   }
 }
