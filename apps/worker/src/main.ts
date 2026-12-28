@@ -331,9 +331,9 @@ export function chatSendSettings(
   // The edits of decided prompts (0103) ride in the same single-flight pass, after the sends:
   // they never fail the pass and log their own counts.
   return {
-    run: async (db) => {
+    run: async (db, stopped) => {
       try {
-        return await sendChatDeliveries({ db, telegram, email, dashboardOrigin });
+        return await sendChatDeliveries({ db, telegram, email, dashboardOrigin, stopped });
       } finally {
         await editPassLogged({ db, telegram: editor });
       }

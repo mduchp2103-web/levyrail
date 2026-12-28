@@ -87,7 +87,7 @@ export const CHAT_SEND_STOP_WAIT_MS = 15_000;
 /** The sender of chat deliveries (docs/debut/f2-chat-approval-spec.md §3 and §5). */
 export interface ChatSendSettings {
   /** One pass over the due deliveries (`sendChatDeliveries` with the process's bot). */
-  readonly run: (db: Db) => Promise<ChatSendReport>;
+  readonly run: (db: Db, stopped?: () => boolean) => Promise<ChatSendReport>;
   /** Replaced only in tests; default `CHAT_SEND_STOP_WAIT_MS`. */
   readonly stopWaitMs?: number;
 }
@@ -421,7 +421,7 @@ export async function runLoop(
         // The line holds counts only (never a chat id, a token or a tenant's text) and is
         // written only when a delivery was handled. A failure is said once, by class.
         sending = ch
-          .run(deps.db)
+          .run(deps.db, stopped)
           .then((r) => {
             if (r.sent + r.retry + r.unknown + r.failed + r.unrecorded > 0)
               console.log(
