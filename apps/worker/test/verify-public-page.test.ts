@@ -50,6 +50,7 @@ describe("publicPageVerdict: found", () => {
     ["over blocks", "<div>The library is open</div><div>until 20:00 on Friday</div>"],
     ["over a line break tag", "<p>The library is open<br>until 20:00 on Friday</p>"],
     ["with soft hyphens", "<p>The li&shy;brary is open until 20:00 on Fri&#8203;day</p>"],
+    ["in a drawing", `<svg><text>${TEXT}</text></svg>`],
     ["as entities", "<p>The library is open until 20&colon;00 on Friday</p>"],
   ])("%s", (_n, html) => {
     expect(says(page(html))).toBe("VERIFIED");
@@ -71,6 +72,12 @@ describe("publicPageVerdict: not found", () => {
   it.each([
     ["not there", ""],
     ["another hour", "<p>The library is open until 21:00 on Friday</p>"],
+  ])("%s: MISMATCH", (_n, html) => {
+    expect(says(page(html))).toBe("MISMATCH");
+  });
+
+  // A browser may show it after all (a script's data), so the site is not said to lack it.
+  it.each([
     ["only in a comment", `<!-- ${TEXT} -->`],
     ["only in a script", `<script>var a = "${TEXT}"</script>`],
     ["only in a style", `<style>/* ${TEXT} */</style>`],
@@ -78,8 +85,9 @@ describe("publicPageVerdict: not found", () => {
     ["only in noscript", `<noscript><p>${TEXT}</p></noscript>`],
     ["only in an attribute", `<p title="${TEXT}">x</p>`],
     ["only in a frame's fallback", `<iframe>${TEXT}</iframe>`],
-  ])("%s: MISMATCH", (_n, html) => {
-    expect(says(page(html))).toBe("MISMATCH");
+    ["only in a script's data", `<script type="application/json">{"p":"${TEXT}"}</script>`],
+  ])("%s: no MISMATCH, and no VERIFIED", (_n, html) => {
+    expect(says(page(html))).toBe("UNVERIFIABLE not_in_page_text");
   });
 
   it("is no MISMATCH when only the form differs", () => {
