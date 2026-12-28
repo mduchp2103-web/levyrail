@@ -64,3 +64,18 @@ describe("/integrations: the marks come with the text", () => {
     expect(html).not.toMatch(/loading="lazy"/);
   });
 });
+
+describe("the change itself is short, and the strip's toggle never covers it", () => {
+  it("the root group ends with the 80ms fade, not the browser's 250ms default (C12 8134181053)", () => {
+    expect(css).toMatch(
+      /::view-transition-group\(root\) \{\s*animation-duration: var\(--lr-duration-instant\);\s*\}/,
+    );
+  });
+
+  it("on the home page 'See all' sits under the strip, and the strip leaves room for a focus ring (R6-12i)", () => {
+    expect(css).toMatch(
+      /#works-with \.strip-all-d summary \{\s*position: static;\s*display: flex;\s*width: fit-content;\s*margin-inline-start: auto;\s*\}/,
+    );
+    expect(css).toMatch(/#works-with \.strip-view \{\s*padding-block: 4px;\s*\}/);
+  });
+});

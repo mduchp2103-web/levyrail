@@ -3037,6 +3037,17 @@ pre code {
 #pricing .price .big {
   font-size: var(--lr-text-xl);
 }
+/* With the title row hidden, "See all" sits under the strip, never over the moving tiles, and the
+   strip leaves room for a focus ring (C12 R6-12i). */
+#works-with .strip-all-d summary {
+  position: static;
+  display: flex;
+  width: fit-content;
+  margin-inline-start: auto;
+}
+#works-with .strip-view {
+  padding-block: 4px;
+}
 /* The strip keeps its own title for screen readers; on the home page the section label says it. */
 #works-with .strip-title {
   position: absolute;
@@ -3283,6 +3294,9 @@ pre code {
   }
   ::view-transition-new(root) {
     animation: lr-vt-in var(--lr-duration-instant) var(--lr-ease-enter) both;
+  }
+  ::view-transition-group(root) {
+    animation-duration: var(--lr-duration-instant);
   }
   @keyframes lr-vt-in {
     from {
