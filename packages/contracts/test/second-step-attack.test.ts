@@ -15,17 +15,17 @@ const url = (q: string) =>
   `otpauth://totp/Levyrail:p%40example.com?secret=${SECRET}&issuer=Levyrail${q}`;
 
 describe("C7-A1: the otpauth address may promise a code the server never accepts (§2.2)", () => {
-  it("digits=8, period=60 or algorithm=SHA256 pass the contract today", () => {
+  it("digits=8, period=60 or algorithm=SHA256 are refused (closed at 7149c2f1)", () => {
     for (const q of ["&digits=8", "&period=60", "&algorithm=SHA256"])
       expect(
         SecondStepSetupResponse.safeParse({ secret: SECRET, otpauth_url: url(q) }).success,
-      ).toBe(true);
+      ).toBe(false);
   });
-  it("a second secret= parameter passes: the app may read another secret than the page shows", () => {
+  it("a second secret= parameter is refused (closed at 7149c2f1)", () => {
     // URLSearchParams.get returns the first; some apps read the last.
     const two = `${url("")}&secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA`;
     expect(SecondStepSetupResponse.safeParse({ secret: SECRET, otpauth_url: two }).success).toBe(
-      true,
+      false,
     );
   });
   it("otpauth://hotp/ is refused (only totp)", () => {
@@ -37,21 +37,23 @@ describe("C7-A1: the otpauth address may promise a code the server never accepts
 });
 
 describe("C7-A2: a ticket has no upper bound (§2.4.3: 32 bytes)", () => {
-  it("a one-megabyte ticket passes the request schema of verify and of setup", () => {
+  it("a one-megabyte ticket is refused by verify and setup (closed at 7149c2f1)", () => {
     const big = "a".repeat(1_000_000);
-    expect(SecondStepVerifyRequest.safeParse({ ticket: big, code: "123456" }).success).toBe(true);
-    expect(SecondStepSetupRequest.safeParse({ ticket: big }).success).toBe(true);
+    expect(SecondStepVerifyRequest.safeParse({ ticket: big, code: "123456" }).success).toBe(false);
+    expect(SecondStepSetupRequest.safeParse({ ticket: big }).success).toBe(false);
   });
 });
 
 describe("C7-A3: how a person types a recovery code (§2.5)", () => {
-  it("lower case, or groups split by a space, are a 400 validation_failed, not a code", () => {
+  it("OPEN (ADR-041 0f3c8fcc §2.4.5 wants these normalised): lower case and spaces are refused today", () => {
     for (const typed of ["abcd-efgh-2345", "ABCD EFGH 2345", " ABCDEFGH2345"])
       expect(SecondStepCode.safeParse(typed).success).toBe(false);
   });
-  it("one dash and not the other is taken: two typed forms of one code must give one HMAC", () => {
-    for (const typed of ["ABCD-EFGH2345", "ABCDEFGH-2345", "ABCDEFGH2345", "ABCD-EFGH-2345"])
+  it("both dashes or none are taken; one dash alone is refused (closed at 7149c2f1)", () => {
+    for (const typed of ["ABCDEFGH2345", "ABCD-EFGH-2345"])
       expect(SecondStepCode.safeParse(typed).success).toBe(true);
+    for (const typed of ["ABCD-EFGH2345", "ABCDEFGH-2345"])
+      expect(SecondStepCode.safeParse(typed).success).toBe(false);
   });
 });
 
