@@ -117,11 +117,15 @@ describe.each(PEOPLE)("$name, the settings card", (p) => {
   });
 
   it("'Move to a new phone' takes a current code, a recovery code too, and shows the new QR", async () => {
-    const setup = vi.fn(() => Promise.resolve({ secret: p.secret, otpauth_url: p.url }));
+    // Without a code first; the API says a code is needed, so the field opens.
+    const setup = vi
+      .fn<SecondStepApi["setup"]>()
+      .mockRejectedValueOnce(new ApiProblem({ status: 403, code: "second_step_code_required" }))
+      .mockResolvedValue({ secret: p.secret, otpauth_url: p.url });
     render(<SecondStepCard api={cardApi(p, { setup })} />);
     await screen.findByText("7 of 10");
     open("Move to a new phone");
-    fireEvent.click(screen.getByRole("button", { name: "Use a recovery code instead" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Use a recovery code instead" }));
     press("Recovery code", p.codes[0], "Continue");
     await screen.findByRole("img", { name: "QR code to add Levyrail to your authenticator app" });
     expect(setup).toHaveBeenCalledWith(p.codes[0].replace(/-/g, ""));

@@ -49,7 +49,7 @@ describe.each(PEOPLE)("$name", (p) => {
     );
     const app = screen.getByLabelText("Code from your authenticator app");
     expect(app.getAttribute("inputmode")).toBe("numeric");
-    expect(app.getAttribute("maxlength")).toBe("7");
+    expect(app.getAttribute("maxlength")).toBe("8");
     fireEvent.click(screen.getByRole("button", { name: "Use a recovery code instead" }));
     const rc = screen.getByLabelText("Recovery code");
     expect(rc.getAttribute("inputmode")).toBe("text");

@@ -95,56 +95,41 @@ describe.each(PEOPLE)("$name", (p) => {
     ).toBeTruthy();
   });
 
-  it("after a recovery sign-in, a new phone needs no code for its 15 minutes", async () => {
-    const setup = vi.fn(() => Promise.resolve({ secret: p.secret, otpauth_url: p.url }));
-    render(
-      <SecondStepCard
-        api={cardApi(p, { setup })}
-        replaceWithoutCodeUntil={2_000}
-        now={() => 1_000}
-      />,
-    );
-    await screen.findByText("2 of 10");
-    fireEvent.click(screen.getByRole("button", { name: "Move to a new phone" }));
-    expect(screen.queryByRole("textbox")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Set up the new phone" }));
-    await screen.findByRole("img", QR);
-    expect(setup).toHaveBeenCalledWith();
-  });
-
-  it("after the 15 minutes, a new phone needs a code again", async () => {
-    render(<SecondStepCard api={cardApi(p)} replaceWithoutCodeUntil={2_000} now={() => 2_000} />);
-    await screen.findByText("2 of 10");
-    fireEvent.click(screen.getByRole("button", { name: "Move to a new phone" }));
-    expect(screen.getByLabelText("Code from your current app")).toBeTruthy();
-  });
-
-  it("a late set-up answer does not replace new codes on the screen", async () => {
-    let late: (v: { secret: string; otpauth_url: string }) => void = () => undefined;
-    const setup = vi.fn(
-      () =>
-        new Promise<{ secret: string; otpauth_url: string }>((r) => {
-          late = r;
-        }),
+  it("a new phone is tried without a code first (the 15 minutes after a recovery sign-in)", async () => {
+    const setup = vi.fn<SecondStepApi["setup"]>(() =>
+      Promise.resolve({ secret: p.secret, otpauth_url: p.url }),
     );
     render(<SecondStepCard api={cardApi(p, { setup })} />);
     await screen.findByText("2 of 10");
     fireEvent.click(screen.getByRole("button", { name: "Move to a new phone" }));
-    fireEvent.change(screen.getByLabelText("Code from your current app"), {
-      target: { value: "123456" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByRole("img", QR);
+    expect(setup).toHaveBeenCalledWith();
+    expect(screen.queryByLabelText("Code from your current app")).toBeNull();
+  });
+
+  it("when the API wants a code for the new phone, the field opens", async () => {
+    const setup = vi.fn<SecondStepApi["setup"]>(() =>
+      Promise.reject(new ApiProblem({ status: 403, code: "second_step_code_required" })),
+    );
+    render(<SecondStepCard api={cardApi(p, { setup })} />);
+    await screen.findByText("2 of 10");
+    fireEvent.click(screen.getByRole("button", { name: "Move to a new phone" }));
+    expect(await screen.findByLabelText("Code from your current app")).toBeTruthy();
+  });
+
+  it("while one request is open, the card's other actions are off", async () => {
+    const newRecoveryCodes = vi.fn(() => new Promise<never>(() => undefined));
+    render(<SecondStepCard api={cardApi(p, { newRecoveryCodes })} />);
+    await screen.findByText("2 of 10");
     fireEvent.click(screen.getByRole("button", { name: "New recovery codes" }));
     fireEvent.change(screen.getByLabelText("Code to make new recovery codes"), {
       target: { value: "654321" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Make new codes" }));
-    await screen.findByRole("region", { name: "Your recovery codes" });
-    late({ secret: p.secret, otpauth_url: p.url });
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(screen.getByRole("region", { name: "Your recovery codes" })).toBeTruthy();
-    expect(screen.queryByRole("img", QR)).toBeNull();
+    await waitFor(() => {
+      for (const name of ["Move to a new phone", "New recovery codes", "Turn off"])
+        expect(screen.getByRole<HTMLButtonElement>("button", { name }).disabled).toBe(true);
+    });
   });
 
   it("a lost answer at sign-in says to sign in again, not to retry", async () => {
