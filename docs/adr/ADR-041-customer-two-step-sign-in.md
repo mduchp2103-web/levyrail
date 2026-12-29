@@ -230,7 +230,7 @@ session can do is block these settings for the day, not the person's sign-in.
   an incident**; a sealed code does not depend on the
   session secret, and **this ADR amends ADR-040 §1, §2.6 and its final count** (they name four tables
   and do not know these): `person_second_steps` (active and pending secret) and `person_recovery_codes`
-  are re-sealed with the others, each sealed value has `ciphertext`, `nonce` and `key_id`, and **no
+  are re-sealed with the others, each sealed value is one packed value (nonce and ciphertext) with its `key_id`, and **no
   rotation may reach its step 4 (removal of the old key) before that code exists**, or every person
   with the step on would get `503`. The cost is the same as the secret's: a leak of the database **and** the key gives
   the codes away. `used_at` marks a spent one.
@@ -374,8 +374,8 @@ DEFINER` function of the auth role that takes the person id from the first step'
   session is made, `remove` and `set_required` take no code, the rule is keyed by the client, recovery
   codes are bare hashes counted with the app code). They are: `two_step_begin(session, secret_hash,
 sealed…)`, `two_step_confirm(session, secret_hash, code…)`, `two_step_disable(session, secret_hash,
-code…)`, `two_step_new_codes(…)`, `two_step_verify_a(ticket_hash, browser_hash, kind)`,
-  `two_step_verify_b(ticket_hash, browser_hash, step or recovery n)`, `two_step_set_required(session,
+code…)`, `two_step_new_codes(…)`, `second_step_try(ticket_hash, browser_hash, kind)`,
+  `second_step_finish(ticket_hash, browser_hash, step or recovery n)`, `two_step_set_required(session,
 secret_hash, code…, required)`, `two_step_reset(person, operator)`, and the changed sign-in functions
   of §2.4 point 3. Each session function takes the session **id and the hash of its secret**.
 - **Two-tenant tests:** a person with users in two organizations has one step; a person of organization
