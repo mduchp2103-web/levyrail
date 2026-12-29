@@ -15,6 +15,7 @@ import {
   verificationMismatches,
   withOrg,
 } from "@levyrail/db";
+import { neverConnected } from "./never-connected.js";
 import { readCapped } from "./resend-mail.js";
 import { buildWeeklyMail } from "./weekly-email.js";
 import {
@@ -344,14 +345,6 @@ export async function sendChatDeliveries(deps: ChatSendDeps, limit = 20): Promis
   return report;
 }
 
-const NOT_CONNECTED = new Set([
-  "ENOTFOUND",
-  "EAI_AGAIN",
-  "ECONNREFUSED",
-  "EHOSTUNREACH",
-  "ENETUNREACH",
-  "UND_ERR_CONNECT_TIMEOUT",
-]);
 /** Telegram answers in a few hundred bytes; more than this is not its answer. */
 const MAX_ANSWER_BYTES = 65_536;
 
@@ -359,7 +352,7 @@ const MAX_ANSWER_BYTES = 65_536;
  * One method of the Bot API with the one Levyrail bot (`LEVYRAIL_TELEGRAM_BOT_TOKEN`, f2 §6):
  * `sendMessage` here, `editMessageText` in chat-edit.ts. The token is part of the URL, so no
  * error of this function is ever logged or rethrown: every failure becomes a `network_error`,
- * `connect` only when the error code proves that no connection was made.
+ * `connect` only when the error proves that no connection was made.
  */
 export function telegramMethod(
   token: string,
@@ -394,11 +387,10 @@ export function telegramMethod(
         ...(typeof after === "number" ? { retryAfterSeconds: after } : {}),
       };
     } catch (e) {
-      const code = obj(obj(e)?.["cause"])?.["code"];
       return {
         provider: "telegram",
         outcome: "network_error",
-        stage: typeof code === "string" && NOT_CONNECTED.has(code) ? "connect" : "after_connect",
+        stage: neverConnected(e) ? "connect" : "after_connect",
       };
     }
   };
