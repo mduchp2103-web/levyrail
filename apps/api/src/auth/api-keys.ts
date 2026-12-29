@@ -211,7 +211,9 @@ function view(r: KeyRow) {
     scopes: r.scopes,
     created_at: r.createdAt.toISOString(),
     revoked_at: r.revokedAt === null ? null : r.revokedAt.toISOString(),
-    expires_at: r.expiresAt === null ? null : r.expiresAt.toISOString(),
+    // Only a key that has an expiry shows it: the view of every other key is as it was before F7-3
+    // (the contract's field is optional; a merged test pins the exact field list of a revoke answer).
+    ...(r.expiresAt === null ? {} : { expires_at: r.expiresAt.toISOString() }),
   };
   return r.userId !== null
     ? { ...common, kind: "human", user: { id: r.userId, display_name: nameOrNull(r.userName) } }

@@ -133,7 +133,7 @@ describePg("trial keys over POST /v1/api-keys (ADR-005 §10, real Postgres)", ()
     expect(seen.sandbox).toBe(true);
   });
 
-  it("an ordinary agent key, one with trial:false and a person's key show expires_at null", async () => {
+  it("an ordinary agent key, one with trial:false and a person's key show no expires_at", async () => {
     const plain = CreateApiKeyResponse.parse(
       await (await make(b, { kind: "agent", agent_name: "plain" })).json(),
     );
@@ -141,9 +141,14 @@ describePg("trial keys over POST /v1/api-keys (ADR-005 §10, real Postgres)", ()
       await (await make(b, { kind: "agent", agent_name: "off", trial: false })).json(),
     );
     const human = CreateApiKeyResponse.parse(await (await make(b, { kind: "human" })).json());
-    expect([plain.expires_at, off.expires_at, human.expires_at]).toEqual([null, null, null]);
+    expect([plain.expires_at, off.expires_at, human.expires_at]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
     const list = ListApiKeysResponse.parse(await (await req(b, "GET", "/v1/api-keys")).json());
-    expect(list.data.map((k) => k.expires_at)).toEqual([null, null, null]);
+    expect(list.data.map((k) => k.expires_at)).toEqual([undefined, undefined, undefined]);
+    expect(list.data.every((k) => !("expires_at" in k))).toBe(true);
   });
 
   it.each([
