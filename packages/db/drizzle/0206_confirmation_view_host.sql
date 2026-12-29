@@ -27,7 +27,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
                  WITH ORDINALITY AS c(v, n)),
          public.confirmation_agency_name(l.org_id),
          CASE WHEN l.withdraws IS NOT NULL THEN l.version END,
-         -- 0205: the host as signed, only when it is exactly a public host; a string and nothing else
+         -- 0206: the host as signed, only when it is exactly a public host; a string and nothing else
          CASE WHEN l.kind = 'action' AND p.core ->> 'type' = 'cms.publish_post'
                AND pg_catalog.jsonb_typeof(p.core #> '{target,host}') = 'string'
                AND public.receipt_public_host(p.core #>> '{target,host}') = p.core #>> '{target,host}'

@@ -1440,8 +1440,15 @@
     {
       "idx": 205,
       "version": "7",
-      "when": 1798483477329,
-      "tag": "0205_confirmation_view_host",
+      "when": 1798494262910,
+      "tag": "0205_wallet_lock_order",
+      "breakpoints": true
+    },
+    {
+      "idx": 206,
+      "version": "7",
+      "when": 1798494322910,
+      "tag": "0206_confirmation_view_host",
       "breakpoints": true
     }
   ]
