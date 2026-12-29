@@ -187,7 +187,10 @@ session can do is block these settings for the day, not the person's sign-in.
      lets up to 10 tries fall across a boundary; stated, as in ADR-005 §18.
    - **20 app-code tries a day** (a second counter of the same bucket class; **every** try counts, right
      or wrong, because the count is made in call (a) before the code is compared): when spent, every app
-     code is `400 invalid_second_step` until the next day; the person uses a recovery code.
+     code is refused until the next day and the person uses a recovery code. **The answer is `429` with
+     `Retry-After` when the 5-in-15-minutes window is also over its limit, else `400
+invalid_second_step`** (the database counts both before it compares, and says which one is over;
+     the route does not tell the two refusals apart by anything else).
    - **5 tries per ticket**, then the ticket is dead (the sixth try on the same ticket is `400`; a sixth
      try on a second ticket is the `429` above). On a session route the ticket's count is replaced by
      the person's `second_step_session` count (§2.3); call (a) counts the fifth try and call (b) still
@@ -219,6 +222,10 @@ session can do is block these settings for the day, not the person's sign-in.
     its secret (as ADR-005a's session functions do), so an id seen in a log proves nothing.
 11. **A locked account** (ADR-005 §2.4) is refused at the first step as today and gets no ticket; it
     is checked again in call (b).
+12. **A request that carries a `ticket` ignores any session cookie it also carries** (the ticket and the
+    browser's second-step cookie are its only credential): a browser still holding a session, for
+    example of the same person before the account began to require the step, can finish a `setup`
+    ticket. The two credentials are never both read, so neither can borrow the other's person.
 
 ### 2.5 Recovery codes and a lost phone
 
@@ -422,7 +429,8 @@ secret_hash, code…, required)`, `two_step_reset(person, operator)`, and the ch
     is set only with a current code and only by the holder; `disable` is refused.
 13. An operator reset revokes every session, lists and revokes the human keys, sends the mail, and no
     route reaches it.
-14. An account locked, or a person deleted, between the steps gets no session at call (b).
+14. An account locked, or a person deleted, between the steps gets no session at call (b); the answer is
+    `403 account_locked` as at the first step (ADR-005 §2.4), the same for a right and a wrong code.
 15. An OAuth first step leaves **no** linked identity when the second step is never passed.
 16. `GET /v1/session` shows `second_step`; a client switch keeps it.
 17. No code, ticket, secret or recovery code is in a log line, an event, an error body or an
