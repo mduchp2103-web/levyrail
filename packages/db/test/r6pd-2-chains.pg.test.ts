@@ -2,7 +2,7 @@
 // of one another, in chains of three, in actions and in verifications; and a person's action key,
 // through a real erasure (lock_account, erase_account). Two orgs each time: B is never touched.
 //
-// Why the chains are three long (erasure_redact_keys, 0205). Rows r1 (oldest), r2, r3 (newest) hold
+// Why the chains are three long (erasure_redact_keys, 0206). Rows r1 (oldest), r2, r3 (newest) hold
 // "name", erased:<r1>, erased:<r2>. The first loop takes the two that look like a tombstone:
 //  * newest first: r3 -> erased:<r3> (free), which frees erased:<r2>; r2 -> erased:<r2>, which frees
 //    erased:<r1>; the bulk statement then writes r1 -> erased:<r1>. No collision.
