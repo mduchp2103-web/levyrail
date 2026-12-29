@@ -13,7 +13,7 @@ function sameSecret(a: string, b: string): boolean {
 
 /**
  * Telegram: `X-Telegram-Bot-Api-Secret-Token` is a shared secret, not a signature: it proves the
- * sender but not freshness, so the route also processes each `update_id` once.
+ * sender but not freshness. A replay does nothing twice: a link code and a prompt each work once.
  */
 export function verifyTelegramSecret(header: string | undefined, secret: string): boolean {
   if (secret === "" || header === undefined || header === "") return false;
