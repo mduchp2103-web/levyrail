@@ -115,7 +115,17 @@ export function createFakeAccountApi(
         const sent: Record<string, unknown> = body;
         if (sent.sandbox !== undefined && (sent.kind !== "agent" || sent.sandbox !== true))
           throw problem(400, "validation_failed");
-        if (a.keys.filter((k) => k.revoked_at === null).length >= maxKeys)
+        // ADR-005 §10: `trial` is a boolean, on an agent key only.
+        if (sent.trial !== undefined && (sent.kind !== "agent" || typeof sent.trial !== "boolean"))
+          throw problem(400, "validation_failed");
+        // ADR-005 §10 item 5: a live key is not revoked and not expired.
+        if (
+          a.keys.filter(
+            (k) =>
+              k.revoked_at === null &&
+              (k.expires_at == null || Date.parse(k.expires_at) > now().getTime()),
+          ).length >= maxKeys
+        )
           throw problem(409, "key_limit_reached");
         serial += 1;
         const tag = serial.toString(36).padStart(8, "0");
@@ -129,6 +139,11 @@ export function createFakeAccountApi(
           scopes: body.kind === "agent" ? AGENT_SCOPES : HUMAN_SCOPES,
           created_at: now().toISOString(),
           revoked_at: null,
+          // ADR-005 §10: a trial agent key stops working 24 hours after it is made.
+          expires_at:
+            body.kind === "agent" && body.trial === true
+              ? new Date(now().getTime() + 24 * 3600_000).toISOString()
+              : null,
         };
         a.keys.push(created);
         // The secret exists in this answer only; the fake keeps the public part, like the server.

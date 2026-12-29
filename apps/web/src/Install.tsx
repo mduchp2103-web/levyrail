@@ -21,8 +21,9 @@ const keyName = (at: Date) => `install-${at.toISOString().slice(0, 19).replace(/
  * "Install in two minutes" (docs/debut/install-spec.md §3.1, §3.4). One button makes an agent key and
  * puts one block of text on the clipboard for the agent the person already uses. The key is made when the
  * button is pressed, lives in this function's memory for the length of the press and is never rendered,
- * stored or put in an address. Every press makes a new key (the page says so); the way out of a
- * pasted key is to revoke it on the keys page, and the page says that next to the button.
+ * stored or put in an address. Every press makes a new key (the page says so); the key stops
+ * working 24 hours after it was made (ADR-005 §10) and can be revoked sooner on the keys page, and
+ * the page says both next to the button.
  * `endpoint` is the remote MCP service's address; without one (not deployed) there is no button.
  */
 export function Install({
@@ -44,7 +45,13 @@ export function Install({
     let text: string;
     try {
       if (endpoint === null) return;
-      const created = await api.createApiKey({ kind: "agent", agent_name: keyName(now()) });
+      // A trial key (ADR-005 §10): the server makes it stop working 24 hours after it is made,
+      // because this key lands in chat and clipboard history.
+      const created = await api.createApiKey({
+        kind: "agent",
+        agent_name: keyName(now()),
+        trial: true,
+      });
       try {
         text = installPrompt({
           endpoint,
@@ -125,7 +132,15 @@ export function Install({
               Paste only a prompt copied from your signed-in dashboard. A prompt from anywhere else,
               with another address or another package, is an attack.
             </li>
-            <li>Every press makes a new key and counts toward the key limit of this workspace.</li>
+            <li>
+              The key stops working 24 hours after you press the button. Revoke it earlier if you
+              are done sooner. To keep using Levyrail after that, make an agent key on the API keys
+              page and use it in your agent&apos;s settings in place of this one.
+            </li>
+            <li>
+              Every press makes a new key. It counts toward the key limit of this workspace for 24
+              hours, or until you revoke it.
+            </li>
             <li>
               The text asks the agent to keep the key in its own user-level settings, never in a
               project file, and not to approve for you. Whether an agent obeys cannot be tested
@@ -140,7 +155,7 @@ export function Install({
             The install prompt is on your clipboard. Paste it into your agent now; it is not shown
             again.
             {state.presses > 1 &&
-              " This press made a new key; the earlier one is still live until you revoke it."}
+              " This press made a new key; the earlier one is still live until you revoke it or its 24 hours end."}
           </p>
         )}
         {state.kind === "failed" && <p role="alert">{state.message}</p>}
