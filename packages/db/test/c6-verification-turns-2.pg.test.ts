@@ -150,4 +150,20 @@ describePg("claim_verification_job under parallel claimers (C-6, real Postgres)"
     expect((await w.claim(1, 60)).map((j) => j.org_id)).toEqual([b.org]);
     expect(await givenUp(spent)).toBe(1);
   });
+
+  it("a limit above the number of orgs takes a job of each first, then more rounds", async () => {
+    const [a, b] = await w.pair();
+    const ofA = await backlog(a, 3);
+    const ofB = await backlog(b, 1);
+
+    const claimed = await w.claim(4, 60);
+
+    expect(
+      claimed
+        .slice(0, 2)
+        .map((j) => j.verification_id)
+        .sort(),
+    ).toEqual([ofA[0], ofB[0]].sort());
+    expect(claimed.slice(2).map((j) => j.verification_id)).toEqual(ofA.slice(1));
+  });
 });
