@@ -85,6 +85,24 @@ describe("paths", () => {
 });
 
 describe("the address", () => {
+  it("the other relay headers of a caller are not forwarded either", async () => {
+    const names = [
+      "X-Forwarded-Host",
+      "X-Forwarded-Proto",
+      "X-Forwarded-Port",
+      "X-HTTP-Method-Override",
+      "Proxy-Connection",
+      "CF-Worker",
+    ];
+    await forward(
+      req("/v1/me", { headers: { ...EDGE, ...Object.fromEntries(names.map((n) => [n, "x"])) } }),
+      ENV,
+      upstream,
+    );
+    const got = only().headers;
+    for (const n of names) expect(got.has(n), n).toBe(false);
+  });
+
   it("a caller's own headers never reach upstream; the edge's address does", async () => {
     const forged = "192.0.2.77";
     const names = [

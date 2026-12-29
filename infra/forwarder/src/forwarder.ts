@@ -32,6 +32,13 @@ const NEVER_FORWARDED = [
   "x-client-ip",
   "x-forwarded-for",
   "x-real-ip",
+  // The API reads none of these; a caller's value is not relayed (defence in depth).
+  "x-forwarded-host",
+  "x-forwarded-proto",
+  "x-forwarded-port",
+  "x-http-method-override",
+  "proxy-connection",
+  "cf-worker",
   // Set by the HTTP client for the upstream's own host.
   "host",
   // Per connection. A caller's `Connection` could also name the two headers set below for removal.
