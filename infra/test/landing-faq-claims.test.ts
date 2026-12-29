@@ -22,8 +22,8 @@ const answers = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*
 const ld = answers.join(" ");
 
 const both = [
-  "After the action, Levyrail checks the result itself where it can read it back, and issues a receipt that says whether the work was verified or only reported by the agent.",
-  "Levyrail also verifies after: where it can read the outcome back, it does so itself, and each receipt says whether the result was verified or only reported by the agent.",
+  "After the action, Levyrail reads the result at the source where it can and gives a verdict in a receipt: verified, or only reported by the agent.",
+  "Levyrail also checks after: it reads the result at the source where it can and gives a verdict in each receipt, verified or only reported by the agent.",
   "A kill switch refuses every new action of an organisation at once and revokes the tokens already issued.",
   "every change is proposed, tested, and reviewed by a separate reviewer before it merges, and samples are audited after. Design decisions are recorded in writing.",
   "keeping payments within spending limits",
