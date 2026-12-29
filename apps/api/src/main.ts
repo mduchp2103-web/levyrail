@@ -50,6 +50,7 @@ import { type RoleGate, RoleGuardError, startRoleGate } from "./role-guard.js";
 import { slackOtherSecretsOf, slackSigningSecretOf } from "./routes/slack-webhook.js";
 import { StartupError, checkApiStartup } from "./startup.js";
 import { VerifyHashKeyError, verifyHashKeyFromEnv } from "./verification-ports.js";
+import { errorClassName } from "./error-class-name.js";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -271,7 +272,7 @@ export function createPool(
     idle_in_transaction_session_timeout: idleInTransactionMs(config),
   });
   const report = (e: unknown) => {
-    log(`database pool error: ${e instanceof Error ? e.name : "error"}`);
+    log(`database pool error: ${errorClassName(e)}`);
   };
   pool.on("error", report);
   keepClientErrorListener(pool, report);
@@ -325,7 +326,7 @@ export function createAuthPool(
     ...(auth.authDatabaseUrl === null ? { options: "-c role=levyrail_auth" } : {}),
   });
   const report = (e: unknown) => {
-    log(`auth database pool error: ${e instanceof Error ? e.name : "error"}`);
+    log(`auth database pool error: ${errorClassName(e)}`);
   };
   pool.on("error", report);
   keepClientErrorListener(pool, report);
@@ -469,7 +470,7 @@ async function startApi(
     },
     // Never the error itself: it may carry a connection string or a row.
     error: (message: string, e?: unknown) => {
-      console.error(`${message}: ${e instanceof Error ? e.name : "error"}`);
+      console.error(`${message}: ${errorClassName(e)}`);
     },
   };
   // The published anchor addresses (ADR-023 §5.4). Unset: the route answers 503 and nothing is said.
