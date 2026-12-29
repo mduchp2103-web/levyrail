@@ -6062,7 +6062,7 @@ export const receiptConfirmations = pgTable(
     /** SHA-256 of the confirmed version's signed payload. Null only once the org is erased. */
     receiptPayloadSha256: bytea("receipt_payload_sha256"),
     party: text("party").notNull(),
-    /** How it reached Levyrail, as the signed payload says it (§9). The trigger writes it, no caller. */
+    /** How it reached Levyrail, as the signed payload says it (§9). The trigger writes it, no function names it. */
     channel: text("channel").notNull(),
     withdraws: uuid("withdraws").references((): AnyPgColumn => receiptConfirmations.id),
     /** The agency person's user in the client org; null for the client. */

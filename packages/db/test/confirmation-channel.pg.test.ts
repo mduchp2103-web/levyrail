@@ -111,24 +111,26 @@ describePg("the stored channel of a confirmation (real Postgres)", () => {
       const next = rows[0]?.d.replace("'email_link'", "'agency_registered_email'") ?? "";
       expect(next).toContain("'agency_registered_email'");
       await c.query(next);
-      // a row through that trigger alone; the word the INSERT names is not taken
-      await c.query("alter table receipt_confirmations disable trigger all");
-      await c.query(
-        "alter table receipt_confirmations enable trigger receipt_confirmations_channel",
-      );
-      const id = randomUUID();
-      await c.query(
-        `insert into receipt_confirmations (id, org_id, action_id, receipt_version, receipt_payload_sha256,
-           party, request_id, confirmed_at, channel)
-         values ($1, $2, $3, 1, $4, 'client', $5, now(), 'email_link')`,
-        [id, ORGS[0], randomUUID(), randomBytes(32), randomUUID()],
-      );
+      // As a copy of a table is loaded: the triggers are off, but for this one.
+      await c.query("set local session_replication_role = replica");
+      const [id, old] = [randomUUID(), randomUUID()];
+      const insert = (row: string, channel: string | null) =>
+        c.query(
+          `insert into receipt_confirmations (id, org_id, action_id, receipt_version, receipt_payload_sha256,
+             party, request_id, confirmed_at, channel)
+           values ($1, $2, $3, 1, $4, 'client', $5, now(), $6)`,
+          [row, ORGS[0], randomUUID(), randomBytes(32), randomUUID(), channel],
+        );
+      await insert(id, null);
+      await insert(old, "email_link");
       const said = await c.query<{ id: string; c: string; payload: string }>(
         `select id, confirmation_payload_core(id)->>'channel' as c,
                 receipt_jcs(confirmation_payload_core(id)) as payload from receipt_confirmations order by id`,
       );
       expect(said.rows.find((r) => r.id === id)?.c).toBe("agency_registered_email");
-      expect(said.rows.filter((r) => r.id !== id).map((r) => r.payload)).toEqual(
+      // a copied row keeps the channel it was signed with
+      expect(said.rows.find((r) => r.id === old)?.c).toBe("email_link");
+      expect(said.rows.filter((r) => r.id !== id && r.id !== old).map((r) => r.payload)).toEqual(
         was.map((r) => r.payload),
       );
     } finally {

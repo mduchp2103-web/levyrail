@@ -7,12 +7,13 @@ ALTER TABLE "receipt_confirmations" ADD COLUMN "channel" text NOT NULL
   GENERATED ALWAYS AS (CASE "party" WHEN 'agency' THEN 'session' ELSE 'email_link' END) STORED;--> statement-breakpoint
 ALTER TABLE "receipt_confirmations" ALTER COLUMN "channel" DROP EXPRESSION;--> statement-breakpoint
 ALTER TABLE "receipt_confirmations" ADD CONSTRAINT "receipt_confirmations_channel" CHECK (CASE "receipt_confirmations"."party" WHEN 'agency' THEN "receipt_confirmations"."channel" = 'session' WHEN 'client' THEN "receipt_confirmations"."channel" IN ('email_link', 'agency_registered_email') END);--> statement-breakpoint
--- The one place that says which channel a new row has; what an INSERT names is not taken. A client's
+-- The one place that says which channel a new row has: no function names one. A row that comes with its
+-- channel is a copy of an old row (a restore, a replica) and keeps it, for its signed bytes. A client's
 -- becomes `agency_registered_email` in a later migration, after the release of both SDKs that verify it.
 CREATE FUNCTION receipt_confirmations_channel() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
-  NEW.channel := CASE NEW.party WHEN 'agency' THEN 'session' ELSE 'email_link' END;
+  NEW.channel := coalesce(NEW.channel, CASE NEW.party WHEN 'agency' THEN 'session' ELSE 'email_link' END);
   RETURN NEW;
 END
 $$;
