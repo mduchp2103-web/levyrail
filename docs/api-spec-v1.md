@@ -2702,6 +2702,14 @@ is built by copying an allowlist, never by deleting from the private receipt:
 | `signatures`, `unsigned_reason` | The action's own signatures and whether its current content is signed (§6.6d); `planned`: absent until signing runs on production                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `anchors`                       | Each signature's place in a day's Merkle tree and that tree's record on chain, salt included (§6.6e); `planned`: absent until production anchors on mainnet                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
+`confirmations` (ADR-034 §3.2, `planned`: absent until the projection serves it): the list of
+`GET /v1/actions/{id}/confirmations` (§6.6j), `{ "data", "state" }`, every row of this action's
+receipt. On a connector receipt that does not show its host (no `target`; `host_private`, §6.6d,
+is one) it is instead an array of `{ "as", "confirmed_at", "status",
+"address_changed_since_confirmation" }`, one per confirmation, signed or not: no JWS and no anchor
+entry, since a confirmation's JWS holds a hash of the payload that names the owner's host. No
+person and no address in either form.
+
 Never: tenant, user, agent or key ids, payload, cost, policy, request headers, credentials. A
 **connector receipt** (ADR-037 §3, `planned`: every shown check is `connector_read`) adds exactly
 `provider` (the prefix of `type`), `verification.status` (`VERIFIED`) and `evidence_level`
@@ -3018,6 +3026,12 @@ JWKS (RFC 7517) of this deployment's issuer only:
   `active`. It is an open set: a verifier treats a status it does not know as `revoked`, and a key
   of any other shape as absent. An `active` key may have an `activated_at` in the future: it is
   listed from `created_at`. Retired and revoked keys stay listed for ever.
+- A key of this document counts from its `activated_at` (ADR-018 §6, amended for C13-S1): until then
+  a verifier treats it as absent (`unknown_kid`), by the reader's own clock with five minutes
+  allowed, never by a time in the payload. A revoked key gives `key_revoked`, also one revoked
+  before its time. A saved copy needs no update once the time has passed. A key whose `activated_at`
+  is not an RFC 3339 time is absent. A key with no `activated_at` is taken as given; every key
+  Levyrail serves names one.
 - The verifier libraries never fetch this document on their own and never follow a URL in a JWS
   (ADR-018 §6); they take a saved copy and the issuer the caller expects.
 
@@ -3487,7 +3501,8 @@ an unknown one and a malformed id are the generic `404`.
 
 **Eligible** (read again at every public read): `done`, verdict `VERIFIED`, not a re-check
 (`rechecks_of` is `null`), signed by a key that is not revoked (with every key revoked the page is the `404`, and the same
-`public_id` answers again once the verification is signed again), and the org's content not erased.
+`public_id` answers again once the verification is signed again), and the org's content not erased;
+for `web.page_contains` also: its retention time has not passed (ADR-038 §2.6).
 Otherwise `"public": true` is `409 not_publishable`, a signature still `"pending"` included. When the database is busy (a lock or statement timeout, a serialisation failure or a
 deadlock), the answer is the retryable `503 service_unavailable` with `Retry-After: 1`, and
 nothing was written. A later
@@ -3513,8 +3528,10 @@ another tenant's: the **same generic `404`**. The body `PublicVerificationV1` is
 | `published_at`                                         | The `occurred_at` of the publishing row that stands (never `since`)                                                          |
 | `host`                                                 | Only for `web.page_contains`, and **not signed** (below)                                                                     |
 
-`host` (ADR-038 §2.5): the host of the checked address, lower case, an IDN in its `xn--` form,
-absent once the address is cleared. The signature covers a hash of the full address, not the host.
+For `web.page_contains`, `object_sha256` is the sha256 of `web:<url>` (ADR-038 §2.5), not of
+`<provider>:<id>`. `host` (ADR-038 §2.5): the host of the checked address, lower case, an IDN in
+its `xn--` form, absent once the address is cleared. The signature covers a hash of the full
+address, not the host.
 
 Never: `external`, `expected`, the object's id or URL (a page check's `host` is the one exception), the account, or any tenant, client, user,
 agent, key or site id. Not in this version: `anchors` (none while anchoring is off, until January

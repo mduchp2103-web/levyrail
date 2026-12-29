@@ -18,10 +18,10 @@ from levyrail._anchor_onchain import (
     AnchorChainResult,
     AnchorChainVerdict,
     Post,
-    _rfc3339_ms,
     check_anchor_chain_options,
     check_anchor_on_chain,
 )
+from levyrail._rfc3339 import _rfc3339_ms
 from levyrail._verify_receipt import LEVYRAIL_ISSUER, SignatureResult, verify_receipt
 
 AnchoredSignatureResult = Literal[
