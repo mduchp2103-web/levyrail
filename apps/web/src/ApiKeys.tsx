@@ -367,15 +367,18 @@ export function ApiKeys({
                             : `expires in ${untilText(k.expires_at, now())}`}
                         </p>
                       )}
-                      <button
-                        type="button"
-                        disabled={busy || confirming !== null}
-                        onClick={() => {
-                          setConfirming(k.id);
-                        }}
-                      >
-                        Revoke
-                      </button>
+                      {/* An expired key is not revoked and has nothing left to revoke (ADR-005 §10). */}
+                      {(k.expires_at == null || Date.parse(k.expires_at) > now().getTime()) && (
+                        <button
+                          type="button"
+                          disabled={busy || confirming !== null}
+                          onClick={() => {
+                            setConfirming(k.id);
+                          }}
+                        >
+                          Revoke
+                        </button>
+                      )}
                     </>
                   )}
                 </td>

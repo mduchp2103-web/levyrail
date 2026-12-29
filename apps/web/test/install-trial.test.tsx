@@ -42,5 +42,9 @@ describe("the install prompt makes a trial key (ADR-005 §10)", () => {
     render(<Install api={api} endpoint={ENDPOINT} copy={() => Promise.resolve()} />);
     expect(document.body.textContent).toMatch(/stops working 24 hours after you press the button/i);
     expect(document.body.textContent).toMatch(/revoke it on the API keys page/i);
+    // C9's words: what to do after the 24 hours.
+    expect(document.body.textContent).toMatch(
+      /To keep using Levyrail after that, make an agent key on the API keys page and use it in your agent's settings in place of this one\./,
+    );
   });
 });

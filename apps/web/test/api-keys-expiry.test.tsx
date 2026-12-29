@@ -33,6 +33,9 @@ describe("the keys page shows when a trial key stops working (ADR-005 §10)", ()
     await screen.findByText(/^expired \d{1,2} \w{3} 20\d\d, \d\d:\d\d UTC/);
     expect(screen.queryByText(/^expires in /)).toBeNull();
     expect(screen.getAllByRole("row")).toHaveLength(3); // header + both keys
+    // The expired key has no Revoke button (it is not revoked; nothing is left to revoke); the
+    // ordinary key keeps its own.
+    expect(screen.getAllByRole("button", { name: "Revoke" })).toHaveLength(1);
   });
 
   it("the other workspace's page does not show it", async () => {

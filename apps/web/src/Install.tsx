@@ -134,7 +134,8 @@ export function Install({
             </li>
             <li>
               The key stops working 24 hours after you press the button. Revoke it earlier if you
-              are done sooner.
+              are done sooner. To keep using Levyrail after that, make an agent key on the API keys
+              page and use it in your agent&apos;s settings in place of this one.
             </li>
             <li>
               Every press makes a new key. It counts toward the key limit of this workspace for 24
@@ -154,7 +155,7 @@ export function Install({
             The install prompt is on your clipboard. Paste it into your agent now; it is not shown
             again.
             {state.presses > 1 &&
-              " This press made a new key; the earlier one is still live until it expires, 24 hours after it was made, or you revoke it."}
+              " This press made a new key; the earlier one is still live until you revoke it or its 24 hours end."}
           </p>
         )}
         {state.kind === "failed" && <p role="alert">{state.message}</p>}
