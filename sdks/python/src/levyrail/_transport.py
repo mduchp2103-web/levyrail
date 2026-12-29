@@ -303,7 +303,10 @@ class Transport:
             headers["Idempotency-Key"] = '"' + re.sub(r'([\\"])', r"\\\1", key) + '"'
         body = None
         if call.body is not None:
-            body = _dumps(call.body).encode()
+            try:
+                body = _dumps(call.body).encode()
+            except RecursionError:  # nothing was sent: a bad value, not an unknown outcome
+                raise ValueError("the body is nested too deeply") from None
         url = f"{self._base_url}{path}{'?' + query if query else ''}"
         return Prepared(call.method, url, headers, body, key, call.file)
 
@@ -476,9 +479,10 @@ class Transport:
         if ok:
             if not parsed or (text == "" and status != 204):
                 return invalid()
-            # Every JSON route answers an object (or a list); a bare null, number or string on a
-            # 200 is not an answer the SDK can hand to a caller (R6PY-5).
-            if text != "" and not isinstance(value, (dict, list)):
+            # Every JSON route of the API answers an object (checked against apps/api/openapi.json:
+            # no 2xx answer is an array); a list, or a bare null, number or string on a 200, is not
+            # an answer the SDK can hand to a caller (R6PY-5, R7-C16-1).
+            if text != "" and not isinstance(value, dict):
                 return invalid()
             return Ok(value)
 

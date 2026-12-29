@@ -60,7 +60,7 @@ describe("refusals take the focus", () => {
       render(<UsageAndSwitch api={api} />);
       await screen.findByTestId("org-switch");
       fireEvent.change(screen.getByLabelText(/^Reason/), { target: { value: "test" } });
-      const on = button("Switch on: refuse new proposals and tokens");
+      const on = button("Pause all agents");
       on.focus();
       fireEvent.submit(on);
       on.blur(); // a real browser drops the focus of the form hidden while saving

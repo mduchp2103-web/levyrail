@@ -1,6 +1,6 @@
 import { AUTH_ROLE_FUNCTIONS } from "@levyrail/db";
 import type pg from "pg";
-import { APP_ROLE, AUTH_ROLE, MigrateError } from "./config.js";
+import { APP_ROLE, AUTH_ROLE, MigrateError, OWNER_READ_ROLE } from "./config.js";
 
 /*
  * ADR-005a §2.1, §2.5 and §6 test 3: the REVIEWED list of sign-in functions is AUTH_ROLE_FUNCTIONS
@@ -19,7 +19,15 @@ export interface PrivilegeRoles {
    * of the runtime roles here: no sign-in function, no CREATE, no grant option.
    */
   readonly workerRoles?: readonly string[] | undefined;
+  /**
+   * ADR-005 §18: `levyrail_owner_read` and the owner page's login. They execute `owner_totals()` and
+   * hold nothing else; no other role here executes it.
+   */
+  readonly ownerReadRoles?: readonly string[] | undefined;
 }
+
+/** ADR-005 §18: the one function of the owner's page. */
+const OWNER_READ_FUNCTION = "public.owner_totals()";
 
 /**
  * ADR-022 §2.7: the functions of the public routes. The API's login calls them without a user
@@ -66,7 +74,8 @@ export async function checkPrivileges(c: pg.ClientBase, roles: PrivilegeRoles): 
     ...(roles.authRuntimeRole === undefined ? [] : [roles.authRuntimeRole]),
   ];
   const appRoles = [APP_ROLE, roles.runtimeRole, ...(roles.workerRoles ?? [])];
-  const everyRole = [...authRoles, ...appRoles];
+  const ownerReadRoles = roles.ownerReadRoles ?? [];
+  const everyRole = [...authRoles, ...appRoles, ...ownerReadRoles];
   const findings: string[] = [];
 
   const version = Number(
@@ -104,6 +113,35 @@ export async function checkPrivileges(c: pg.ClientBase, roles: PrivilegeRoles): 
     }
   }
 
+  // 1b. the owner page's function: its group runs it, and nobody else but its owner. The ACL is read,
+  //     so a role that this job does not know is found too; a NULL ACL is PUBLIC.
+  const totals = (
+    await c.query<{ oid: string | null }>("select to_regprocedure($1)::oid::text as oid", [
+      OWNER_READ_FUNCTION,
+    ])
+  ).rows[0]?.oid;
+  if (ownerReadRoles.length > 0) {
+    if (totals === null || totals === undefined)
+      findings.push(`function ${OWNER_READ_FUNCTION} does not exist`);
+    else {
+      const grantees = await c.query<{ role: string }>(
+        `select coalesce(r.rolname::text, 'PUBLIC') as role
+           from pg_proc p cross join aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+           left join pg_roles r on r.oid = a.grantee
+          where p.oid = $1::oid and a.grantee <> p.proowner order by 1`,
+        [totals],
+      );
+      const names = grantees.rows.map((x) => x.role);
+      if (!names.includes(OWNER_READ_ROLE))
+        findings.push(`${OWNER_READ_ROLE} cannot execute ${OWNER_READ_FUNCTION}`);
+      for (const role of new Set(names))
+        if (role !== OWNER_READ_ROLE)
+          findings.push(
+            `${role} can execute ${OWNER_READ_FUNCTION} (ADR-005 §18: only ${OWNER_READ_ROLE})`,
+          );
+    }
+  }
+
   // 2. every other function the auth roles can run: SECURITY DEFINER ones (any way, PUBLIC
   //    included) and any routine with an explicit grant, an aggregate too (its state function may
   //    be SECURITY DEFINER; F1 and the review of 3c).
@@ -113,17 +151,24 @@ export async function checkPrivileges(c: pg.ClientBase, roles: PrivilegeRoles): 
        join pg_namespace n on n.oid = p.pronamespace
        cross join pg_roles r
       where r.rolname = any($1::text[]) and ${isUserSchema}
-        and p.oid <> all($2::oid[])
+        and p.oid <> all(case when r.rolname = any($3::text[]) then $4::oid[] else $2::oid[] end)
         and ((p.prokind in ('f', 'p') and p.prosecdef and p.prorettype <> 'trigger'::regtype
               and has_function_privilege(r.oid, p.oid, 'EXECUTE'))
           or exists (select 1 from aclexplode(p.proacl) a
                       where a.grantee = r.oid and a.privilege_type = 'EXECUTE'))
       order by 1, 2`,
-    [authRoles, listed],
+    [
+      [...authRoles, ...ownerReadRoles],
+      listed,
+      ownerReadRoles,
+      totals === null || totals === undefined ? [] : [totals],
+    ],
   );
   for (const { role, sig } of others.rows)
     findings.push(
-      `${role} can execute function ${sig}, which is not on the reviewed sign-in list (ADR-005a §2.2: no other function)`,
+      ownerReadRoles.includes(role)
+        ? `${role} can execute function ${sig} (ADR-005 §18: ${OWNER_READ_FUNCTION} only)`
+        : `${role} can execute function ${sig}, which is not on the reviewed sign-in list (ADR-005a §2.2: no other function)`,
     );
 
   // 3. no privilege of the auth roles on any table, view, sequence or column (F2): table-level
@@ -140,7 +185,7 @@ export async function checkPrivileges(c: pg.ClientBase, roles: PrivilegeRoles): 
                    or has_any_column_privilege(r.oid, c.oid, $3)))
           or (c.relkind = 'S' and has_sequence_privilege(r.oid, c.oid, $4)))
       order by 2, 1`,
-    [authRoles, tablePrivileges, COLUMN_PRIVILEGES, SEQUENCE_PRIVILEGES],
+    [[...authRoles, ...ownerReadRoles], tablePrivileges, COLUMN_PRIVILEGES, SEQUENCE_PRIVILEGES],
   );
   for (const { role, obj, kind } of relations.rows)
     findings.push(
@@ -155,14 +200,14 @@ export async function checkPrivileges(c: pg.ClientBase, roles: PrivilegeRoles): 
       where r.rolname = any($1::text[])
         and exists (select 1 from aclexplode(m.lomacl) a where a.grantee in (0, r.oid))
       order by 2, 1`,
-    [authRoles],
+    [[...authRoles, ...ownerReadRoles]],
   );
   for (const { role, obj } of largeObjects.rows)
     findings.push(
       `${role} has privileges on large object ${obj} (ADR-005a §2.2: none; PUBLIC counts)`,
     );
 
-  // 4. no grant option anywhere for the four roles (F3). PostgreSQL refuses a grant option to
+  // 4. no grant option anywhere for any role checked here (F3). PostgreSQL refuses a grant option to
   //    PUBLIC ("grant options can only be granted to roles"), so PUBLIC cannot hold one.
   const grantable = await c.query<{ grantee: string; kind: string; obj: string }>(
     `with who as (select oid, rolname::text as name from pg_roles where rolname = any($1::text[]))

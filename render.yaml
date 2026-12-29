@@ -42,6 +42,10 @@ services:
     envVars:
       - key: LEVYRAIL_ENV
         value: production
+      # Room for more name lookups at once (F13-22). Read at process start; typed by hand in Render
+      # (a Blueprint Sync is never run, see above).
+      - key: UV_THREADPOOL_SIZE
+        value: "16"
       # The runtime login role (member of levyrail_app only), created by levyrail-migrate:
       # postgres://levyrail_runtime:<LEVYRAIL_RUNTIME_ROLE_PASSWORD>@<internal host>:5432/levyrail
       - key: DATABASE_URL
@@ -235,6 +239,10 @@ services:
     envVars:
       - key: LEVYRAIL_ENV
         value: production
+      # Room for more name lookups at once (F13-22). Read at process start; typed by hand in Render
+      # (a Blueprint Sync is never run, see above).
+      - key: UV_THREADPOOL_SIZE
+        value: "16"
       # The worker's own login role levyrail_worker_runtime (ADR-015 §2.4), same host and database as the API's,
       # the password of LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD on levyrail-migrate. Until the release that has
       # migration B of ADR-015 it is still the API's runtime login; after it the worker refuses to start on that.
@@ -473,6 +481,13 @@ services:
       # The name of that role, for the job's own checks and for roles-report (as for the auth login above).
       - key: LEVYRAIL_WORKER_RUNTIME_ROLE
         value: levyrail_worker_runtime
+      # The password of levyrail_owner_read_runtime, the login of the owner's page of totals (ADR-005 §18):
+      # another value than the three above, same rule. LEVYRAIL_OWNER_DATABASE_URL on the API carries
+      # it. Never set: the job makes no such login and passes, and the page stays off. Once a release has
+      # made the login, keep it set (or drop the role): roles-report refuses a member it does not expect. The
+      # page is switched off on the API (LEVYRAIL_OWNER_USER_ID), not here.
+      - key: LEVYRAIL_OWNER_READ_RUNTIME_ROLE_PASSWORD
+        sync: false
       - key: LEVYRAIL_SEED_DEMO
         value: "true"
       - key: LEVYRAIL_DEMO_BLOG_URL # the public demo blog, https://… (FOUNDER: domain and WordPress)

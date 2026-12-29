@@ -1,5 +1,5 @@
 // The comparison of a signed payload with the receipt a reader is shown (ADR-018 §6 "Against a
-// shown receipt", amended by #1388). It reads only the fields listed there, from either receipt
+// shown receipt", as amended). It reads only the fields listed there, from either receipt
 // shape, and names every field that differs. Off-line and pure: no network, no clock.
 import { SIGNED_RECEIPT_V2, type SignedCheck, type SignedReceiptPayload } from "./payload.js";
 
@@ -147,7 +147,7 @@ const privateChecksMatch = (receipt: unknown, checks: readonly SignedCheck[]): b
 const publicChecksMatch = (receipt: unknown, checks: readonly SignedCheck[]): boolean => {
   const shown = at(receipt, "verification", "checks");
   // A public receipt shows at least one passing check (spec §6.6): a page with no list, or an empty
-  // one, names no check the signature covers (F4-13).
+  // one, names no check the signature covers.
   if (!Array.isArray(shown) || shown.length === 0) return false;
   const want = new Set(signedKeys(checks));
   return shown.every((c) => {
@@ -190,7 +190,7 @@ export const compareReceipt = (
   const cmsPost = at(receipt, "type") === "cms.publish_post";
   // A connector receipt (it shows `provider` or `evidence_level`, ADR-037 §3) shows its
   // verification status, and its execution only once the action finished: the verification status
-  // must be there (ADR-018 §6, amended for F4-13), the execution is compared when shown.
+  // must be there (ADR-018 §6, as amended), the execution is compared when shown.
   const connector = isPublic && (at(receipt, "provider") !== undefined || shownLevel !== undefined);
   const showsExecution = !isPublic || cmsPost || execution !== undefined;
   const final = payload.execution.status === "SUCCEEDED" || payload.execution.status === "FAILED";
@@ -204,10 +204,15 @@ export const compareReceipt = (
   if (options?.fixedOnly !== true) {
     const v = payload.verification;
     const status = at(receipt, "verification", "status");
-    const showsStatus = !isPublic || cmsPost || connector || status !== undefined;
+    // A signed status that is not VERIFIED must be shown (ADR-018 §6): otherwise a page
+    // that drops `provider`, the level and the status together would match a signed FAILED,
+    // UNKNOWN or NOT_CHECKED on its passing checks alone. The API publishes a public receipt only
+    // for a VERIFIED action, so no honest page changes.
+    const showsStatus =
+      !isPublic || cmsPost || connector || v.status !== "VERIFIED" || status !== undefined;
     if (showsStatus) differ("verification.status", status === v.status);
     // The private receipt shows the level at its top; the public one inside `verification`, and
-    // only on a connector receipt: whenever it is shown, it is compared (F4-13).
+    // only on a connector receipt: whenever it is shown, it is compared.
     if (!isPublic)
       differ("verification.evidence_level", at(receipt, "evidence_level") === v.evidence_level);
     else if (shownLevel !== undefined)

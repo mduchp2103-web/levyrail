@@ -14,7 +14,7 @@ describe("the first-run card for /start", () => {
     render(<ActionQueue api={empty} />);
     await screen.findByText("No actions.");
     const region = screen.getByRole("region", { name: "What Levyrail does for your agents" });
-    const card = within(region).getAllByRole("listitem")[0] as HTMLElement;
+    const card = within(region).getAllByRole("listitem")[1] as HTMLElement;
     within(card).getByRole("heading", { name: "Approve before it runs" });
     expect(
       within(card).getByRole("link", { name: "Propose a first action" }).getAttribute("href"),

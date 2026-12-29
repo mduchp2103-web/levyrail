@@ -2,6 +2,7 @@ import { type Context, Hono } from "hono";
 import { connectorKeyFromEnv } from "@levyrail/db";
 import { type Env, credentialLimit } from "./auth.js";
 import { ipRateLimit } from "./auth/rate-limit.js";
+import { inFlightLimit } from "./in-flight-limit.js";
 import { registerE2eOutboxRoute } from "./auth/e2e-outbox.js";
 import {
   providersOn,
@@ -21,6 +22,7 @@ import { type ApiDeps, killSwitchBudgetMs } from "./deps.js";
 import { problemResponse } from "./problems.js";
 import { ERRORS_HEADER, ErrorCounter } from "./error-counter.js";
 import { SIGNIN_CODE_HEADER, SignInCodeCounter } from "./signin-code-counter.js";
+import { noStoreUnderV1 } from "./no-store.js";
 import { withSecurityHeaders } from "./security-headers.js";
 import { registerReadyRoute } from "./ready.js";
 import { registerActionWriteRoutes } from "./routes/actions.js";
@@ -52,6 +54,7 @@ import { registerEmailCheckRoutes } from "./routes/email-checks.js";
 import { registerNotificationSettingsRoutes } from "./routes/notification-settings.js";
 import { registerPolicyPreviewRoutes } from "./routes/policy-preview.js";
 import { registerOnboardingRoutes } from "./routes/onboarding.js";
+import { registerOwnerRoutes } from "./routes/owner.js";
 import { registerAgentVerifiedRateRoutes } from "./routes/agents-verified-rate.js";
 import { registerReportBrandingRoutes } from "./routes/report-branding.js";
 import { registerWebhookDeliveryRoutes } from "./routes/webhook-deliveries.js";
@@ -60,6 +63,7 @@ import { registerReportExportRoutes } from "./routes/report-export.js";
 import { registerClientRoutes } from "./routes/clients.js";
 import { registerReportRoutes } from "./routes/report.js";
 import { registerPlanReservationRoute } from "./routes/plan-reservations.js";
+import { publicCheckBudgetMs, registerPublicCheckRoutes } from "./routes/public-checks.js";
 import { registerConfirmationLinkRoutes } from "./routes/confirmation-link.js";
 import { registerPublicReceiptRoute } from "./routes/public-receipt.js";
 import { registerPublicVerificationRoute } from "./routes/public-verification.js";
@@ -103,6 +107,30 @@ export function createApp(deps: ApiDeps): Hono<Env> {
     if (out !== c.res) c.res = out;
   });
 
+  // ADR-005 §17: nothing under /v1 is stored by a cache unless its route says so. Same layer as the
+  // security headers, so the refusals and the 503s of the layers below carry it too.
+  app.use("*", noStoreUnderV1());
+
+  // ADR-005 §16 (L2-1): a ceiling on requests in flight, outside the time budget and every limiter,
+  // so that a refusal for load costs no database call and no counter write; a body is received first (point 6).
+  if (deps.maxInFlight !== undefined) {
+    const logger = deps.logger;
+    app.use(
+      "*",
+      inFlightLimit({
+        max: deps.maxInFlight,
+        ...(deps.bodyDeadlineMs === undefined ? {} : { bodyDeadlineMs: deps.bodyDeadlineMs }),
+        ...(logger === undefined
+          ? {}
+          : {
+              log: (m: string) => {
+                logger.error(m);
+              },
+            }),
+      }),
+    );
+  }
+
   // An answer to a live session names that session (`Levyrail-Session`, ADR-005 §9), whatever its
   // status: outside the time budget below, so the 503 of a request that ran out of time carries
   // it too.
@@ -120,7 +148,14 @@ export function createApp(deps: ApiDeps): Hono<Env> {
         ? setterBudgetMs
         : c.req.method === "POST" && c.req.path === "/v1/verifications"
           ? verifySyncBudgetMs(deps, timeoutMs)
-          : timeoutMs;
+          : c.req.method === "POST" && c.req.path === "/public/checks"
+            ? publicCheckBudgetMs(deps, timeoutMs)
+            : timeoutMs;
+    // The start of the request, for the steps that use part of the budget (ADR-005 §19).
+    (c as unknown as { set(key: string, ms: unknown): void }).set(
+      "requestStartedAt",
+      performance.now(),
+    );
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<"late">((resolve) => {
       timer = setTimeout(() => {
@@ -256,6 +291,8 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   // ADR-022 §4: one route, own gate (the human check); it answers 503 until that check is configured.
   if (deps.planReservations !== undefined)
     registerPlanReservationRoute(app as unknown as Hono, deps.planReservations);
+  // ADR-038: the check of a public page without an account; dark unless LEVYRAIL_PUBLIC_CHECK is `on`.
+  if (deps.publicChecks !== undefined) registerPublicCheckRoutes(app, deps.publicChecks);
   if (deps.e2eOutbox !== undefined) registerE2eOutboxRoute(app, deps.e2eOutbox);
   // The same secret and the same gate as the outbox; it also needs the per-IP settings it reports on.
   if (deps.e2eOutbox !== undefined && deps.rateLimit !== undefined)
@@ -366,6 +403,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerPolicyPreviewRoutes(app, deps);
   registerReportRoutes(app, deps);
   registerOnboardingRoutes(app, deps);
+  if (deps.owner !== undefined) registerOwnerRoutes(app, deps, deps.owner);
   registerAgentVerifiedRateRoutes(app, deps);
   registerPublicReceiptRoute(app, deps);
   registerPublicVerificationRoute(app, deps);
@@ -394,6 +432,16 @@ export function createApp(deps: ApiDeps): Hono<Env> {
       ...(deps.apiKey === undefined ? {} : { apiKey: deps.apiKey }),
       ...(deps.maxLiveKeys === undefined ? {} : { maxLiveKeys: deps.maxLiveKeys }),
       credentialLimit: (bucket) => credentialLimit(deps, bucket),
+      ...(deps.timeoutMs === undefined ? {} : { timeoutMs: deps.timeoutMs }),
+      ...(deps.logger?.info === undefined
+        ? {}
+        : {
+            logger: {
+              info: (message: string) => {
+                deps.logger?.info?.(message);
+              },
+            },
+          }),
     });
 
   app.notFound((c) => problemResponse(c, "not_found"));

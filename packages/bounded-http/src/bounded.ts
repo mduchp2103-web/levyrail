@@ -1,6 +1,6 @@
 import { lookup as dnsLookup } from "node:dns/promises";
 import type { IncomingMessage } from "node:http";
-import type { LookupFunction } from "node:net";
+import { type LookupFunction, isIP } from "node:net";
 import { request } from "node:https";
 import { classifyAddress, isMetadataAddress } from "./address.js";
 
@@ -32,6 +32,12 @@ export interface BoundedGetOptions {
    * the call throws. Default: the body is not read.
    */
   readonly errorBodyBytes?: number;
+  /** A further rule for every URL of the read, redirects included; a refused one is `blocked_host`. */
+  readonly acceptUrl?: (url: URL) => boolean;
+  /** Sent as `user-agent` to every URL of the read. Default: none is sent. */
+  readonly userAgent?: string;
+  /** Adds `facts` to a `response` (`AnswerFacts`). Default: none. */
+  readonly withFacts?: boolean;
   /** Development CA (tests, local stack); refused outside LEVYRAIL_ENV=development. */
   readonly ca?: string;
   readonly lookup?: (host: string) => Promise<{ address: string; family: number }[]>;
@@ -135,8 +141,34 @@ export type BoundedRead = Trace &
         readonly body: Buffer;
         /** With `keepHeaders` only. */
         readonly headers?: Readonly<Record<string, string>>;
+        /** With `withFacts` only. */
+        readonly facts?: AnswerFacts;
       }
   );
+
+/** What `keepHeaders` and `body` alone cannot say about an answer. */
+export interface AnswerFacts {
+  /** Names of `keepHeaders` sent more than once: left out of `headers`, yet not absent. */
+  readonly repeatedHeaders: readonly string[];
+  /**
+   * Whether the answer said where its body ends (a length or chunks). Without that, a connection cut
+   * half-way looks like a normal end.
+   */
+  readonly endKnown: boolean;
+  /** Whether the body was sent in another coding than chunks (`Transfer-Encoding: gzip, chunked`). */
+  readonly transferCoded: boolean;
+}
+
+const factsOf = (res: IncomingMessage, names: readonly string[]): AnswerFacts => ({
+  repeatedHeaders: names
+    .map((n) => n.toLowerCase())
+    .filter((n) => (res.headersDistinct[n]?.length ?? 0) > 1),
+  // Node reads a body by these two only, and has refused an answer with both.
+  endKnown:
+    res.headers["content-length"] !== undefined ||
+    /(^|,)\s*chunked\s*$/i.test(res.headers["transfer-encoding"] ?? ""),
+  transferCoded: !/^\s*(chunked)?\s*$/i.test(res.headers["transfer-encoding"] ?? ""),
+});
 
 /** The named headers of an answer, each as one string; absent or repeated ones are left out. */
 function kept(res: IncomingMessage, names: readonly string[] | undefined) {
@@ -268,11 +300,19 @@ async function bounded(
   try {
     for (let hop = 0; ; hop++) {
       const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
-      if (url.protocol !== "https:" || url.username || url.password || !opts.allowedHosts.has(host))
+      if (
+        url.protocol !== "https:" ||
+        url.username ||
+        url.password ||
+        !opts.allowedHosts.has(host) ||
+        opts.acceptUrl?.(url) === false
+      )
         throw new Stop("blocked_host");
       // The lookup counts against the same deadline as the request and the body.
+      // A host that is an address is checked itself (F16-25): the socket asks no lookup for it.
+      const literal = isIP(host);
       const addresses = await Promise.race([
-        lookup(host),
+        literal === 0 ? lookup(host) : [{ address: host, family: literal }],
         new Promise<never>((_, reject) => {
           if (signal.aborted) reject(new Stop("timeout"));
           signal.addEventListener(
@@ -309,6 +349,7 @@ async function bounded(
             headers: {
               ...opts.headers,
               accept,
+              ...(opts.userAgent !== undefined ? { "user-agent": opts.userAgent } : {}),
               ...(form === null
                 ? {}
                 : {
@@ -400,6 +441,7 @@ async function bounded(
         status,
         body: Buffer.concat(chunks),
         ...kept(res, opts.keepHeaders),
+        ...(opts.withFacts === true ? { facts: factsOf(res, opts.keepHeaders ?? []) } : {}),
       };
     }
   } catch (e) {

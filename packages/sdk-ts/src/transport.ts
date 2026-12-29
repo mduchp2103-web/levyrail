@@ -1,6 +1,6 @@
 /**
  * One request to the API and what came back (docs/api-spec-v1.md §1.6–§1.8). This file sends a
- * request once: it never sends one again. The loop that does, by `decideRetry`, is the next PR; this
+ * request once: it never sends one again. The loop that does is the client's, by `decideRetry`; this
  * hands it, for each attempt, either the value or the failure and the error to throw.
  *
  * What it keeps from going wrong (hard rule 5): the bearer key goes only to an https address (or
@@ -10,7 +10,7 @@
  *
  * `outcomeUnknown` (hard rule 5) is set for a request that changes state when: no answer came; a
  * 5xx, a 408 or a 499 is not the API's own (no `application/problem+json`: a proxy, a gateway); a 2xx
- * cannot be read; or the API answered 5xx with a code that does not say "nothing was written" (spec
+ * cannot be read or is no object; or the API answered 5xx with a code that does not say "nothing was written" (spec
  * §1.7, §1.8: only `cms_unavailable` and `kill_switch_busy` do). A 4xx problem is a refusal, and so is
  * any other bare 4xx.
  */
@@ -197,6 +197,24 @@ export function checkId(value: string): string {
   return value;
 }
 
+/**
+ * The body as JSON text, or a `TypeError`: a number that is not finite (`JSON.stringify` writes `null`,
+ * which is another action than the caller's), or nesting past what can be written.
+ */
+function bodyText(body: unknown): string {
+  try {
+    return JSON.stringify(body, (_key, v: unknown) => {
+      if (typeof v === "number" && !Number.isFinite(v))
+        throw new TypeError("a number that is not finite is not JSON");
+      return v;
+    });
+  } catch (e) {
+    if (e instanceof RangeError)
+      throw new TypeError("the body is nested too deeply, or too long", { cause: e });
+    throw e;
+  }
+}
+
 export function createTransport(options: TransportOptions | NoCredentialTransportOptions) {
   const apiKey = options.apiKey;
   // (`typeof`: `test` turns null into "null", which would pass and be sent as a key)
@@ -244,7 +262,7 @@ export function createTransport(options: TransportOptions | NoCredentialTranspor
       method: call.method,
       url: `${baseUrl}${path}${query === "" ? "" : `?${query}`}`,
       headers,
-      body: call.body === undefined ? undefined : JSON.stringify(call.body),
+      body: call.body === undefined ? undefined : bodyText(call.body),
       idempotencyKey: key,
       file: call.file,
     };
@@ -360,9 +378,10 @@ export function createTransport(options: TransportOptions | NoCredentialTranspor
     }
     // A 2xx is the answer, whatever it says: a 202 or an `UNKNOWN` outcome is a value to read, never
     // an error to retry (spec §1.8). One that is not JSON is not an answer to rely on, and an empty
-    // one is only a 204 (a proxy that cut a 200 short leaves nothing to rely on either).
+    // one is only a 204 (a proxy that cut a 200 short leaves nothing to rely on either). Every route
+    // answers an object: a bare list, `null`, number, text or boolean is not an answer.
     if (res.ok)
-      return parsed && (text !== "" || res.status === 204)
+      return parsed && (text === "" ? res.status === 204 : isRecord(json))
         ? { ok: true, value: json as T }
         : invalid();
 
