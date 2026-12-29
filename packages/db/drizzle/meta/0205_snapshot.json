@@ -1,5 +1,5 @@
 {
-  "id": "b43f81b2-4bfc-421d-b599-44cff333355e",
+  "id": "f09bb26d-8be4-4f93-9410-5be36d42ded5",
   "prevId": "00c5c715-bcd2-4b68-8b54-afa664894e89",
   "version": "7",
   "dialect": "postgresql",
@@ -2566,7 +2566,7 @@
       "checkConstraints": {
         "auth_events_kind_known": {
           "name": "auth_events_kind_known",
-          "value": "\"auth_events\".\"kind\" IN ('account_created', 'signed_in', 'signed_out', 'api_key_created', 'api_key_revoked', 'account_locked', 'account_unlocked', 'receipt_published', 'receipt_withdrawn', 'client_added', 'session_client_switched', 'user_linked', 'two_step_enabled', 'two_step_disabled', 'two_step_replaced', 'two_step_reset', 'recovery_codes_replaced', 'recovery_code_used', 'two_step_required_set', 'sessions_revoked')"
+          "value": "\"auth_events\".\"kind\" IN ('account_created', 'signed_in', 'signed_out', 'api_key_created', 'api_key_revoked', 'account_locked', 'account_unlocked', 'receipt_published', 'receipt_withdrawn', 'client_added', 'session_client_switched', 'user_linked')"
         },
         "auth_events_key_expiry_on_create": {
           "name": "auth_events_key_expiry_on_create",
@@ -10494,13 +10494,6 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
-        },
-        "require_two_step": {
-          "name": "require_two_step",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         }
       },
       "indexes": {},
@@ -10539,10 +10532,6 @@
         "organizations_holder_of_account": {
           "name": "organizations_holder_of_account",
           "value": "\"organizations\".\"holder_person_id\" IS NULL OR \"organizations\".\"kind\" = 'platform'"
-        },
-        "organizations_two_step_on_account": {
-          "name": "organizations_two_step_on_account",
-          "value": "\"organizations\".\"require_two_step\" = false OR \"organizations\".\"kind\" = 'platform'"
         }
       },
       "isRLSEnabled": false
@@ -11304,183 +11293,6 @@
         "people_email_format": {
           "name": "people_email_format",
           "value": "\"people\".\"email\" = lower(btrim(\"people\".\"email\")) AND octet_length(\"people\".\"email\") BETWEEN 3 AND 254 AND \"people\".\"email\" ~ '^[^@[:space:]]+@[^@[:space:]]+$' AND \"people\".\"email\" !~ '[[:cntrl:]\\u0085\\u00A0\\u1680\\u180E\\u2000-\\u200F\\u2028-\\u202F\\u205F\\u2060\\u3000\\uFEFF]'"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.person_recovery_codes": {
-      "name": "person_recovery_codes",
-      "schema": "",
-      "columns": {
-        "person_id": {
-          "name": "person_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "n": {
-          "name": "n",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "code_sealed": {
-          "name": "code_sealed",
-          "type": "bytea",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "key_id": {
-          "name": "key_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "used_at": {
-          "name": "used_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "person_recovery_codes_person_id_person_second_steps_person_id_fk": {
-          "name": "person_recovery_codes_person_id_person_second_steps_person_id_fk",
-          "tableFrom": "person_recovery_codes",
-          "tableTo": "person_second_steps",
-          "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "person_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "person_recovery_codes_person_id_n_pk": {
-          "name": "person_recovery_codes_person_id_n_pk",
-          "columns": [
-            "person_id",
-            "n"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "person_recovery_codes_n": {
-          "name": "person_recovery_codes_n",
-          "value": "\"person_recovery_codes\".\"n\" BETWEEN 1 AND 10"
-        },
-        "person_recovery_codes_sealed": {
-          "name": "person_recovery_codes_sealed",
-          "value": "octet_length(\"person_recovery_codes\".\"code_sealed\") BETWEEN 30 AND 200 AND \"person_recovery_codes\".\"key_id\" ~ '^[a-z0-9_-]{1,32}$'"
-        },
-        "person_recovery_codes_used": {
-          "name": "person_recovery_codes_used",
-          "value": "\"person_recovery_codes\".\"used_at\" IS NULL OR \"person_recovery_codes\".\"used_at\" >= \"person_recovery_codes\".\"created_at\""
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.person_second_steps": {
-      "name": "person_second_steps",
-      "schema": "",
-      "columns": {
-        "person_id": {
-          "name": "person_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "secret_sealed": {
-          "name": "secret_sealed",
-          "type": "bytea",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "secret_key_id": {
-          "name": "secret_key_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "enabled_at": {
-          "name": "enabled_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_step": {
-          "name": "last_step",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
-        "pending_sealed": {
-          "name": "pending_sealed",
-          "type": "bytea",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "pending_key_id": {
-          "name": "pending_key_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "pending_at": {
-          "name": "pending_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "person_second_steps_person_id_people_id_fk": {
-          "name": "person_second_steps_person_id_people_id_fk",
-          "tableFrom": "person_second_steps",
-          "tableTo": "people",
-          "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "person_second_steps_active": {
-          "name": "person_second_steps_active",
-          "value": "(\"person_second_steps\".\"secret_sealed\" IS NULL) = (\"person_second_steps\".\"secret_key_id\" IS NULL) AND (\"person_second_steps\".\"secret_sealed\" IS NULL) = (\"person_second_steps\".\"enabled_at\" IS NULL) AND (\"person_second_steps\".\"secret_sealed\" IS NULL OR octet_length(\"person_second_steps\".\"secret_sealed\") BETWEEN 40 AND 200)"
-        },
-        "person_second_steps_pending": {
-          "name": "person_second_steps_pending",
-          "value": "(\"person_second_steps\".\"pending_sealed\" IS NULL) = (\"person_second_steps\".\"pending_key_id\" IS NULL) AND (\"person_second_steps\".\"pending_sealed\" IS NULL) = (\"person_second_steps\".\"pending_at\" IS NULL) AND (\"person_second_steps\".\"pending_sealed\" IS NULL OR octet_length(\"person_second_steps\".\"pending_sealed\") BETWEEN 40 AND 200)"
-        },
-        "person_second_steps_key_ids": {
-          "name": "person_second_steps_key_ids",
-          "value": "(\"person_second_steps\".\"secret_key_id\" IS NULL OR \"person_second_steps\".\"secret_key_id\" ~ '^[a-z0-9_-]{1,32}$') AND (\"person_second_steps\".\"pending_key_id\" IS NULL OR \"person_second_steps\".\"pending_key_id\" ~ '^[a-z0-9_-]{1,32}$')"
-        },
-        "person_second_steps_last_step": {
-          "name": "person_second_steps_last_step",
-          "value": "\"person_second_steps\".\"last_step\" >= 0"
         }
       },
       "isRLSEnabled": false
@@ -15133,198 +14945,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.second_step_tickets": {
-      "name": "second_step_tickets",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "ticket_hash": {
-          "name": "ticket_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "browser_hash": {
-          "name": "browser_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "person_id": {
-          "name": "person_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "purpose": {
-          "name": "purpose",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "pending_provider": {
-          "name": "pending_provider",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "pending_subject": {
-          "name": "pending_subject",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tries": {
-          "name": "tries",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "consumed_at": {
-          "name": "consumed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "second_step_tickets_person_idx": {
-          "name": "second_step_tickets_person_idx",
-          "columns": [
-            {
-              "expression": "person_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "second_step_tickets_created_idx": {
-          "name": "second_step_tickets_created_idx",
-          "columns": [
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "second_step_tickets_person_id_people_id_fk": {
-          "name": "second_step_tickets_person_id_people_id_fk",
-          "tableFrom": "second_step_tickets",
-          "tableTo": "people",
-          "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "second_step_tickets_org_id_organizations_id_fk": {
-          "name": "second_step_tickets_org_id_organizations_id_fk",
-          "tableFrom": "second_step_tickets",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "second_step_tickets_user_of_org": {
-          "name": "second_step_tickets_user_of_org",
-          "tableFrom": "second_step_tickets",
-          "tableTo": "users",
-          "columnsFrom": [
-            "person_id",
-            "org_id"
-          ],
-          "columnsTo": [
-            "person_id",
-            "org_id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "second_step_tickets_ticket_hash_unique": {
-          "name": "second_step_tickets_ticket_hash_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "ticket_hash"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "second_step_tickets_ticket_hash_sha256": {
-          "name": "second_step_tickets_ticket_hash_sha256",
-          "value": "\"second_step_tickets\".\"ticket_hash\" ~ '^[0-9a-f]{64}$'"
-        },
-        "second_step_tickets_browser_hash_sha256": {
-          "name": "second_step_tickets_browser_hash_sha256",
-          "value": "\"second_step_tickets\".\"browser_hash\" ~ '^[0-9a-f]{64}$'"
-        },
-        "second_step_tickets_purpose": {
-          "name": "second_step_tickets_purpose",
-          "value": "\"second_step_tickets\".\"purpose\" IN ('verify', 'setup')"
-        },
-        "second_step_tickets_identity": {
-          "name": "second_step_tickets_identity",
-          "value": "(\"second_step_tickets\".\"pending_provider\" IS NULL) = (\"second_step_tickets\".\"pending_subject\" IS NULL)"
-        },
-        "second_step_tickets_times": {
-          "name": "second_step_tickets_times",
-          "value": "\"second_step_tickets\".\"expires_at\" > \"second_step_tickets\".\"created_at\" AND \"second_step_tickets\".\"expires_at\" <= \"second_step_tickets\".\"created_at\" + interval '15 minutes' AND (\"second_step_tickets\".\"consumed_at\" IS NULL OR \"second_step_tickets\".\"consumed_at\" >= \"second_step_tickets\".\"created_at\")"
-        },
-        "second_step_tickets_tries": {
-          "name": "second_step_tickets_tries",
-          "value": "\"second_step_tickets\".\"tries\" BETWEEN 0 AND 5"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.sessions": {
       "name": "sessions",
       "schema": "",
@@ -15380,18 +15000,6 @@
         "revoked_at": {
           "name": "revoked_at",
           "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "second_step_at": {
-          "name": "second_step_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "second_step_via": {
-          "name": "second_step_via",
-          "type": "text",
           "primaryKey": false,
           "notNull": false
         }
@@ -15476,10 +15084,6 @@
         "sessions_secret_hash_sha256": {
           "name": "sessions_secret_hash_sha256",
           "value": "\"sessions\".\"secret_hash\" ~ '^[0-9a-f]{64}$'"
-        },
-        "sessions_second_step": {
-          "name": "sessions_second_step",
-          "value": "(\"sessions\".\"second_step_at\" IS NULL) = (\"sessions\".\"second_step_via\" IS NULL) AND (\"sessions\".\"second_step_via\" IS NULL OR \"sessions\".\"second_step_via\" IN ('app', 'recovery'))"
         },
         "sessions_ip_hmac_sha256": {
           "name": "sessions_ip_hmac_sha256",

@@ -1893,6 +1893,9 @@ export const sessions = pgTable(
     revokedAt: tstz("revoked_at"),
     // ADR-041 §2.8 (proposed): the second step that made the session; null when none was passed.
     secondStepAt: tstz("second_step_at"),
+    // ADR-041 §2.8: the database time of the sign-in that this session descends from; a client
+    // switch copies it. Null for sessions made before it existed.
+    signedInAt: tstz("signed_in_at"),
     secondStepVia: text("second_step_via"),
   },
   (t) => [

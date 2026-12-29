@@ -1440,8 +1440,15 @@
     {
       "idx": 205,
       "version": "7",
-      "when": 1798531288735,
-      "tag": "0205_second_step",
+      "when": 1798494262910,
+      "tag": "0205_wallet_lock_order",
+      "breakpoints": true
+    },
+    {
+      "idx": 206,
+      "version": "7",
+      "when": 1798531808320,
+      "tag": "0206_second_step",
       "breakpoints": true
     }
   ]
