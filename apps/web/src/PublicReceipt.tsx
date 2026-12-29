@@ -77,6 +77,8 @@ function providerOf(r: PublicReceipt): string | null {
 }
 
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/;
+/** `undone.at` as the contract reads it (`z.iso.datetime()`): any number of fraction digits. */
+const UNDONE_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
 /**
  * What each check read, in words (C3's wording 8010028802, spec §3): the line describes the check,
  * not its outcome, since every listed check passed. An unknown code shows as itself.
@@ -87,8 +89,8 @@ function checkLine(check: string, at: string): string {
 }
 
 /** A strict UTC instant that `absoluteUtc()` can write for people; anything else shows as given. */
-function isInstant(t: string): boolean {
-  if (!INSTANT.test(t) || Number.isNaN(Date.parse(t))) return false;
+function isInstant(t: string, pattern: RegExp = INSTANT): boolean {
+  if (!pattern.test(t) || Number.isNaN(Date.parse(t))) return false;
   // A date the calendar does not have (30 Feb, 31 Apr, T24:00) is rolled over by `Date.parse`,
   // not refused: it must read back as itself (C10 T18), as in receipt-verdict.ts.
   return new Date(Date.parse(t)).toISOString().slice(0, 19) === t.slice(0, 19);
@@ -101,9 +103,10 @@ function undoneAtOf(r: PublicReceipt): string | null {
   // As strict as the contract (`{ at }` and nothing else, #2870): a value it would refuse, such as
   // one that also names a person, shows no line.
   const u = r.undone;
-  if (typeof u !== "object" || u === null || Object.keys(u).join() !== "at") return null;
+  if (typeof u !== "object" || u === null || Array.isArray(u) || Object.keys(u).join() !== "at")
+    return null;
   const t = field(u, "at");
-  return typeof t === "string" && isInstant(t) ? t : null;
+  return typeof t === "string" && isInstant(t, UNDONE_INSTANT) ? t : null;
 }
 function closedAtOf(r: PublicReceipt): string | null {
   const t = field(r.execution, "closed_at");
@@ -137,7 +140,8 @@ function UtcTime({ at }: { at: string }) {
 /** The UTC date of an instant only ("29 Dec 2026"): ADR-020 §13 item 2 shows no time of an undo. */
 function UtcDate({ at }: { at: string }) {
   const text = absoluteUtc(at);
-  return <time dateTime={at}>{text.slice(0, text.indexOf(","))}</time>;
+  // The date only, in the markup too: the time of the undo never reaches the page.
+  return <time dateTime={at.slice(0, 10)}>{text.slice(0, text.indexOf(","))}</time>;
 }
 
 type State =
