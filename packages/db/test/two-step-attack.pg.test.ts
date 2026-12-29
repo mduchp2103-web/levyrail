@@ -83,12 +83,20 @@ describePg("customers' second sign-in step: attacks (real Postgres)", () => {
     asAuth(
       sql`select two_step_begin(${sid}::uuid, ${secret}, ${sealed()}, ${KEY}, ${step}::bigint, ${rec}::int)`,
     );
-  const confirm = async (sid: string, secret: string, step: number) =>
-    (
+  /** The call with the pending secret whose code was compared, or with the stored one of the session's person. */
+  const confirm = async (sid: string, secret: string, step: number, pending?: Buffer) => {
+    const [stored] = await queryRows<{ p: Buffer }>(
+      pgx.admin,
+      sql`select x.pending_sealed as p from person_second_steps x join sessions s on s.person_id = x.person_id
+           where s.id = ${sid}::uuid`,
+    );
+    return (
       await one<{ ok: boolean }>(
-        sql`select two_step_confirm(${sid}::uuid, ${secret}, ${step}::bigint, ${pgBytes(tenCodes())}::bytea[], ${KEY}) as ok`,
+        sql`select two_step_confirm(${sid}::uuid, ${secret}, ${pending ?? stored?.p}, ${step}::bigint,
+              ${pgBytes(tenCodes())}::bytea[], ${KEY}) as ok`,
       )
     )?.ok;
+  };
   const tryT = (t: { ticket: string; browser: string }, kind = "app", purpose = "verify") =>
     one<{ status: string; ticket_id: string | null; db_step: string | null }>(
       sql`select * from second_step_try(${t.ticket}, ${t.browser}, ${purpose}, ${kind})`,
@@ -202,12 +210,13 @@ describePg("customers' second sign-in step: attacks (real Postgres)", () => {
     const sid = s.session_id ?? "";
     await begin(sid, s.secret);
     // Call (a): the API is given this pending secret and compares the person's code with it.
-    const a = await one<{ p: string }>(
-      sql`select md5(pending_sealed) as p from two_step_code_try(${sid}::uuid, ${s.secret}, 'app')`,
+    const a = await one<{ b: Buffer; p: string }>(
+      sql`select pending_sealed as b, md5(pending_sealed) as p from two_step_code_try(${sid}::uuid, ${s.secret}, 'pending')`,
     );
     // A second begin (another tab, or an intruder's fresh session) replaces it before call (b).
     await begin(sid, s.secret);
-    const ok = await confirm(sid, s.secret, await dbStep());
+    const ok = await confirm(sid, s.secret, await dbStep(), a?.b);
+    expect(a?.p).toMatch(/^[0-9a-f]{32}$/);
     if (ok === true) expect(await enabled(s.person_id)).toBe(a?.p);
   });
 
