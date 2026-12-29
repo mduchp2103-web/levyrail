@@ -1,0 +1,397 @@
+<!doctype html>
+<!-- The reference rendering of summary.pdf (docs/design/pdf/summary-pdf.md). Print to A4 from a
+     browser. ?pack=private (default) or ?pack=public. Sample data only; system fonts, so line
+     breaks are indicative. The sample receipt is public, so both packs show the QR. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Receipt 4f7c2a90-1b3e-4d5a-9c8e-2f6b1a0d7e31: summary</title>
+    <style>
+      @page {
+        size: A4;
+        margin: 48pt 48pt 72pt;
+        @bottom-left {
+          content: "Receipt 4f7c2a90-1b3e-4d5a-9c8e-2f6b1a0d7e31 · State as of 25 Dec 2026, 08:10 UTC · Page "
+            counter(page) " of " counter(pages);
+          font:
+            7.5pt/10pt system-ui,
+            sans-serif;
+          color: #000;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        background: #fff;
+        color: #000;
+        font:
+          9.5pt/13pt system-ui,
+          "Segoe UI",
+          Roboto,
+          sans-serif;
+      }
+      body {
+        margin: 0;
+      }
+      @media screen {
+        body {
+          width: 595pt;
+          margin: 16pt auto;
+          padding: 48pt;
+          outline: 1px solid #999;
+        }
+      }
+      .first {
+        border: 0.75pt solid #000;
+        padding: 8pt;
+        font-weight: 700;
+        font-size: 10pt;
+        line-height: 14pt;
+        margin: 0 0 16pt;
+      }
+      .top {
+        display: flex;
+        gap: 16pt;
+        align-items: flex-start;
+      }
+      .top > div:first-child {
+        flex: 1;
+        min-width: 0;
+      }
+      h1 {
+        font-size: 18pt;
+        line-height: 22pt;
+        margin: 0 0 6pt;
+      }
+      .sub {
+        margin: 0;
+      }
+      .verdict {
+        display: inline-block;
+        border: 0.75pt solid #000;
+        padding: 0 4pt;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        margin-right: 6pt;
+      }
+      .qr {
+        width: 88pt;
+        text-align: center;
+        font:
+          7.5pt/10pt ui-monospace,
+          Menlo,
+          monospace;
+        word-break: break-all;
+      }
+      .qr svg {
+        width: 88pt;
+        height: 88pt;
+        display: block;
+      }
+      h2 {
+        font-size: 11pt;
+        line-height: 14pt;
+        margin: 20pt 0 6pt;
+        break-after: avoid;
+      }
+      dl {
+        display: grid;
+        grid-template-columns: 150pt 1fr;
+        gap: 4pt 0;
+        margin: 0;
+      }
+      dt {
+        font-weight: 700;
+      }
+      dd {
+        margin: 0;
+      }
+      .num {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      dd.num {
+        text-align: left;
+      }
+      td.mono,
+      td.hash-cell,
+      th.hash {
+        padding-left: 12pt;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      thead {
+        display: table-header-group;
+      }
+      tr {
+        break-inside: avoid;
+      }
+      th {
+        font-size: 8pt;
+        line-height: 11pt;
+        text-align: left;
+        border-bottom: 0.75pt solid #000;
+        padding: 3pt 6pt 3pt 0;
+      }
+      td {
+        border-bottom: 0.5pt solid #999;
+        padding: 4pt 6pt 4pt 0;
+        vertical-align: top;
+      }
+      th.num,
+      td.num {
+        text-align: right;
+        padding-right: 0;
+      }
+      .mono {
+        font:
+          7.5pt/10pt ui-monospace,
+          Menlo,
+          Consolas,
+          monospace;
+        white-space: nowrap;
+      }
+      .path {
+        font:
+          7.5pt/10pt ui-monospace,
+          Menlo,
+          Consolas,
+          monospace;
+        overflow-wrap: anywhere;
+      }
+      .hist {
+        display: block;
+        font-size: 9pt;
+      }
+      .note {
+        margin: 6pt 0 0;
+        font-size: 8pt;
+        line-height: 11pt;
+      }
+      ul.not {
+        margin: 0;
+        padding-left: 14pt;
+      }
+      body.public .only-private {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <p class="first">This summary is a copy. The proof is in the signed files of this pack.</p>
+
+    <div class="top">
+      <div>
+        <h1>cms.publish_post</h1>
+        <p class="sub">
+          <span class="verdict">VERIFIED</span>Signed by Levyrail · key
+          <span class="mono">lr-2026-11</span> · Version 3
+        </p>
+      </div>
+      <div class="qr" role="img" aria-label="https://app.levyrail.com/r/Vb3kQ9xT2mLp8sWc4nRa1z">
+        <svg viewBox="0 0 29 29" shape-rendering="crispEdges" aria-hidden="true">
+          <rect width="29" height="29" fill="#fff" />
+          <path
+            d="M4 4h7v7H4zM18 4h7v7h-7zM4 18h7v7H4zM6 6h3v3H6zM20 6h3v3h-3zM6 20h3v3H6zM13 5h1v2h-1zM15 7h2v1h-2zM13 10h3v1h-3zM12 13h2v2h-2zM16 12h1v4h-1zM19 13h2v1h-2zM22 14h2v2h-2zM13 17h3v1h-3zM18 17h1v3h-1zM14 20h2v3h-2zM20 19h3v1h-3zM21 22h3v2h-3zM17 23h2v1h-2z"
+            fill="#000"
+            fill-rule="evenodd"
+          />
+        </svg>
+        app.levyrail.com/r/Vb3kQ9xT2mLp8sWc4nRa1z
+      </div>
+    </div>
+
+    <h2>Receipt</h2>
+    <dl>
+      <dt>Receipt id</dt>
+      <dd class="mono">4f7c2a90-1b3e-4d5a-9c8e-2f6b1a0d7e31</dd>
+      <dt>Target</dt>
+      <dd>blue-harbor.example.com, post 1204</dd>
+      <dt>Snapshot hash</dt>
+      <dd class="mono">16a0eeb0791b6c92451fd284dd9f599e0a7dbe7f6ebea6e2d2d06c7f74aec112</dd>
+      <dt>Evidence level</dt>
+      <dd>
+        Verified: Levyrail read the target itself, found what was declared, and stored the evidence
+      </dd>
+      <dt>Approved</dt>
+      <dd>24 Dec 2026, 21:36 UTC, by an approver</dd>
+      <dt>Executed</dt>
+      <dd>24 Dec 2026, 21:38 UTC</dd>
+      <dt>Verified</dt>
+      <dd>24 Dec 2026, 21:40 UTC</dd>
+      <dt class="only-private">Cost, reconciled</dt>
+      <dd class="only-private num">0.042118 USD</dd>
+    </dl>
+
+    <h2>Checks</h2>
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Check</th>
+          <th scope="col" style="width: 80pt">Result</th>
+          <th scope="col" class="num" style="width: 120pt">Checked at</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Page is public over HTTPS</td>
+          <td>Passed</td>
+          <td class="num">24 Dec 2026, 21:40 UTC</td>
+        </tr>
+        <tr>
+          <td>Title matches the approved draft</td>
+          <td>Passed</td>
+          <td class="num">24 Dec 2026, 21:40 UTC</td>
+        </tr>
+        <tr>
+          <td>Body matches the approved draft</td>
+          <td>Passed</td>
+          <td class="num">24 Dec 2026, 21:40 UTC</td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="note">Sample check words; the real ones come from the receipt page's map.</p>
+
+    <h2>Confirmations</h2>
+    <table>
+      <thead>
+        <tr>
+          <th scope="col" style="width: 80pt">Party</th>
+          <th scope="col">State</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Agency</td>
+          <td>
+            Confirmed by the agency, 24 Dec 2026, 22:05 UTC · version 3
+            <span class="hist"
+              >Withdrawn by the agency, 24 Dec 2026, 21:58 UTC · version 3 (confirmed 24 Dec 2026,
+              21:52 UTC)</span
+            >
+          </td>
+        </tr>
+        <tr>
+          <td>Client</td>
+          <td>
+            Confirmed through a link sent to the address the agency registered for the client, 25
+            Dec 2026, 08:10 UTC · version 3
+          </td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>Files in this pack</h2>
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">File</th>
+          <th scope="col" class="num" style="width: 52pt">Size</th>
+          <th scope="col" class="hash" style="width: 312pt">sha256</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="path">README.txt</td>
+          <td class="num">2 731</td>
+          <td class="mono">b01eeed0ec6fc4f4799e44c7b4084e649d6eee4f1aca52ac935553ff82108398</td>
+        </tr>
+        <tr>
+          <td class="path">anchors/2026-12-24.json</td>
+          <td class="num">1 206</td>
+          <td class="mono">cff920d608c6daea21df52bdaaf6cd72ad7c6c74e7d43c6e18b120b5d4ce7ff2</td>
+        </tr>
+        <tr>
+          <td class="path">anchors/2026-12-24.root</td>
+          <td class="num">32</td>
+          <td class="mono">46aa2b2ce410a79105cee800ae1a04eb728e1bee7367dddbfbcd0cefb2c07a80</td>
+        </tr>
+        <tr>
+          <td class="path">anchors/2026-12-24.tst</td>
+          <td class="num">3 977</td>
+          <td class="mono">c7b4d34ed63ed38d4a7cc78515aa1394a916ff9f61828ecf80996dd7881e5fb2</td>
+        </tr>
+        <tr>
+          <td class="path">confirmations/2c84e1a0-6f3b-4d97-b5e2-81a0c9d4f736.jws</td>
+          <td class="num">1 102</td>
+          <td class="mono">b7d1c97c6c505781c55c6b2075130ac9d99b627d90461e603180c52d2339416c</td>
+        </tr>
+        <tr>
+          <td class="path">confirmations/5b1e0c7a-3d92-4f18-a6e4-0b9c2d71e8c2.jws</td>
+          <td class="num">1 104</td>
+          <td class="mono">163d147ac76f408c4a41ff233649ad6246d197cd0ae722ff6e0f7276f6f57a2c</td>
+        </tr>
+        <tr>
+          <td class="path">confirmations/9d40e6b2-17a5-4c3f-8e01-5f2a9b6d047a.jws</td>
+          <td class="num">1 098</td>
+          <td class="mono">d0b6298bfe8299bf27c878241850db6cba20fc306d269b1101480e0a63b430cc</td>
+        </tr>
+        <tr>
+          <td class="path">confirmations/e07f3b51-9a2c-4e68-8d14-c6b05a2f9e13.jws</td>
+          <td class="num">1 131</td>
+          <td class="mono">ee4f0d6ee9302c9f718cceb9e303b5852d495d6d1965c82fd4537afb5a89ed8f</td>
+        </tr>
+        <tr class="only-private">
+          <td class="path">evidence/body_matches_draft.json</td>
+          <td class="num">1 912</td>
+          <td class="mono">dabacf4afe48580f8a6a63c7d8d257be4c498832158638488cd96521094f8fd1</td>
+        </tr>
+        <tr class="only-private">
+          <td class="path">evidence/page_public_https.json</td>
+          <td class="num">2 044</td>
+          <td class="mono">51711d36b91171283b6bc07bbde1939f2ead4ac5e87075df3fc45d1ae8f9b31d</td>
+        </tr>
+        <tr class="only-private">
+          <td class="path">evidence/title_matches_draft.json</td>
+          <td class="num">1 388</td>
+          <td class="mono">3205092987a879b6becda842b482ba7821f310af93fe1cf42a632df4f17a2a63</td>
+        </tr>
+        <tr>
+          <td class="path">jwks.json</td>
+          <td class="num">412</td>
+          <td class="mono">df89cd44d1b23c8cabe107fa1c0a5028e26036b8d97de2a4e933098ebaebf693</td>
+        </tr>
+        <tr>
+          <td class="path">receipt.json</td>
+          <td class="num">4 812</td>
+          <td class="mono">df9551fd455034c1deb59d62c2db6752ad74cf0116597781209807b5006337ca</td>
+        </tr>
+        <tr>
+          <td class="path">receipt.jws</td>
+          <td class="num">6 530</td>
+          <td class="mono">8ac4df2bc682ebe17707344f3144d55782769b0b4b7f53967f47838df5898cce</td>
+        </tr>
+        <tr class="only-private">
+          <td class="path">snapshot/body_matches_draft.json</td>
+          <td class="num">–</td>
+          <td class="hash-cell">Withheld from this pack</td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="note">
+      Sizes are in bytes. manifest.json lists this summary and manifest.jws signs that list, so this
+      summary cannot hold their hashes. It does not list itself.
+    </p>
+
+    <h2>What this summary does not show</h2>
+    <ul class="not">
+      <li>That the receipt is true.</li>
+      <li>That the action happened at that time.</li>
+      <li>That no receipt was left out.</li>
+      <li>That nothing changed after the time in the footer.</li>
+    </ul>
+    <p class="note">
+      The proof is in the signed files of this pack, checked with an open verifier: Levyrail's
+      signature on the receipt, the signed confirmations, the signed list of files, the receipt's
+      place in a daily fingerprint on Base and a time stamp on that fingerprint from Example TSA.
+    </p>
+
+    <script>
+      if (new URLSearchParams(location.search).get("pack") === "public")
+        document.body.classList.add("public");
+    </script>
+  </body>
+</html>

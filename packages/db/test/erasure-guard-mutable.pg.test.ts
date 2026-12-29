@@ -86,7 +86,7 @@ describePg("erasure write guard, mutable content (0066, real Postgres)", () => {
           kek,
           org,
           `https://${k.toLowerCase()}.example/h`,
-          ["*"],
+          ["com.levyrail.test"],
           user[k],
         ),
       );
@@ -246,12 +246,12 @@ describePg("erasure write guard, mutable content (0066, real Postgres)", () => {
   it("a new webhook endpoint is refused after the erasure; tenant B registers one", async () => {
     await expectDbError(
       withOrg(app, A, (tx) =>
-        registerWebhookEndpoint(tx, kek, A, "https://a2.example/h", ["*"], user.A),
+        registerWebhookEndpoint(tx, kek, A, "https://a2.example/h", ["com.levyrail.test"], user.A),
       ),
       /content_erased/,
     );
     const e = await withOrg(app, B, (tx) =>
-      registerWebhookEndpoint(tx, kek, B, "https://b2.example/h", ["*"], user.B),
+      registerWebhookEndpoint(tx, kek, B, "https://b2.example/h", ["com.levyrail.test"], user.B),
     );
     expect(e.id).not.toBe(endpoint.B);
   });

@@ -1,4 +1,5 @@
 import type { RuntimeEnv } from "@levyrail/contracts";
+import { type ClientAddressSource, clientAddressSourceOf } from "./client-address.js";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -36,6 +37,11 @@ export interface SignInConfig {
    */
   readonly signupsOpen: boolean;
   /**
+   * `LEVYRAIL_SIGNIN_CODE_ENABLED` (ADR-005b, default `false`): the six-digit code in the sign-in
+   * e-mail and its verify route, together. Off until the sign-in page has its field.
+   */
+  readonly signInCodeEnabled: boolean;
+  /**
    * `LEVYRAIL_FREE_BUDGET_MICROS` (ADR-005 §2.2, default 5 000 000 = 5 USD): the limit of the sample
    * budget, in micro-units. A bigint: money is never a JS number (hard rule 1).
    */
@@ -50,6 +56,8 @@ export interface AuthConfig {
   readonly sessionSecret: string;
   readonly ipHashKey: string;
   readonly trustedProxyHops: number;
+  /** `LEVYRAIL_CLIENT_ADDRESS_SOURCE` (ADR-005 §13): which address the per-address limits count; the chain by default. */
+  readonly clientAddress: ClientAddressSource;
   /**
    * The login providers that are on (ADR-011 §2.7): a provider is on only when both of its
    * variables are set; `null` when none is. Google and GitHub only: Notion and Shopify are
@@ -94,6 +102,21 @@ export interface AuthConfig {
     readonly humanCheck: SignInConfig["humanCheck"];
     readonly appOrigin: string;
   } | null;
+  /**
+   * The human check and the web origin of `POST /public/checks` (ADR-038), read from the same
+   * variables as the reservation route's but with a switch of their own: `null` unless
+   * `LEVYRAIL_PUBLIC_CHECK` is exactly `on`, and then also `null` when the check is not configured
+   * (no `LEVYRAIL_TURNSTILE_SECRET` for Turnstile, or no usable `LEVYRAIL_APP_ORIGIN`); the routes
+   * then answer `503`. A secret that is set must be valid (32 bytes). `LEVYRAIL_PLAN_RESERVATIONS`
+   * has no part in it.
+   */
+  readonly publicCheck: AuthConfig["reservations"];
+  /**
+   * The web origin the public check's answers name for the browser (CORS), read apart from the
+   * switch and from the human check: the result and the withdrawal stay live after a switch-off
+   * (ADR-038 §2.1). `null` when `LEVYRAIL_APP_ORIGIN` is not a usable origin; never a start failure.
+   */
+  readonly publicCheckOrigin: string | null;
   readonly limits: {
     readonly ipPerMinute: number;
     readonly publicIpPerMinute: number;
@@ -214,6 +237,14 @@ function int(env: Env, name: string, fallback: number, min: number, max: number)
   return n;
 }
 
+/** A switch that is off unless it is exactly `true`; `false` is the same as unset; anything else is refused. */
+function flag(env: Env, name: string): boolean {
+  const raw = env[name];
+  if (raw === undefined || raw === "false") return false;
+  if (raw === "true") return true;
+  throw new AuthConfigError(`${name} must be true or false`);
+}
+
 /** A positive whole amount of micro-units, as a bigint (hard rule 1: money is never a `number`). */
 function micros(env: Env, name: string, fallback: bigint, max: bigint): bigint {
   const raw = env[name];
@@ -246,7 +277,7 @@ function appOrigin(env: Env, mode: RuntimeEnv): string {
 }
 
 /** The login role a connection URL names, or null when it is not a PostgreSQL URL with one. */
-function urlUser(raw: string): string | null {
+export function urlUser(raw: string): string | null {
   try {
     const url = new URL(raw);
     if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") return null;
@@ -364,6 +395,42 @@ function clientAddressDiagOf(env: Env, mode: RuntimeEnv): { readonly secret: str
 }
 
 /**
+ * Every value of the environment that is a secret by its name, for the check that the forward secret differs
+ * from all of them. By name, not by a hand-kept list, so a secret added later is covered (ADR-005 §13 item 5).
+ */
+export function otherSecretsOf(env: Env): string[] {
+  const secretName = /^LEVYRAIL_\w*(SECRET|SECRETS|KEY|KEYS|KEK|TOKEN|TOKENS|PEPPER|PASSWORD)$/;
+  return Object.entries(env)
+    .filter(
+      ([k, v]) =>
+        k !== "LEVYRAIL_WEB_FORWARD_SECRET" &&
+        k !== "LEVYRAIL_MCP_FORWARD_SECRET" &&
+        secretName.test(k) &&
+        v !== undefined &&
+        v !== "",
+    )
+    .map(([, v]) => v as string);
+}
+
+/**
+ * `LEVYRAIL_CLIENT_ADDRESS_SOURCE` and `LEVYRAIL_WEB_FORWARD_SECRET` (ADR-005 §13 items 4 and 5): the start-up
+ * refuses a typo, a short or non-ASCII secret and a secret equal to another one; the message names the
+ * variable, never the value.
+ */
+function clientAddressOf(env: Env, others: readonly string[]): ClientAddressSource {
+  try {
+    return clientAddressSourceOf(
+      env,
+      others.filter((o) => o !== ""),
+    );
+  } catch (e) {
+    throw new AuthConfigError(
+      e instanceof Error ? e.message : "LEVYRAIL_CLIENT_ADDRESS_SOURCE is invalid",
+    );
+  }
+}
+
+/**
  * `LEVYRAIL_RESEND_API_KEY` (ADR-005 §8 item 6). It travels in an `Authorization` header, so it is
  * visible ASCII only: a pasted space, line break or quote is refused here, at start-up, instead of
  * as a failed send after the first sign-in. The message never repeats the value.
@@ -418,6 +485,8 @@ function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig |
   const enabled = env.LEVYRAIL_SIGNUPS_ENABLED ?? "true";
   if (enabled !== "true" && enabled !== "false" && enabled !== "existing")
     throw new AuthConfigError("LEVYRAIL_SIGNUPS_ENABLED must be true, false or existing");
+  // Read before anything can return: a wrong value is refused whether sign-in is on or not.
+  const signInCodeEnabled = flag(env, "LEVYRAIL_SIGNIN_CODE_ENABLED");
 
   const check = env.LEVYRAIL_HUMAN_CHECK ?? "turnstile";
   if (check !== "fake" && check !== "turnstile")
@@ -476,6 +545,7 @@ function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig |
     humanCheck,
     signupsPerIpDay: int(env, "LEVYRAIL_SIGNUPS_PER_IP_DAY", 5, 1, 10_000),
     signupsOpen: enabled === "true",
+    signInCodeEnabled,
     freeBudgetMicros: micros(
       env,
       "LEVYRAIL_FREE_BUDGET_MICROS",
@@ -497,6 +567,15 @@ function reservations(env: Env, mode: RuntimeEnv): AuthConfig["reservations"] {
   if (switchValue !== "off" && switchValue !== "on")
     throw new AuthConfigError("LEVYRAIL_PLAN_RESERVATIONS must be off or on");
   if (switchValue === "off") return null;
+  return humanCheckAndOrigin(env, mode);
+}
+
+/**
+ * The human check and the web origin that a public route takes from the environment (the switch of
+ * each route is read by its caller). Unconfigured is `null`, never a start failure. A check kind that
+ * the environment does not allow is refused by `signIn()` before this runs.
+ */
+function humanCheckAndOrigin(env: Env, mode: RuntimeEnv): AuthConfig["reservations"] {
   // Additive: a missing or malformed origin leaves the route at 503 and never stops the start (it
   // did not matter before this route, with sign-ups off); sign-in still refuses a bad origin.
   let origin: string;
@@ -516,6 +595,37 @@ function reservations(env: Env, mode: RuntimeEnv): AuthConfig["reservations"] {
     },
     appOrigin: origin,
   };
+}
+
+/** ADR-038: the origin of the public check's answers, whatever its switch says. */
+function publicCheckOrigin(env: Env, mode: RuntimeEnv): string | null {
+  try {
+    return appOrigin(env, mode);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * ADR-038: the human check of the public check. Only the exact value `on` of `LEVYRAIL_PUBLIC_CHECK`
+ * reads it (anything else is off, as in `main.ts`); it does not depend on `LEVYRAIL_PLAN_RESERVATIONS`.
+ */
+function publicCheck(env: Env, mode: RuntimeEnv): AuthConfig["publicCheck"] {
+  if (env.LEVYRAIL_PUBLIC_CHECK !== "on") return null;
+  return humanCheckAndOrigin(env, mode);
+}
+
+/**
+ * The one start-up line that says why the public check answers `503` although it is switched on
+ * (ADR-038): no configured human check. Names the settings, never a value. `null` when the switch is
+ * not `on` or the check is configured.
+ */
+export function publicCheckStartupNote(
+  env: Env,
+  config: Pick<AuthConfig, "publicCheck">,
+): string | null {
+  if (env.LEVYRAIL_PUBLIC_CHECK !== "on" || config.publicCheck !== null) return null;
+  return "LEVYRAIL_PUBLIC_CHECK is on but no human check is configured (LEVYRAIL_TURNSTILE_SECRET and a valid LEVYRAIL_APP_ORIGIN): the public check answers 503";
 }
 
 /**
@@ -564,9 +674,12 @@ export function loadAuthConfig(env: Env, mode: RuntimeEnv, databaseUrl: string):
     ]),
     clientAddressDiag: clientAddressDiagOf(env, mode),
     trustedProxyHops: int(env, "LEVYRAIL_TRUSTED_PROXY_HOPS", 0, 0, 5),
+    clientAddress: clientAddressOf(env, otherSecretsOf(env)),
     oauth: oauthOf(env),
     signIn: signIn(env, mode, databaseUrl),
     reservations: reservations(env, mode),
+    publicCheck: publicCheck(env, mode),
+    publicCheckOrigin: publicCheckOrigin(env, mode),
     limits: {
       ipPerMinute: int(env, "LEVYRAIL_RL_IP_PER_MIN", 120, 1, 100_000),
       publicIpPerMinute: int(env, "LEVYRAIL_RL_PUBLIC_IP_PER_MIN", 60, 1, 100_000),

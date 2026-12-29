@@ -4,14 +4,12 @@ For the maintainer. A receipt signing key signs the public receipt (ADR-018). Th
 worker service and in the password manager. The public key lives in the database table `receipt_signing_keys` and is published at
 `/.well-known/levyrail-receipt-keys.json`. This runbook covers the first key, a planned rotation and a revocation.
 
-**Status of the code (15/12):** on `main`: the tables and the three owner functions (migration 0114), the reader and the public key
-list `/.well-known/levyrail-receipt-keys.json`, and the ops script (§6). Not on `main` yet: the worker signer that reads the two
-secrets below (ADR-018a PR 3), so §3 steps 3 and 4 cannot be done yet. ADR-018 and ADR-018a are both still Proposed; this runbook
-follows them as written and is updated if they change. Steps that need the ops script are marked
-**(ops script)**: it is `infra/ops/receipt-keys.sh` (§6); the owner functions are in migration 0114.
-The verifier library or tool that checks a signature (ADR-018 §6) is C3's and is not shipped yet either.
-`render.yaml` does not declare the two secrets yet; a later `core` PR adds them as `sync: false`, worker only, with a test that
-pins their absence on the API, migrate and web services.
+**Status of the code (25/12):** on `main`: the tables and the three owner functions (migration 0114), the reader and the public key
+list `/.well-known/levyrail-receipt-keys.json`, the worker signer that reads the two secrets below (`apps/worker/src/receipt-signing.ts`),
+the two secrets and the issuer declared in `render.yaml` (`sync: false`, worker only for the two secrets), and the ops script (§6).
+ADR-018 is Accepted (24/12); ADR-018a is still Proposed; this runbook follows them as written and is updated if they change. Steps that need the ops
+script are marked **(ops script)**: it is `infra/ops/receipt-keys.sh` (§6); the owner functions are in migration 0114.
+The verifiers that check a signature (ADR-018 §6) are on `main`: `verifyReceiptSignatures` in `packages/sdk-ts` and the Python verifier in `sdks/python` (registry publication is a separate step).
 
 Rules for every step: a value is entered by hand in the Render dashboard, **Save only**, then _Deploy a specific commit_: the
 commit that is currently live, because changing a secret needs no new code (never _Deploy latest commit_, never Blueprint Sync). The private key goes only into the Render environment of the worker and the password
@@ -31,7 +29,7 @@ key**. The database recomputes `<h>` and refuses a row where it does not match (
 origin exactly as ADR-018 §2 gives it (scheme and host, no path, no trailing slash, for example `https://api.levyrail.com`;
 staging and production differ). The API reads the same origin from `LEVYRAIL_RECEIPT_ISSUER` (API service, per environment, not a secret): without it the key
 list answers 503; with a value that is not an `https` origin (or `http://localhost` in development) the API refuses to start.
-`render.yaml` lists `LEVYRAIL_RECEIPT_ISSUER` on the API and on the worker, and the two signing variables on the worker only, all typed by hand (`sync: false`; a test pins that). The worker reads the issuer with the same value once the signer ships; set it on the API first.
+`render.yaml` lists `LEVYRAIL_RECEIPT_ISSUER` on the API and on the worker, and the two signing variables on the worker only, all typed by hand (`sync: false`; a test pins that). The worker reads the issuer with the same value (without it signing stays off); set it on the API first.
 
 If the worker cannot use the key it logs one line `receipt_signing_unavailable` with the `kid` and a reason code (never key
 material) and stops signing; other jobs run, and signing jobs wait (ADR-018a §2.2).
@@ -65,19 +63,21 @@ the system LibreSSL is not tested here; use `base64 | tr -d '\n'` and `shasum -a
 ## 3. First key, per environment
 
 - [ ] **1.** Generate the key (§2). The key for staging and the key for production are two different keys.
+- [ ] **1b. Pin it first (R9-9, if the probe watches the key list):** add `KID:X` to `LEVYRAIL_PROBE_PINNED_KIDS` on `levyrail-probe` (`X` is the public key in base64url, as the list will show it), so that the new key is expected when it appears.
 - [ ] **2. (ops script)** Add the public row as the table owner: `receipt-keys.sh add KID PUBLIC_KEY_HEX ISSUER` (§6).
       For the first key of an issuer the 24-hour wait is waived (ADR-018a §2.6); it may be activated at once. Check that the row
       exists before the next step.
 - [ ] **3.** Render → `levyrail-worker` → Environment → set `LEVYRAIL_RECEIPT_SIGNING_KEY` and `LEVYRAIL_RECEIPT_SIGNING_KID`. Save
-      only, then deploy the commit currently live. Do **not** set them on any other service (API, MCP, migrate, web, probe, backup).
+      only, then deploy the commit currently live. Check that `LEVYRAIL_RECEIPT_ISSUER` is also set on the worker (the same value as on the API; without it the worker does not sign). Do **not** set the two signing variables on any other service (API, MCP, migrate, web, probe, backup).
 - [ ] **4.** Check: the API's `/ready` answers 200 with a small `heartbeat_age_ms`; the worker log has no
       `receipt_signing_unavailable` line. Then make a real **non-sandbox** action reach a verified receipt (sandbox actions are never signed, ADR-018a §2.5) and
       confirm that the public receipt carries a signature with this `kid` and that it verifies against
-      `/.well-known/levyrail-receipt-keys.json` (with the verifier library, ADR-018 §6, once it ships).
+      `/.well-known/levyrail-receipt-keys.json` (with `verifyReceiptSignatures` of `packages/sdk-ts`, ADR-018 §6).
 
 ## 4. Planned rotation (ADR-018a §2.6)
 
 - [ ] **1.** Generate the new key (§2).
+- [ ] **1b. Pin the new key first** (as in §3 step 1b). Never remove the old pin: a retired key stays listed for ever.
 - [ ] **2. (ops script)** `receipt-keys.sh add KID PUBLIC_KEY_HEX ISSUER ACTIVATED_AT` with `ACTIVATED_AT` **at least 24 hours ahead**. The function refuses less. Verifiers that
       cache the key list see the new key from `created_at`, before the worker uses it.
 - [ ] **3.** After `activated_at`: set the two secrets on the worker to the new key and `kid`. Save only, deploy the commit
@@ -92,9 +92,24 @@ the system LibreSSL is not tested here; use `base64 | tr -d '\n'` and `shasum -a
 Treat any sign that the private key was seen by someone else (a log line with key material, a pasted value, a lost device) as a
 compromise. Do not wait for a rotation date.
 
-- [ ] **1. (ops script)** `receipt-keys.sh revoke <kid> compromised|lost|other`. The worker
-      refuses the key from then on and the key list shows it as `revoked`, so a verifier holding an old receipt reports
-      `key_revoked`.
+**What the public sees.** The key list (`/.well-known/levyrail-receipt-keys.json`) goes on answering and shows the key as
+`revoked`, with `revoked_at` and `untrusted_from`, never with the reason. A cached answer can be up to five minutes old. A
+verifier that fetches the list again reports `key_revoked` for what that key signed (`key_revoked_anchored_before` where an
+on-chain anchor is older than `untrusted_from`); one that still uses a copy saved
+before the revocation cannot know of it, so tell those who hold one to fetch it again. An evidence pack made from now on lists
+the key as revoked, and its summary says so; a pack downloaded earlier still says `active` in its own copy, which no verifier trusts.
+
+**Retiring is no substitute after any sign of exposure:** a retired key's signatures still verify (as `valid_key_retired`, forged
+ones included), and a retired key of the same issuer also blocks the 24-hour waiver of step 2. Retire only in a planned rotation
+(§4).
+
+- [ ] **1. (ops script)** `receipt-keys.sh revoke <kid> compromised|lost|other [UNTRUSTED_FROM]`. `UNTRUSTED_FROM` is the
+      **earliest** time the private key may have been in other hands (ADR-023 §4.3), as a UTC time. It is set once and cannot be
+      corrected, so when in doubt give the earlier time, and when nobody can say, leave it out: it is then the time the
+      key was added. A lost key takes none. Do not wait for the investigation: revoke at once without it. The worker refuses the
+      key from then on.
+      **Then wait five minutes** (the list is cached for that long, ADR-018 §5), fetch the public key list, and see the key as
+      `revoked` before you tell anyone that it is.
 - [ ] **2.** Generate a new key (§2). **(ops script)** Add it with `activated_at` now: the 24-hour wait is waived only when every
       other key of that issuer is revoked, so revoke first. A **retired** key of the same issuer is not revoked, so
       it also blocks the waiver: either revoke it too (its old signatures then read `key_revoked` and become eligible for
@@ -125,7 +140,8 @@ infra/ops/receipt-keys.sh list
 infra/ops/receipt-keys.sh add lr-202612-5664c620 <64 hex characters> https://api.example.com
 infra/ops/receipt-keys.sh add <kid> <64 hex> <issuer> 2026-12-20T10:00:00Z     # a rotation
 infra/ops/receipt-keys.sh retire <kid>
-infra/ops/receipt-keys.sh revoke <kid> compromised
+infra/ops/receipt-keys.sh revoke <kid> compromised                             # nobody can say since when
+infra/ops/receipt-keys.sh revoke <kid> compromised 2026-12-20T10:00:00Z        # not before this time
 infra/ops/receipt-keys.sh resign               # after a revoke: queue re-signing (optional BATCH, default 500)
 unset MIGRATION_DATABASE_URL
 ```
@@ -151,8 +167,12 @@ unset MIGRATION_DATABASE_URL
   listed. It is safe to run again: an action with a queued or claimed re-sign job is skipped, and so is one whose re-sign job
   ended after the latest revocation. If two runs overlap, one can end early with work left: run it once more. It writes jobs
   only; the worker does the signing.
-- **Not yet in the script:** the `untrusted_from` argument of `revoke` that ADR-023 §6 adds (the PR of that migration updates the
-  script and its test).
+- The script needs the migration that adds `untrusted_from` (`…_receipt_key_untrusted_from.sql`). On a database that does not have it
+  yet, every command but `resign` stops with `column "untrusted_from" does not exist` and writes nothing: use the script of the commit that
+  is deployed there.
+- `revoke` says which `untrusted_from` it takes before it asks for the kid. It refuses a time before the key was added or in the
+  future, and any time for a `lost` key. `list` shows it as the last column. A key revoked before the column existed has the
+  time it was added.
 
 ## 7. If something is wrong
 

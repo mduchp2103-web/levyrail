@@ -65,10 +65,10 @@ describe("the SANDBOX legend follows the rows shown", () => {
     await screen.findByText(SITE_A2, { selector: "td" });
     expect(screen.getByText(/^Rows marked SANDBOX/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText(/^Site/), { target: { value: SITE_A2 } });
-    expect(marks()).toEqual({ [SITE_A2]: "cms.publish_post" });
+    expect(marks()).toEqual({ [SITE_A2]: "Publish a WordPress postcms.publish_post" });
     expect(document.body.textContent).not.toContain("SANDBOX");
     fireEvent.change(screen.getByLabelText(/^Site/), { target: { value: SITE_A } });
-    expect(marks()).toEqual({ [SITE_A]: "http.request · SANDBOX" });
+    expect(marks()).toEqual({ [SITE_A]: "HTTP requesthttp.request · SANDBOX" });
     expect(screen.getByText(/^Rows marked SANDBOX/)).toBeTruthy();
   });
 
@@ -77,16 +77,16 @@ describe("the SANDBOX legend follows the rows shown", () => {
     render(<ActionQueue api={apiFor(ORG_A, sandboxed)} />);
     await screen.findByText(SITE_A2, { selector: "td" });
     expect(marks()).toEqual({
-      [SITE_A]: "http.request · SANDBOX",
-      [SITE_A2]: "cms.publish_post",
+      [SITE_A]: "HTTP requesthttp.request · SANDBOX",
+      [SITE_A2]: "Publish a WordPress postcms.publish_post",
     });
     expect(document.body.innerHTML).not.toContain(ACTION_B3);
     cleanup();
     render(<ActionQueue api={apiFor(ORG_B, sandboxed)} />);
     await screen.findByText(SITE_B2, { selector: "td" });
     expect(marks()).toEqual({
-      [SITE_B]: "cms.publish_post",
-      [SITE_B2]: "http.request · SANDBOX",
+      [SITE_B]: "Publish a WordPress postcms.publish_post",
+      [SITE_B2]: "HTTP requesthttp.request · SANDBOX",
     });
     expect(document.body.innerHTML).not.toContain(ACTION_A1);
   });

@@ -31,6 +31,7 @@ import { woocommerceLimits } from "../src/woocommerce-connect/limits.js";
 import { registerWoocommerceConnectRoutes } from "../src/woocommerce-connect/routes.js";
 import { APP, SEALING } from "./woo-fake-store.js";
 import { HOST_A, HOST_B, KEY, PROBE, Stores, makeCert } from "./woo-store-harness.js";
+import { awaitSafeWindow } from "./auth/window-guard.js";
 
 const SECRET = "s".repeat(40);
 const BINDING = "__Host-levyrail_oauth";
@@ -380,6 +381,7 @@ describePg("WooCommerce connect routes on the real flow store (0143)", () => {
         headers: { Cookie: p.cookie, "X-CSRF-Token": p.csrf, "content-type": "application/json" },
         body: JSON.stringify({ store: HOST_A }),
       });
+    await awaitSafeWindow();
     expect((await startAs(a.p)).status).toBe(200);
     expect((await startAs(a.p)).status).toBe(200);
     const refused = await startAs(a.p);
@@ -394,6 +396,7 @@ describePg("WooCommerce connect routes on the real flow store (0143)", () => {
         headers: { "content-type": "application/json" },
         body: "{}",
       });
+    await awaitSafeWindow();
     expect((await post()).status).toBe(400);
     expect((await post()).status).toBe(400);
     expect((await post()).status).toBe(429);

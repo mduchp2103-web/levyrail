@@ -15,7 +15,7 @@ function refusal(err: unknown, asked: boolean): string {
   if (isDefiniteRefusal(err)) {
     const { code, status } = err.problem;
     if (code === "not_publishable")
-      return "This receipt cannot be made public: it does not meet the conditions, which include a succeeded execution verified with stored evidence, read from a public address or at the source with the org's connected read-only account.";
+      return "This receipt cannot be made public: only a succeeded action verified with stored evidence, read from a public address, can be.";
     if (code === "sandbox_receipt_not_public")
       return "This receipt cannot be made public: the action was proposed with a sandbox key.";
     if (status === 404) return "Not found. The action does not exist or is not visible to you.";
@@ -73,11 +73,18 @@ export function PublicLink({ api, actionId }: { api: PublicationApi; actionId: s
   const busy = state.kind === "busy";
   const path = state.kind === "public" ? `/r/${encodeURIComponent(state.publicId)}` : null;
   return (
-    <section aria-label="Public link">
+    <section>
       <h2>Public link</h2>
       <p>
         A public link shows part of this receipt to anyone who has it. It never shows the ids of
         your workspace, people, agents or keys, nor any credential.
+      </p>
+      {/* What leaves the workspace, before the one tap that publishes it (R10-F12). */}
+      <p className="public-link-shows">
+        Anyone with the link sees what kind of action it was, the public host it ran on (when it has
+        one), when it finished, and the checks that passed, with Levyrail&apos;s signature. Never
+        its content, amounts, cost, policy or who approved it. It stays public until you withdraw
+        it; a copy someone already saved stays as it is.
       </p>
       {/* One live region, always present, so each change is announced. */}
       <p role="status">

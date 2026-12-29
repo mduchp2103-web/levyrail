@@ -1,6 +1,7 @@
 // Off-line verification of one Levyrail receipt signature (ADR-018 §6): a compact JWS checked with
 // Web Crypto Ed25519 against a JWKS the caller holds. No network, no new dependency. The steps run in
 // the order of ADR-018 §6, and each failure gives one result, never an exception.
+import { rfc3339Ms } from "../anchor/onchain.js";
 import { canonicalBytes } from "./canonicalize.js";
 import { checkSignedReceiptPayload, type SignedReceiptPayload } from "./payload.js";
 
@@ -98,7 +99,19 @@ const statusOf = (k: Record<string, unknown>): KeyStatus => {
   return retired || k["status"] === "retired" ? "retired" : "active";
 };
 
-/** The listed key with this `kid`, if it has exactly the Ed25519 shape of ADR-018 §5; any other
+/** How far the reader's clock may be behind the issuer's: a new key signs from its first second. */
+const CLOCK_SKEW_MS = 300_000;
+/** False while a key is only announced (ADR-018a §2.6): nothing signed with it is Levyrail's before
+ * its `activated_at`. By the reader's clock, never by a time in the payload, which whoever signed
+ * chose. A set that names no time is taken as it is; a time out of form is never reached. */
+const activated = (k: Record<string, unknown>): boolean => {
+  const at = k["activated_at"];
+  if (at === null || at === undefined) return true;
+  const ms = rfc3339Ms(at);
+  return ms !== null && Date.now() + CLOCK_SKEW_MS >= ms;
+};
+
+/** The listed key with this `kid`, if it is active by now (or revoked) and has exactly the Ed25519 shape of ADR-018 §5; any other
  * shape is treated as absent, never tried. */
 const findKey = async (jwks: unknown, kid: string): Promise<UsableKey | null> => {
   const keys = (jwks as { keys?: unknown } | null)?.keys;
@@ -107,6 +120,14 @@ const findKey = async (jwks: unknown, kid: string): Promise<UsableKey | null> =>
   if (matches.length !== 1) return null;
   const k = matches[0] as Record<string, unknown>;
   if (k["kty"] !== "OKP" || k["crv"] !== "Ed25519" || k["alg"] !== "EdDSA") return null;
+  // A public signing key, as published: no private member, and no other use named for it.
+  if ("d" in k || ("use" in k && k["use"] !== "sig")) return null;
+  const ops = k["key_ops"];
+  if ("key_ops" in k && !(Array.isArray(ops) && ops.length === 1 && ops[0] === "verify"))
+    return null;
+  const status = statusOf(k);
+  // A revoked key stays `key_revoked`, one revoked before its time too: that says more.
+  if (status !== "revoked" && !activated(k)) return null;
   // 43 characters before decoding, so an oversized `x` costs nothing.
   if (typeof k["x"] !== "string" || k["x"].length !== 43) return null;
   const x = fromBase64url(k["x"]);
@@ -121,7 +142,7 @@ const findKey = async (jwks: unknown, kid: string): Promise<UsableKey | null> =>
     if (e instanceof Error && e.name === "NotSupportedError") throw e;
     return null;
   }
-  return { key, status: statusOf(k) };
+  return { key, status };
 };
 
 const subtle = (): SubtleCrypto => {

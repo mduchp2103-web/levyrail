@@ -5,7 +5,7 @@
 // a counter that cannot be written or is late refuses (503), it never lets the request through.
 import type { MiddlewareHandler } from "hono";
 import type { Db } from "@levyrail/db";
-import { clientIp, keyedHash } from "../auth/identity.js";
+import { keyedHash } from "../auth/identity.js";
 import {
   type RateLimitDeps,
   createCounter,
@@ -16,6 +16,7 @@ import {
   tooMany,
 } from "../auth/rate-limit.js";
 import type { WoocommerceRoutesDeps } from "./routes.js";
+import { requestClientIp } from "../auth/request-address.js";
 
 const MINUTE = 60;
 const HOUR = 3600;
@@ -53,7 +54,12 @@ export function woocommerceLimits(
   const unavailable = () => refusal("service_unavailable", { "Retry-After": "5" });
 
   const callback: MiddlewareHandler = async (c, next) => {
-    const ip = clientIp(c.req.header("X-Forwarded-For"), socketAddress(c), hops);
+    const ip = requestClientIp(c, {
+      source: rate.clientAddress,
+      hops,
+      socketAddress: socketAddress(c),
+      logger: rate.logger,
+    });
     if (ip === null) {
       rate.logger?.error("woocommerce callback limit: client address unavailable");
       return unavailable();

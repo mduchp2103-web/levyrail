@@ -44,10 +44,19 @@ describe("the session tag (ADR-005 §9)", () => {
     expect(headersOf(verify?.op.responses?.["200"])[TAG]).toBeDefined();
     // a request with no cookie that fails has no session to name
     expect(headersOf(verify?.op.responses?.["400"])[TAG]).toBeUndefined();
+    // ADR-005b §2.2: the sign-in code's verify answers as the link's does
+    const code = ops.find((o) => o.op.operationId === "verifySignInCode");
+    expect(headersOf(code?.op.responses?.["200"])[TAG]).toBeDefined();
+    expect(headersOf(code?.op.responses?.["400"])[TAG]).toBeUndefined();
   });
 
   it("no answer of a route that never takes the cookie carries it", () => {
-    for (const o of ops.filter((x) => !takesCookie(x) && x.op.operationId !== "verifyMagicLink"))
+    for (const o of ops.filter(
+      (x) =>
+        !takesCookie(x) &&
+        x.op.operationId !== "verifyMagicLink" &&
+        x.op.operationId !== "verifySignInCode",
+    ))
       for (const [code, r] of Object.entries(o.op.responses ?? {}))
         expect(headersOf(r)[TAG], `${o.method} ${o.path} ${code}`).toBeUndefined();
   });

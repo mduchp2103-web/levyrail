@@ -50,6 +50,11 @@
   opacity: 1; /* busy is not unavailable: full colour, a spinner */
   cursor: progress;
 }
+/* Unavailable but still focusable, as "Keep it" while a withdrawal is out (#2222). */
+.lr-btn.lr-btn[aria-disabled="true"]:not([aria-busy="true"]) {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
 .lr-btn.lr-btn--primary {
   background: var(--lr-color-accent);
   color: var(--lr-color-on-accent);
@@ -413,4 +418,17 @@
     text-underline-offset: 3px;
     cursor: help;
   }
+}
+
+/* A deadline's exact instant in sight (R10-F8): quieter than its words, never cut. */
+.lr-time.lr-time--exact {
+  white-space: normal;
+}
+.lr-time-words {
+  white-space: nowrap;
+}
+.lr-time-exact {
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-sm);
+  white-space: nowrap;
 }

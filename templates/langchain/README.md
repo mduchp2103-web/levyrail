@@ -1,12 +1,14 @@
 # Levyrail in LangChain: three tools that ask before the agent acts
 
 Not tested inside a LangChain agent. The tools are called directly in the tests, against a local
-stand-in of the API and against the mock of this repository; check them in your own project.
+stand-in of the API and against the mock of this repository; check them in your own project. (Tried once
+by hand in `create_agent` of `langchain` 1.7.1, with a scripted model and that mock; no automated test
+does this.)
 
 This is a template, not an official LangChain integration and not a published package: copy
 [`levyrail_tools.py`](levyrail_tools.py) into your project. It gives an agent three tools over the
-[Python SDK](../../sdks/python) (`levyrail`), the same three as the
-[MCP server](../../docs/integrations/mcp-server.md):
+[Python SDK](../../sdks/python) (`levyrail`), three of the
+[MCP server](../../docs/integrations/mcp-server.md)'s tools:
 
 | Tool             | Call                           | What the model gets back                                                     |
 | ---------------- | ------------------------------ | ---------------------------------------------------------------------------- |
@@ -20,6 +22,10 @@ from levyrail_tools import levyrail_tools
 tools = levyrail_tools()  # LEVYRAIL_API_KEY, and LEVYRAIL_BASE_URL if you run your own
 agent = create_agent(model, tools)  # whichever LangChain agent constructor you use
 ```
+
+The `payload` of an `http.request` needs `method`, `url` and a `summary` for the person who approves; the
+[quickstart](../../docs/integrations/quickstart.md) shows these and the optional `verification`. Say so in your prompt: without the
+`summary` the tool answers `invalid_payload`, and the answer does not name the field.
 
 ## What the tools do not do
 
@@ -42,6 +48,10 @@ that key**, and the API hands back the proposal it already made; it never makes 
 tool says so in its description). The SDK already resends a proposal with its own key after a
 network error or a retryable answer (spec §1.6–§1.8); this covers the call that still has no
 answer after that.
+
+The key of such a call with **other** content is refused by the tool itself with
+`idempotency_key_mismatch`, and nothing is sent: a decision is never shown for content it was not
+made for.
 
 ## The key
 

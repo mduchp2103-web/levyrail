@@ -39,7 +39,7 @@ describePg("sending webhooks as the worker (real Postgres)", () => {
           kek,
           id,
           `https://${k.toLowerCase()}.example/h`,
-          ["*"],
+          ["com.levyrail.payment.settled"],
           user,
         );
         // Three events each, so a pass has six deliveries to send together.

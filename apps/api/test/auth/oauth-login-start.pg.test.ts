@@ -30,6 +30,7 @@ import {
   registerOAuthLoginStart,
 } from "../../src/auth/oauth-login.js";
 import { createApp } from "../../src/index.js";
+import { awaitSafeWindow } from "./window-guard.js";
 
 const KEY = "k".repeat(32);
 const SECRET = "s".repeat(40);
@@ -267,6 +268,7 @@ describePg("POST /v1/auth/oauth/{provider}/start on real Postgres", () => {
 
   it("shares the magic link's per-IP bucket, refused before the human check; another address is untouched", async () => {
     const one = instance(BOTH, 2);
+    await awaitSafeWindow();
     const magic = await one.app.request("/v1/auth/magic-link", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

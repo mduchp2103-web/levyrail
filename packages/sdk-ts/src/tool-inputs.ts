@@ -1,5 +1,5 @@
 /**
- * The inputs of the nine agent tools, stated once as data (ADR-024 §2.2): the MCP server
+ * The inputs of the ten agent tools, stated once as data (ADR-024 §2.2): the MCP server
  * (`@levyrail/mcp-server`, zod 4) and the AgentKit action provider (`@levyrail/agentkit`, zod 3)
  * each build their schemas from this module, so the two cannot drift. No zod here: a builder per
  * zod major turns each spec into a schema with the `z` it is given, and a test checks that both
@@ -75,6 +75,12 @@ const costCheck: ToolInputCheck = (c) => {
   return issues;
 };
 
+/** `get_confirmations` reads one receipt: an action's or a verification's. */
+const oneReceipt: ToolInputCheck = (v) =>
+  (v.action_id === undefined) === (v.verification_id === undefined)
+    ? ["give action_id or verification_id, and only one of them"]
+    : [];
+
 /**
  * One line of the caller's own words: no control character, line break, U+2028 or U+2029, tab or
  * DEL. Its length, counted after NFC, and the rest of the API's text rule (spec §1.5) are the
@@ -83,14 +89,41 @@ const costCheck: ToolInputCheck = (c) => {
 // eslint-disable-next-line no-control-regex -- refusing control characters is the point
 const ONE_LINE = /^[^\x00-\x1F\x7F\u2028\u2029]+$/;
 
-/** The nine tools' inputs, by tool name, each an object that refuses fields it does not name. */
+/** The ten tools' inputs, by tool name, each an object that refuses fields it does not name. */
 export const TOOL_INPUTS = {
   propose_action: {
     type: "object",
     fields: {
       type: { type: "string", description: "The action type, e.g. http.request (spec §4.1)." },
-      execution_mode: { type: "enum", values: ["managed", "delegated"], optional: true },
-      payload: { type: "payload", description: "The action's payload, as the type defines." },
+      execution_mode: {
+        type: "enum",
+        values: ["managed", "delegated"],
+        optional: true,
+        description:
+          "Leave it out: the default, delegated, means that you do the work yourself. " +
+          "managed is refused to customer keys.",
+      },
+      // held to the API's adapter by test/tool-inputs-http-request.test.ts (spec §4.11)
+      payload: {
+        type: "payload",
+        description:
+          "The action's payload, as its type defines. For http.request, you make the request " +
+          "yourself and Levyrail never sends it. An http.request payload has these required " +
+          "fields: `method` (GET, HEAD, POST, PUT, PATCH, DELETE), `url` (https with no query " +
+          "string, fragment, user name or password) and `summary` (1 to 500 characters, not " +
+          "blank, shown to the person who approves). It may also have `body_sha256` (64 " +
+          "lower-case hex, the SHA-256 of the body you will send) and `verification`, an " +
+          'object of `check` ("http_check"), `url` (the public https address Levyrail reads, ' +
+          "without signing in, to check the result: a DNS name, and the same rules as for " +
+          "the first address) and `expect`, an object of `status` (200 to 299) and, if wanted, " +
+          "`body_contains` (1 to 256 characters) and `body_sha256`. An http.request payload " +
+          "takes no other field: never put a header, a body or a key in it. Without " +
+          "`verification` its result stays self-reported. The result can be verified only by a " +
+          "check whose `url` has exactly the host name of the action's `url` (www.example.com is " +
+          "not example.com) and whose `expect` has `body_contains` (text that is there only after " +
+          "the action) or `body_sha256` (of the page Levyrail reads, not of the body you send); " +
+          "any other check is accepted but never run.",
+      },
       estimate: {
         type: "object",
         fields: {
@@ -216,23 +249,34 @@ export const TOOL_INPUTS = {
       },
     },
   },
+  // held to the API's own adapters by test/tool-inputs-verify-expected.test.ts
   verify: {
     type: "object",
     fields: {
       type: {
         type: "string",
         pattern: /^[a-z][a-z0-9_]{0,31}\.[a-z][a-z0-9_]{0,63}$/,
-        description: "The action type of the write you made, e.g. notion.create_page.",
+        description:
+          "The action type of the write you made. These can be checked: " +
+          "notion.create_page, notion.update_page, shopify.publish_product, shopify.publish_article, shopify.refund_order.",
       },
       expected: {
         type: "payload",
-        description: "What the write should have left at the source, as the type defines it.",
+        description:
+          "What the write should have left at the source: exactly the fields of the example for its type, with your values. " +
+          'For notion.create_page: {"parent":{"page_id":"<uuid>"},"title":"Launch notes"} ("database_id" when the parent is a database; ids in lower case with dashes). ' +
+          'For notion.update_page: {"page_id":"<uuid>","properties":{"Status":"Done"}}, only the text, select, date, checkbox or whole-number properties you changed, as text (a date as Notion returns its start), true or false, or a number; other kinds cannot be compared. ' +
+          'For shopify.publish_product: {"shop":"<shop>.myshopify.com","handle":"blue-mug","title":"Blue mug"}, for a product you published after `since`: an edit of one already live cannot be confirmed. ' +
+          'For shopify.publish_article: {"shop":"<shop>.myshopify.com","blog_id":"123","handle":"blue-mugs","title":"Blue mugs"}, the same way. ' +
+          'For shopify.refund_order: {"shop":"<shop>.myshopify.com","order_id":"123","amount":{"amount_micros":"50000000","currency":"USD"},"reason":"damaged"} (50.00 USD).',
       },
       object_id: {
         type: "string",
         pattern: /^[\x21-\x7E]{1,255}$/,
         optional: true,
-        description: "The id of the object your write tool returned, when it returned one.",
+        description:
+          "The id your write tool returned. Required for notion.create_page (the page's id) and shopify.refund_order " +
+          "(the refund's id, digits only). Leave it out for shopify.publish_product and shopify.publish_article: they are found by handle. For notion.update_page it may only repeat page_id.",
       },
       since: {
         type: "string",
@@ -264,6 +308,23 @@ export const TOOL_INPUTS = {
         description: "The verification id verify returned.",
       },
     },
+  },
+  get_confirmations: {
+    type: "object",
+    fields: {
+      action_id: {
+        ...actionId,
+        optional: true,
+        description: "The action whose receipt it is. Give this or verification_id, not both.",
+      },
+      verification_id: {
+        type: "string",
+        pattern: UUID,
+        optional: true,
+        description: "The verification whose receipt it is. Give this or action_id, not both.",
+      },
+    },
+    check: oneReceipt,
   },
 } as const satisfies Record<string, ToolInputObject>;
 

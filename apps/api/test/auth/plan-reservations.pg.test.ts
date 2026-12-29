@@ -22,6 +22,7 @@ import {
   RESERVATION_IP_PER_HOUR,
   registerPlanReservationRoute,
 } from "../../src/routes/plan-reservations.js";
+import { awaitSafeWindow } from "./window-guard.js";
 
 const KEY = "k".repeat(32);
 const ORIGIN = "https://app.example.com";
@@ -187,6 +188,7 @@ describePg("POST /public/plan-reservations (real Postgres)", () => {
 
   it("limits one client address to five attempts an hour, with a Retry-After, and leaves another address alone", async () => {
     const ip = ipOf(20);
+    await awaitSafeWindow();
     for (let i = 0; i < RESERVATION_IP_PER_HOUR; i++)
       expect((await post(main, body({ email: `ip${String(i)}@example.com` }), {}, ip)).status).toBe(
         202,
@@ -201,6 +203,7 @@ describePg("POST /public/plan-reservations (real Postgres)", () => {
   });
 
   it("limits one e-mail address to three attempts a day, whatever the spelling, repeats included", async () => {
+    await awaitSafeWindow();
     for (let i = 0; i < RESERVATION_EMAIL_PER_DAY; i++)
       expect(
         (
@@ -219,6 +222,7 @@ describePg("POST /public/plan-reservations (real Postgres)", () => {
 
   it("answers 503 with Retry-After when the daily ceiling of attempts is reached, the same for a known and a new address", async () => {
     // one more attempt than the ceiling leaves room for, from distinct addresses and distinct clients
+    await awaitSafeWindow();
     const used = await one(
       sql`select coalesce(sum(count), 0)::int as n from rate_limit_buckets where bucket like 'plan_global:%'`,
     );
@@ -315,6 +319,7 @@ describePg("POST /public/plan-reservations (real Postgres)", () => {
       },
     });
     const statuses: number[] = [];
+    await awaitSafeWindow();
     for (let i = 0; i < RESERVATION_IP_PER_HOUR + 2; i++)
       statuses.push(
         (
@@ -420,6 +425,7 @@ describePg("POST /public/plan-reservations (real Postgres)", () => {
 
   it("counts a repeat of one known address toward the daily ceiling, so the ceiling answers before the per-address limit (ADR-022 §5 item 10)", async () => {
     await clearGlobal();
+    await awaitSafeWindow();
     const day = new Date().toISOString().slice(0, 10);
     const bucket = `plan_global:${keyedHash(KEY, "global", `plan-reservations:${day}`)}`;
     // 499 of the 500 attempts are used; one known address then repeats

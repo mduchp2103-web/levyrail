@@ -291,6 +291,12 @@ describe("POST /v1/auth/magic-link", () => {
 
   // Issue #271 (review of #267): the per-IP limit of ADR-005 §2.1 / §2.5 / §7.8.
   describe("per-IP limit of the request", () => {
+    // `rate_limit_hit` cuts its hour at the full hour: a case that counts to three must not straddle it.
+    beforeEach(async () => {
+      const left = 3_600_000 - (Date.now() % 3_600_000);
+      if (left < 20_000) await new Promise((r) => setTimeout(r, left + 500));
+    }, 40_000);
+
     const from = (ip: string) => ({ socketAddress: () => ip, magicLinkIpPerHour: 2 });
 
     it("over the limit → 429 rate_limited with Retry-After, before the human check, nothing stored", async () => {

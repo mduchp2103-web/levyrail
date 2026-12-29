@@ -50,6 +50,14 @@ a {
 }
 /* A link that stands on its own (way back, way on, a row's name) and the toggle of a <details>:
    a 44px touch target, like the buttons. A link inside a sentence keeps the line's height. */
+/* Pressed (C12's slowness item 5): a link answers while it is held, on any device. */
+a:active {
+  color: var(--lr-color-accent-pressed);
+}
+/* A whole row that opens on a press darkens while it is held. */
+tr:has(a[data-row-link]:active) > td {
+  background: var(--lr-color-surface-sunken);
+}
 a.go {
   display: inline-flex;
   align-items: center;
@@ -202,6 +210,13 @@ header .account {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+/* The Clients toggle: its icon and word on one line, as the kit's buttons lay them (C12). */
+.client-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--lr-space-2);
 }
 /* In the drawer's foot the Clients toggle is as wide as Sign out under it, not a pill at the
    end of the row (C12 nit on #1711). */
@@ -588,6 +603,11 @@ table.lr-scroll-cue {
   margin-block: -12px;
   color: inherit;
 }
+/* The same take-back for a link in a card's hint (Spent: "Set one in Budgets"), so the hint keeps
+   one line's height beside the other cards (C12 on #2350). */
+.lr-stat-hint > a.go {
+  margin-block: -12px;
+}
 dl {
   display: grid;
   /* minmax(0, …): a long value (a hash, an id) wraps instead of widening the page. The label
@@ -611,7 +631,8 @@ dd {
 /* What the page says about the state of a request. */
 [role="alert"] {
   border-left: 4px solid var(--accent);
-  background: #fbeee8;
+  /* A token, so dark mode gets its own (R6-12j: a fixed light tint was 1.03:1 under light text). */
+  background: var(--lr-color-danger-soft);
   padding: 10px 14px;
   border-radius: 8px;
 }
@@ -893,6 +914,35 @@ main.auth-card {
   align-items: center;
   min-height: 44px; /* a touch target */
 }
+/* /r and /rv: the page and its footer in one column at least as tall as the screen, so the footer
+   starts at the foot while the answer loads and does not drop when it lands (R7-12-F1, C12
+   8160429152). The page keeps its own width and centring. */
+.public-page {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100svh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+.public-page > main {
+  width: 100%;
+}
+/* /rv: a page check's host breaks only after a dot; a label wider than the line breaks inside
+   (C12 8163103489). */
+.public-host-label {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  /* A label wider than the line fills it to the edge, never choosing its hyphens to break at. */
+  line-break: anywhere;
+}
+
+/* On a phone, on /r and /rv, the first link takes a line of its own and the three short ones share the next,
+   so "Terms" never stands alone (R7-12i, C12 8143149951). */
+@media (max-width: 479px) {
+  .public-foot a:first-child {
+    flex-basis: 100%;
+    justify-content: center;
+  }
+}
 @media (max-width: 640px) {
   .auth {
     justify-content: flex-start;
@@ -917,6 +967,9 @@ main.auth-card {
   display: inline-flex;
   align-items: center;
   min-block-size: var(--lr-tap-target);
+  /* The tap area stays 44 px, but no longer sets the line's height (C12 on #2816): with it, a
+     linked step's state sat 35 px under its label and an unlinked step's 24 px. */
+  margin-block: calc((1lh - var(--lr-tap-target)) / 2);
 }
 .setup-mark {
   display: inline-block;
@@ -926,7 +979,12 @@ main.auth-card {
 .setup-checklist li[data-state="done"] .setup-mark {
   color: var(--ok);
 }
+/* A step's state has a line of its own, under the label (R7-C6-1, C6 8160883284): at 390 px
+   "…first action: Checking…" took two lines and "…: Done" one, so the list jumped when the
+   answer came. The padding is the mark's width and the space after it. */
 .setup-state {
+  display: block;
+  padding-inline-start: calc(1.25rem + 0.25em);
   color: var(--muted);
 }
 
@@ -954,38 +1012,39 @@ html.splash-end #splash {
 html.no-splash #splash {
   display: none;
 }
+/* Drawn within the 300 ms floor of splash.ts (C12's slowness item 1). */
 #splash .rails path {
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
-  animation: rail-draw 0.8s ease-out 0.1s forwards;
+  animation: rail-draw 0.2s ease-out forwards;
 }
 #splash .rails path:nth-child(2) {
-  animation-delay: 0.25s;
+  animation-delay: 0.04s;
 }
 #splash .sleepers path {
   opacity: 0;
-  animation: sleeper-in 0.2s ease-out forwards;
+  animation: sleeper-in 0.08s ease-out forwards;
 }
 #splash .sleepers path:nth-child(1) {
-  animation-delay: 0.6s;
+  animation-delay: 0.1s;
 }
 #splash .sleepers path:nth-child(2) {
-  animation-delay: 0.7s;
+  animation-delay: 0.125s;
 }
 #splash .sleepers path:nth-child(3) {
-  animation-delay: 0.8s;
+  animation-delay: 0.15s;
 }
 #splash .sleepers path:nth-child(4) {
-  animation-delay: 0.9s;
+  animation-delay: 0.175s;
 }
 #splash .sleepers path:nth-child(5) {
-  animation-delay: 1s;
+  animation-delay: 0.2s;
 }
 #splash .sleepers path:nth-child(6) {
-  animation-delay: 1.1s;
+  animation-delay: 0.225s;
 }
 #splash .sleepers path:nth-child(7) {
-  animation-delay: 1.2s;
+  animation-delay: 0.25s;
 }
 @keyframes rail-draw {
   to {
@@ -1106,12 +1165,26 @@ html.no-splash #splash {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.verified-badge textarea {
+/* The badge code, for the site's owner, folded under "Show this badge on your site" (R7-12d). */
+.verified-badge-code label {
+  display: block;
+  margin-block-end: 4px;
+}
+.verified-badge-code textarea {
   display: block;
   width: 100%;
   font-family: var(--mono); /* 16px from the base rule: no zoom on focus in mobile Safari */
   overflow-wrap: anywhere;
   resize: none;
+}
+.public-receipt-badge {
+  margin-block-start: 16px;
+}
+.public-receipt-badge > summary {
+  cursor: pointer;
+}
+.public-receipt-badge > .verified-badge-code {
+  margin-block-start: 8px;
 }
 .verified-badge-actions {
   display: flex;
@@ -1125,7 +1198,7 @@ html.no-splash #splash {
   color: var(--muted);
 }
 @media (max-width: 640px) {
-  .verified-badge textarea {
+  .verified-badge-code textarea {
     min-height: calc(4 * 1.3em + 18px); /* the whole code in four lines on a 320–640px phone */
   }
 }
@@ -1239,6 +1312,16 @@ html.no-splash #splash {
 .activity-filters > .activity-type-hint {
   flex-basis: 100%;
   margin: 0;
+  /* Its words change when the first types land ("…, such as <type>."): its size and two lines'
+     place on a phone are set here, so the tabs below do not move (L3-F5). */
+  font-size: var(--lr-text-sm);
+  line-height: 1.4;
+}
+/* Over ui/stat.css's one-line .lr-stat-hint, which a lazy page loads after this file. */
+@media (max-width: 479px) {
+  .activity-filters > .activity-type-hint.lr-stat-hint {
+    min-height: 2.8em;
+  }
 }
 .activity-more {
   margin-top: var(--lr-space-4);
@@ -1271,12 +1354,6 @@ html.no-splash #splash {
 .overview {
   display: grid;
   gap: var(--lr-space-6);
-}
-/* What the product does, under the h1: one measure that reads in a sweep (C12 S1 on #2082); the
-   grid's gap spaces it like every other block of the page. */
-.overview-what {
-  max-inline-size: 70ch;
-  margin: 0;
 }
 .overview-lists {
   display: grid;
@@ -2029,4 +2106,341 @@ code.lr-secret {
 /* Approvals: a decided row has no offer left to end; its dash reads as empty (walk 20, C12). */
 .lr-offer-none {
   color: var(--lr-color-text-muted);
+}
+
+/* Confirmations card of the receipt (ADR-034 §3, C12's visuals): one row per party, the state on
+   the left and its action on the right; the row stacks and the button is full width at 640px. */
+.lr-confirm-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.lr-confirm-row {
+  display: flex;
+  gap: var(--lr-space-4);
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: var(--lr-space-3) 0;
+}
+.lr-confirm-row + .lr-confirm-row {
+  border-top: 1px solid var(--lr-color-border);
+}
+.lr-confirm-row h3 {
+  margin: 0;
+  font-size: inherit;
+}
+.lr-confirm-row p {
+  margin: var(--lr-space-1) 0 0;
+}
+/* The history is a list for screen readers, not bullets: one muted line each, flush left. */
+.lr-confirm-history {
+  list-style: none;
+  margin: var(--lr-space-1) 0 0;
+  padding: 0;
+}
+.lr-confirm-line,
+.lr-confirm-history {
+  color: var(--lr-color-text-muted);
+  max-width: 70ch;
+}
+.lr-confirm-action {
+  flex: none;
+}
+@media (max-width: 640px) {
+  .lr-confirm-row {
+    flex-direction: column;
+  }
+  .lr-confirm-action,
+  .lr-confirm-action .lr-btn {
+    width: 100%;
+  }
+  /* A ghost button has no edge: at full width it reads as loose centred text. "Withdraw" keeps its
+     own width at the start of the row, the quieter of the two actions (C12 on #2220). */
+  .lr-confirm-action .lr-btn--ghost {
+    width: auto;
+  }
+}
+
+/* Proposed content on the action page: a person reads all of it before deciding (hard rule 4),
+   so it wraps and is never cut off at the card's edge; text in the body font (C12 on #2215). */
+.content-field {
+  overflow-x: visible;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.content-field--text {
+  font-family: var(--lr-font-sans);
+  font-size: var(--lr-text-md);
+}
+
+/* Approvals: text, links and pills sit on one line across the row, not text at the top and the
+   pills lower down (C12, gallery round 2). Only this table: the other "cards" tables keep top. */
+table.action-queue td {
+  vertical-align: middle;
+}
+
+/* The action's raw type, under the title in words (C9 8054380053). */
+.action-type-raw {
+  margin: calc(-1 * var(--lr-space-2)) 0 var(--lr-space-3);
+  font-family: var(--lr-font-mono);
+  font-size: var(--lr-text-sm);
+  color: var(--lr-color-text-muted);
+}
+
+/* A list row's raw type, on its own line under the link in words (C12 8064769961). */
+.row-type-raw {
+  display: block;
+  font-family: var(--lr-font-mono);
+  font-size: var(--lr-text-xs);
+  color: var(--lr-color-text-muted);
+}
+
+/* The action page's two cards: the receipt page's gap between cards (C12 8054523014). */
+.action-card {
+  margin-block-end: var(--lr-space-6);
+}
+/* The card's rows start one row gap under its title: no default dl margin on top of the body's
+   padding (C12 8061725085 nit 4). A content value starts on its key's line: no default pre margin
+   (nit 3). */
+.action-card dl {
+  margin-block: 0;
+}
+.action-card dd > .content-field {
+  margin-block: 0;
+}
+
+/* The API's code after a receipt state's pill in words (C12 8067116765). */
+.receipt-state-code {
+  font-family: var(--lr-font-mono);
+  font-size: var(--lr-text-xs);
+  color: var(--lr-color-text-muted);
+}
+
+/* The e-mail's six-digit code reads as a code, in a box its size: six digits, or a pasted
+   "123 456", at every width (C12 on #2408). */
+.sign-in-code {
+  font-family: var(--lr-font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.1em;
+  inline-size: calc(10ch + 2 * var(--lr-space-3));
+}
+/* R3-3: a hidden character in proposed content is shown as a marker, never applied; the note
+   above the content says so once. Not by colour alone: the marker's words carry the meaning. */
+.hidden-mark {
+  padding: 0 2px;
+  border-radius: var(--lr-radius-xs);
+  background: var(--lr-color-warning-soft);
+  color: var(--lr-color-warning);
+  font-family: var(--lr-font-mono);
+  font-size: 0.9em;
+}
+/* The note's sentence in the text colour, only its edge amber (C12 on #2565). */
+.hidden-note {
+  margin: 0 0 var(--lr-space-3);
+  padding: var(--lr-space-2) var(--lr-space-3);
+  border-inline-start: 4px solid var(--lr-color-warning);
+  border-radius: var(--lr-radius-md);
+  background: var(--lr-color-warning-soft);
+  color: var(--lr-color-text);
+}
+
+/* The money the approval decides on, set apart from the exact content below it (C12 on #2575). */
+/* Web v3: the facts a person decides on, in one row of cells (C12's approval.html item 2). */
+dl.approval-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0;
+  margin-block: 0 var(--lr-space-4);
+  background: var(--lr-color-surface);
+  border: 1px solid var(--lr-color-border);
+  border-radius: var(--lr-radius-md);
+}
+/* Each cell is a block: the global `dl > div` is `display: contents`. */
+dl.approval-facts > div.approval-fact {
+  display: block;
+  padding: var(--lr-space-3);
+  border-inline-end: 1px solid var(--lr-color-border);
+}
+dl.approval-facts > div.approval-fact:last-child {
+  border-inline-end: 0;
+}
+.approval-fact dt {
+  font-size: var(--lr-text-sm);
+  color: var(--lr-color-text-muted);
+}
+.approval-fact dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.lr-card.why-waits {
+  margin-block-end: var(--lr-space-4);
+}
+.why-waits ul {
+  margin-block: 0;
+}
+/* One reason is a sentence, not a list of one (coordinator 8113982825, 6). */
+.why-waits ul:has(> li:only-child) {
+  list-style: none;
+  padding-inline-start: 0;
+}
+/* The ids and the full hash, closed at first at the Action card's end. */
+.technical-details {
+  margin-block-start: var(--lr-space-3);
+  padding-block-start: var(--lr-space-3);
+  border-block-start: 1px solid var(--lr-color-border);
+}
+.technical-details > summary {
+  cursor: pointer;
+  color: var(--lr-color-text-muted);
+}
+.technical-details > dl {
+  margin-block: var(--lr-space-2) 0;
+}
+/* The decision bar never scrolls away (item 4); its buttons keep their place while it checks. */
+.decision-bar {
+  position: sticky;
+  inset-block-end: var(--lr-bottombar-height, 0px);
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lr-space-2) var(--lr-space-4);
+  margin-block-start: var(--lr-space-4);
+  padding: var(--lr-space-3) var(--lr-space-4);
+  background: var(--lr-color-surface);
+  border-block-start: 1px solid var(--lr-color-border);
+}
+.decision-bar > p {
+  margin: 0;
+}
+/* R6-12f: a control tabbed to stops above the bar (and the phone's tab bar), never under it. The
+   bar's height is measured by the page (ActionDetail.tsx) while the bar shows. */
+html:has(.decision-bar) {
+  scroll-padding-block-end: calc(
+    var(--lr-bottombar-height, 0px) + var(--lr-decision-bar-height, 0px) + var(--lr-space-2)
+  );
+}
+/* The version left, the buttons right (coordinator 8113982825, 8). */
+.decision-bar > .decision-buttons {
+  margin-inline-start: auto;
+}
+/* A phone's bar: the version line, then Reject and Approve, 48 px high at 1 : 2 (C12 8103041273). */
+@media (max-width: 640px) {
+  .decision-bar {
+    gap: var(--lr-space-2);
+  }
+  .decision-buttons {
+    display: flex;
+    flex-direction: row-reverse;
+    gap: 10px;
+    inline-size: 100%;
+  }
+  .decision-buttons > button {
+    min-block-size: 48px;
+    justify-content: center;
+  }
+  .decision-buttons > button:first-child {
+    flex: 2;
+  }
+  .decision-buttons > button:last-child {
+    flex: 1;
+  }
+}
+/* Narrower still (a 320 px phone, or 400% zoom): side by side, Reject fell off the left edge
+   (R6-12d). Approve first, Reject under it, each the full width. */
+@media (max-width: 379px) {
+  .decision-buttons {
+    flex-direction: column;
+  }
+  .decision-buttons > button {
+    inline-size: 100%;
+  }
+}
+.decision-version {
+  font-family: var(--lr-font-mono);
+  font-size: var(--lr-text-sm);
+}
+
+/* Web v3: a section of text and form in a kit card, its heading first (Policies' publish form,
+   General's usage, kill switch and alerts). */
+.lr-card.section-card {
+  margin-block: var(--lr-space-4) 0;
+  padding: var(--lr-space-4);
+}
+.section-card > h2:first-child {
+  margin-block: 0 var(--lr-space-3);
+}
+/* Web v3: the receipt's verdict, first, with the sentence of its evidence (C12 receipt.html 1). */
+.receipt-verdict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--lr-space-2);
+  margin-block: var(--lr-space-2) var(--lr-space-3);
+  font-size: var(--lr-text-lg);
+}
+
+/* A decision in flight (L3-F2): the action stays drawn, dimmed, until the fresh read lands. */
+article.is-sending > :not(.decision-bar) {
+  opacity: 0.6;
+  transition: opacity 120ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  article.is-sending > :not(.decision-bar) {
+    transition: none;
+  }
+}
+/* The pressed button is busy, not unavailable (C12 on #2603): the kit keeps a busy button at full
+   colour; here its label stays drawn (the kit hides it for a spinner of its own), so it keeps
+   4.5:1, and its icon turns into the spinner, so the label and the width never change. */
+.decision-bar .decision-buttons > .lr-btn.lr-btn[aria-busy="true"] > * {
+  opacity: 1;
+}
+.decision-spinner {
+  inline-size: 14px;
+  block-size: 14px;
+  margin: auto;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: var(--lr-radius-full);
+  animation: lr-spin 700ms linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .decision-spinner {
+    animation: none;
+  }
+}
+
+/* F13-28: the sign-in link's question. No address, however long, widens the card (C12). */
+.callback-ask strong {
+  overflow-wrap: anywhere;
+}
+.callback-ask .lr-btn.lr-btn {
+  white-space: normal;
+  max-inline-size: 100%;
+}
+
+/* R6-12e (C12 8148813015; WCAG 1.4.10): on a screen at most 480 px high, a laptop at 200% zoom
+   or more or a phone on its side, the decision bar and the phone's bottom bar stay in the page
+   flow. Fixed and sticky, with the top bar, they covered 62% of the action page at 640×360 and
+   87% at 320×180. Nothing keeps room for them then: their height, the page's padding and the
+   scroll padding drop back. */
+@media (max-height: 480px) {
+  .decision-bar {
+    position: static;
+  }
+  .lr-bottombar {
+    position: static;
+  }
+  :root:root {
+    --lr-bottombar-height: 0px;
+  }
+  .lr-app-page {
+    padding-bottom: var(--lr-space-4);
+  }
+  html,
+  html:has(.decision-bar) {
+    scroll-padding-block-end: var(--lr-space-2);
+  }
 }

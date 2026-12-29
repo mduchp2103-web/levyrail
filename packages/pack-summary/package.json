@@ -1,0 +1,20 @@
+{
+  "name": "@levyrail/pack-summary",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Draws summary.pdf of an evidence pack (ADR-034 §4.3, docs/design/pdf/summary-pdf.md): the same input gives the same bytes. For the worker only. No database, no network, no clock.",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --coverage"
+  },
+  "dependencies": {
+    "pdfkit": "0.21.0",
+    "qrcode-generator": "2.0.4"
+  },
+  "devDependencies": {
+    "@types/pdfkit": "0.17.7",
+    "jsqr": "1.4.0"
+  }
+}

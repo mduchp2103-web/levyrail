@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -235,15 +236,27 @@ def test_an_issuer_the_caller_does_not_expect_is_wrong_issuer() -> None:
 # --- Without the optional extra ---
 
 
+_INSTALL_HINT = (
+    r'pip install "levyrail\[verify\]" '
+    r'\(from a checkout: pip install "\./sdks/python\[verify\]"\)'
+)
+
+
 def test_without_cryptography_the_call_says_what_to_install(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setitem(sys.modules, "cryptography.exceptions", None)
     monkeypatch.setitem(sys.modules, "cryptography.hazmat.primitives.asymmetric.ed25519", None)
-    with pytest.raises(ImportError, match=r"pip install levyrail\[verify\]"):
+    with pytest.raises(
+        ImportError,
+        match=_INSTALL_HINT,
+    ):
         verify_receipt(GOOD, MAIN)
     # Even for input it would refuse: the missing extra is said first, whatever the input.
-    with pytest.raises(ImportError, match=r"pip install levyrail\[verify\]"):
+    with pytest.raises(
+        ImportError,
+        match=_INSTALL_HINT,
+    ):
         verify_receipt("", None)
 
 
@@ -266,4 +279,4 @@ def test_the_base_package_imports_without_cryptography() -> None:
         check=True,
         env={"PYTHONPATH": str(SRC)},
     )
-    assert "pip install levyrail[verify]" in out.stdout
+    assert re.search(_INSTALL_HINT, out.stdout)

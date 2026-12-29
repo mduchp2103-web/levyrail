@@ -246,7 +246,9 @@ describe("first run: magic link → workspace → key → first action → recei
     const evidence = screen.getByText("Evidence level", { selector: "dt" }).nextElementSibling;
     expect(evidence?.textContent).toBe("Self-reported by the customer: not checked by Levyrail");
     const verification = within(screen.getByRole("region", { name: "Verification" }));
-    expect(verification.getAllByRole("paragraph")[0]?.textContent).toBe("NOT_CHECKED");
+    expect(verification.getAllByRole("paragraph")[0]?.querySelector("code")?.textContent).toBe(
+      "NOT_CHECKED",
+    );
     expect(document.body.textContent).not.toMatch(/verified/i);
   }, 30_000);
 

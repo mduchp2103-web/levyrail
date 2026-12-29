@@ -46,7 +46,7 @@ describePg("the worker switches off a failing endpoint (real Postgres)", () => {
           kek,
           id,
           `https://${k.toLowerCase()}.example/h`,
-          ["*"],
+          ["com.levyrail.payment.settled"],
           user,
         );
         // 49 events whose delivery is already closed `failed`, then one event still to send.
@@ -171,7 +171,14 @@ describePg("the worker's stop check, asks and wiring (real Postgres)", () => {
     const user = await createUser(pgx.admin, id);
     const host = `${name.toLowerCase()}.example`;
     const ep = await withOrg(app, id, async (tx) => {
-      const e = await registerWebhookEndpoint(tx, kek, id, `https://${host}/h`, ["*"], user);
+      const e = await registerWebhookEndpoint(
+        tx,
+        kek,
+        id,
+        `https://${host}/h`,
+        ["com.levyrail.payment.settled"],
+        user,
+      );
       for (let i = 0; i < closed; i++)
         await enqueueEvent(
           tx,

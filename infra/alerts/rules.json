@@ -48,6 +48,15 @@
       "message": "more than 5 unexpected server errors in 5 minutes (500 or above except 503, and requests out of time), or /ready did not carry the count (header Levyrail-Errors-5m)"
     },
     {
+      "id": "signin_code_wrong_1h",
+      "severity": "warning",
+      "enabled": true,
+      "source": "api.counters.signin_code_wrong_1h",
+      "op": "at_most",
+      "threshold": 100,
+      "message": "more than 100 sign-in codes refused in one hour (ADR-005b §8: somebody is guessing codes across addresses), or /ready did not carry the count (header Levyrail-Signin-Code-Wrong-1h)"
+    },
+    {
       "id": "verifier_queue_age",
       "severity": "critical",
       "enabled": false,

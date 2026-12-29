@@ -27,17 +27,7 @@ import {
   type WebhookDeliveryStore,
   type WebhookStore,
 } from "./routes/webhook-store.js";
-
-/** The SQLSTATE of a database error, through driver wrappers; never its message. */
-function sqlState(e: unknown): string | undefined {
-  let x: unknown = e;
-  for (let depth = 0; depth < 8 && typeof x === "object" && x !== null; depth++) {
-    const code = (x as { code?: unknown }).code;
-    if (typeof code === "string" && /^[0-9A-Z]{5}$/.test(code)) return code;
-    x = (x as { cause?: unknown }).cause;
-  }
-  return undefined;
-}
+import { sqlState } from "./sql-state.js";
 
 /** True when an error, or one of its causes, carries this text (the database's own, fixed message). */
 function hasMessage(e: unknown, text: string): boolean {

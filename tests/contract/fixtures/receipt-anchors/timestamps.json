@@ -1,0 +1,2589 @@
+{
+  "_about": "The `timestamp` of an anchor entry (ADR-035 \u00a73.4) in verifyAnchorProof: each case gives the kind, a compact JWS (unsigned, TEST values), an anchor entry and the expected verdict. An anchor is `malformed` here exactly when the contract refuses it, except for the year 0000, which the contract takes and the verifiers refuse. No case holds a token: checking one is a separate step. Written by generate_timestamps.py.",
+  "cases": [
+    {
+      "name": "receipt: no timestamp (the authority is off)",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ]
+      },
+      "expected": {
+        "result": "included",
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "period": "2026-12-24",
+        "tree_size": 16
+      }
+    },
+    {
+      "name": "receipt: pending",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "pending",
+          "gen_time": null,
+          "tsa": null,
+          "token_sha256": null
+        }
+      },
+      "expected": {
+        "result": "included",
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "period": "2026-12-24",
+        "tree_size": 16
+      }
+    },
+    {
+      "name": "receipt: stamped",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "included",
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "period": "2026-12-24",
+        "tree_size": 16
+      }
+    },
+    {
+      "name": "receipt: failed",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "failed",
+          "gen_time": null,
+          "tsa": null,
+          "token_sha256": null
+        }
+      },
+      "expected": {
+        "result": "included",
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "period": "2026-12-24",
+        "tree_size": 16
+      }
+    },
+    {
+      "name": "receipt: a timestamp out of form",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "qualified",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "verification: no timestamp (the authority is off)",
+      "kind": "verification",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXZlcmlmaWNhdGlvbitqd3MifQ.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.verification_anchor.v1",
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "9f4ade7dc4ae974b7c4ff3e92e93f3d83360fd981babd6a446528ddd14de1d51",
+        "path": [
+          "dde43be3a8d3881c71a52f0f84589e1ea6bc259e912a326cd1b35654489459b7",
+          "e3e09606704d5559d8647ea8752d110dfefffb26de55c295897c8fdf55e0acd2",
+          "d41671d895cda2f7f7092348ade4ce036e81f6cdf96f5c8d0ecfa239cd74bbf7",
+          "159621dec57ddbccb6c3219f73fc29073c32e18b4693601d53ad64119ccfa646"
+        ],
+        "root": "85b02f61af2b6f5bfe31f3552c25659674e7f040a6fde9293e12ba7641e4982f",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ]
+      },
+      "expected": {
+        "result": "included",
+        "root": "85b02f61af2b6f5bfe31f3552c25659674e7f040a6fde9293e12ba7641e4982f",
+        "period": "2026-12-24",
+        "tree_size": 16
+      }
+    },
+    {
+      "name": "verification: pending",
+      "kind": "verification",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXZlcmlmaWNhdGlvbitqd3MifQ.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.verification_anchor.v1",
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "9f4ade7dc4ae974b7c4ff3e92e93f3d83360fd981babd6a446528ddd14de1d51",
+        "path": [
+          "dde43be3a8d3881c71a52f0f84589e1ea6bc259e912a326cd1b35654489459b7",
+          "e3e09606704d5559d8647ea8752d110dfefffb26de55c295897c8fdf55e0acd2",
+          "d41671d895cda2f7f7092348ade4ce036e81f6cdf96f5c8d0ecfa239cd74bbf7",
+          "159621dec57ddbccb6c3219f73fc29073c32e18b4693601d53ad64119ccfa646"
+        ],
+        "root": "85b02f61af2b6f5bfe31f3552c25659674e7f040a6fde9293e12ba7641e4982f",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "pending",
+          "gen_time": null,
+          "tsa": null,
+          "token_sha256": null
+        }
+      },
+      "expected": {
+        "result": "included",
+        "root": "85b02f61af2b6f5bfe31f3552c25659674e7f040a6fde9293e12ba7641e4982f",
+        "period": "2026-12-24",
+        "tree_size": 16
+      }
+    },
+    {
+      "name": "verification: stamped",
+      "kind": "verification",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXZlcmlmaWNhdGlvbitqd3MifQ.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.verification_anchor.v1",
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "9f4ade7dc4ae974b7c4ff3e92e93f3d83360fd981babd6a446528ddd14de1d51",
+        "path": [
+          "dde43be3a8d3881c71a52f0f84589e1ea6bc259e912a326cd1b35654489459b7",
+          "e3e09606704d5559d8647ea8752d110dfefffb26de55c295897c8fdf55e0acd2",
+          "d41671d895cda2f7f7092348ade4ce036e81f6cdf96f5c8d0ecfa239cd74bbf7",
+          "159621dec57ddbccb6c3219f73fc29073c32e18b4693601d53ad64119ccfa646"
+        ],
+        "root": "85b02f61af2b6f5bfe31f3552c25659674e7f040a6fde9293e12ba7641e4982f",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "included",
+        "root": "85b02f61af2b6f5bfe31f3552c25659674e7f040a6fde9293e12ba7641e4982f",
+        "period": "2026-12-24",
+        "tree_size": 16
+      }
+    },
+    {
+      "name": "verification: failed",
+      "kind": "verification",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXZlcmlmaWNhdGlvbitqd3MifQ.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.verification_anchor.v1",
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "9f4ade7dc4ae974b7c4ff3e92e93f3d83360fd981babd6a446528ddd14de1d51",
+        "path": [
+          "dde43be3a8d3881c71a52f0f84589e1ea6bc259e912a326cd1b35654489459b7",
+          "e3e09606704d5559d8647ea8752d110dfefffb26de55c295897c8fdf55e0acd2",
+          "d41671d895cda2f7f7092348ade4ce036e81f6cdf96f5c8d0ecfa239cd74bbf7",
+          "159621dec57ddbccb6c3219f73fc29073c32e18b4693601d53ad64119ccfa646"
+        ],
+        "root": "85b02f61af2b6f5bfe31f3552c25659674e7f040a6fde9293e12ba7641e4982f",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "failed",
+          "gen_time": null,
+          "tsa": null,
+          "token_sha256": null
+        }
+      },
+      "expected": {
+        "result": "included",
+        "root": "85b02f61af2b6f5bfe31f3552c25659674e7f040a6fde9293e12ba7641e4982f",
+        "period": "2026-12-24",
+        "tree_size": 16
+      }
+    },
+    {
+      "name": "verification: a timestamp out of form",
+      "kind": "verification",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXZlcmlmaWNhdGlvbitqd3MifQ.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.verification_anchor.v1",
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "9f4ade7dc4ae974b7c4ff3e92e93f3d83360fd981babd6a446528ddd14de1d51",
+        "path": [
+          "dde43be3a8d3881c71a52f0f84589e1ea6bc259e912a326cd1b35654489459b7",
+          "e3e09606704d5559d8647ea8752d110dfefffb26de55c295897c8fdf55e0acd2",
+          "d41671d895cda2f7f7092348ade4ce036e81f6cdf96f5c8d0ecfa239cd74bbf7",
+          "159621dec57ddbccb6c3219f73fc29073c32e18b4693601d53ad64119ccfa646"
+        ],
+        "root": "85b02f61af2b6f5bfe31f3552c25659674e7f040a6fde9293e12ba7641e4982f",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "qualified",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "confirmation: no timestamp (the authority is off)",
+      "kind": "confirmation",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLWNvbmZpcm1hdGlvbitqd3MifQ.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.confirmation_anchor.v1",
+        "confirmation_id": "5b0a4c3e-1f6d-4a8e-9c27-3d1e8f0a6b42",
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "4659e65f91923617fe7fde59b559f27a0a2ba4f0502711ce66789804e26f4dff",
+        "path": [
+          "2b224757dd6a735a0989ee0bdcf6d9af1202788c772f176c98c565b0058a37a1",
+          "5448849a2ef8aeb8ef605f54603061035c5589e55e5ae4dbcbd9d7a4f430f1a1",
+          "aefe250a9c6f46fc6c37f642bab830579b9cd8834f1b02b1a061accd360bb285",
+          "3481c1a552eb29890bcce32bb4ec0980f6f0a318097368e64ca89d83eae79d70"
+        ],
+        "root": "05a35d92a2740bdd226bf16ec9b31a0d25102e7d0675a662d6580121402f8f30",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ]
+      },
+      "expected": {
+        "result": "included",
+        "root": "05a35d92a2740bdd226bf16ec9b31a0d25102e7d0675a662d6580121402f8f30",
+        "period": "2026-12-24",
+        "tree_size": 16
+      }
+    },
+    {
+      "name": "confirmation: pending",
+      "kind": "confirmation",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLWNvbmZpcm1hdGlvbitqd3MifQ.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.confirmation_anchor.v1",
+        "confirmation_id": "5b0a4c3e-1f6d-4a8e-9c27-3d1e8f0a6b42",
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "4659e65f91923617fe7fde59b559f27a0a2ba4f0502711ce66789804e26f4dff",
+        "path": [
+          "2b224757dd6a735a0989ee0bdcf6d9af1202788c772f176c98c565b0058a37a1",
+          "5448849a2ef8aeb8ef605f54603061035c5589e55e5ae4dbcbd9d7a4f430f1a1",
+          "aefe250a9c6f46fc6c37f642bab830579b9cd8834f1b02b1a061accd360bb285",
+          "3481c1a552eb29890bcce32bb4ec0980f6f0a318097368e64ca89d83eae79d70"
+        ],
+        "root": "05a35d92a2740bdd226bf16ec9b31a0d25102e7d0675a662d6580121402f8f30",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "pending",
+          "gen_time": null,
+          "tsa": null,
+          "token_sha256": null
+        }
+      },
+      "expected": {
+        "result": "included",
+        "root": "05a35d92a2740bdd226bf16ec9b31a0d25102e7d0675a662d6580121402f8f30",
+        "period": "2026-12-24",
+        "tree_size": 16
+      }
+    },
+    {
+      "name": "confirmation: stamped",
+      "kind": "confirmation",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLWNvbmZpcm1hdGlvbitqd3MifQ.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.confirmation_anchor.v1",
+        "confirmation_id": "5b0a4c3e-1f6d-4a8e-9c27-3d1e8f0a6b42",
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "4659e65f91923617fe7fde59b559f27a0a2ba4f0502711ce66789804e26f4dff",
+        "path": [
+          "2b224757dd6a735a0989ee0bdcf6d9af1202788c772f176c98c565b0058a37a1",
+          "5448849a2ef8aeb8ef605f54603061035c5589e55e5ae4dbcbd9d7a4f430f1a1",
+          "aefe250a9c6f46fc6c37f642bab830579b9cd8834f1b02b1a061accd360bb285",
+          "3481c1a552eb29890bcce32bb4ec0980f6f0a318097368e64ca89d83eae79d70"
+        ],
+        "root": "05a35d92a2740bdd226bf16ec9b31a0d25102e7d0675a662d6580121402f8f30",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "included",
+        "root": "05a35d92a2740bdd226bf16ec9b31a0d25102e7d0675a662d6580121402f8f30",
+        "period": "2026-12-24",
+        "tree_size": 16
+      }
+    },
+    {
+      "name": "confirmation: failed",
+      "kind": "confirmation",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLWNvbmZpcm1hdGlvbitqd3MifQ.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.confirmation_anchor.v1",
+        "confirmation_id": "5b0a4c3e-1f6d-4a8e-9c27-3d1e8f0a6b42",
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "4659e65f91923617fe7fde59b559f27a0a2ba4f0502711ce66789804e26f4dff",
+        "path": [
+          "2b224757dd6a735a0989ee0bdcf6d9af1202788c772f176c98c565b0058a37a1",
+          "5448849a2ef8aeb8ef605f54603061035c5589e55e5ae4dbcbd9d7a4f430f1a1",
+          "aefe250a9c6f46fc6c37f642bab830579b9cd8834f1b02b1a061accd360bb285",
+          "3481c1a552eb29890bcce32bb4ec0980f6f0a318097368e64ca89d83eae79d70"
+        ],
+        "root": "05a35d92a2740bdd226bf16ec9b31a0d25102e7d0675a662d6580121402f8f30",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "failed",
+          "gen_time": null,
+          "tsa": null,
+          "token_sha256": null
+        }
+      },
+      "expected": {
+        "result": "included",
+        "root": "05a35d92a2740bdd226bf16ec9b31a0d25102e7d0675a662d6580121402f8f30",
+        "period": "2026-12-24",
+        "tree_size": 16
+      }
+    },
+    {
+      "name": "confirmation: a timestamp out of form",
+      "kind": "confirmation",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLWNvbmZpcm1hdGlvbitqd3MifQ.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.confirmation_anchor.v1",
+        "confirmation_id": "5b0a4c3e-1f6d-4a8e-9c27-3d1e8f0a6b42",
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "4659e65f91923617fe7fde59b559f27a0a2ba4f0502711ce66789804e26f4dff",
+        "path": [
+          "2b224757dd6a735a0989ee0bdcf6d9af1202788c772f176c98c565b0058a37a1",
+          "5448849a2ef8aeb8ef605f54603061035c5589e55e5ae4dbcbd9d7a4f430f1a1",
+          "aefe250a9c6f46fc6c37f642bab830579b9cd8834f1b02b1a061accd360bb285",
+          "3481c1a552eb29890bcce32bb4ec0980f6f0a318097368e64ca89d83eae79d70"
+        ],
+        "root": "05a35d92a2740bdd226bf16ec9b31a0d25102e7d0675a662d6580121402f8f30",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "qualified",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: stamped, another root",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "95e5d494121e9c5f28d47a53f625ed041cf7f95003f18758f78522ba5e49a275",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "not_included"
+      }
+    },
+    {
+      "name": "receipt: stamped, another version",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 2,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "label_mismatch"
+      }
+    },
+    {
+      "name": "receipt: a tsa of 256 characters",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "included",
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "period": "2026-12-24",
+        "tree_size": 16
+      }
+    },
+    {
+      "name": "receipt: a tsa with an escaped character",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": "CN=Caf\\C3\\A9 TSA, C=EU",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "included",
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "period": "2026-12-24",
+        "tree_size": 16
+      }
+    },
+    {
+      "name": "receipt: a tsa with the first and last printable characters",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": " ~",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "included",
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "period": "2026-12-24",
+        "tree_size": 16
+      }
+    },
+    {
+      "name": "receipt: a time with milliseconds",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:31.250Z",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "included",
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "period": "2026-12-24",
+        "tree_size": 16
+      }
+    },
+    {
+      "name": "receipt: null instead of no key",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": null
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: a string",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": "stamped"
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: a list",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": [
+          {
+            "status": "stamped",
+            "gen_time": "2026-12-25T00:16:31.000Z",
+            "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+            "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+          }
+        ]
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: an empty object",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {}
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: another member",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a",
+          "note": "x"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: an answer of a verifier in it",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a",
+          "result": "matches_receipt"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: no status",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: no gen_time",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: no tsa",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: no token_sha256",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: a status that is not a string",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": null,
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: stamped with gen_time null",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": null,
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: pending with gen_time",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "pending",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": null,
+          "token_sha256": null
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: failed with gen_time",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "failed",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": null,
+          "token_sha256": null
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: gen_time is a number",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": 7,
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: stamped with tsa null",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": null,
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: pending with tsa",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "pending",
+          "gen_time": null,
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": null
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: failed with tsa",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "failed",
+          "gen_time": null,
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": null
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: tsa is a number",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": 7,
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: stamped with token_sha256 null",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": null
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: pending with token_sha256",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "pending",
+          "gen_time": null,
+          "tsa": null,
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: failed with token_sha256",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "failed",
+          "gen_time": null,
+          "tsa": null,
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: token_sha256 is a number",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": 7
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: a time without milliseconds",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:31Z",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: a time with an offset",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:31.000+00:00",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: a time that does not exist",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-02-30T00:16:31.000Z",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: a time in the year 0000",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "0000-01-01T00:00:00.000Z",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: a time at 24:00",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T24:00:00.000Z",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: a leap second",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-31T23:59:60.000Z",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: a time in lower case",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25t00:16:31.000z",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: a time with a space for the T",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25 00:16:31.000Z",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: a time with an expanded year",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "+012026-12-25T00:16:31.000Z",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: a time with a digit outside ASCII",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:3\uff11.000Z",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: a time with a line break after it",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:31.000Z\n",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: an empty tsa",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": "",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: a tsa of 257 characters",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: a tsa outside ASCII",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": "CN=Caf\u00e9 TSA",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: a tsa with a control character",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": "CN=TSA\u0007",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: a tsa with a tab",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": "CN=TSA\t01",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: a tsa with a DEL character",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": "CN=TSA\u007f",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: a tsa with a line break after it",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": "CN=TSA\n",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: a token hash in upper case",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": "BE54D867FBABAD6CD35AFEC4EF9C958C7F78B7847395190A06C6A81981FB0A1A"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: a token hash with a line break after it",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a\n"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: a token hash in a list",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": ["be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a1a"]
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "receipt: a token hash of 31 bytes",
+      "kind": "receipt",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi1hYWJiY2NkZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJjb25maXJtYXRpb25faWQiOiI1YjBhNGMzZS0xZjZkLTRhOGUtOWMyNy0zZDFlOGYwYTZiNDIiLCJyZWNlaXB0X3ZlcnNpb24iOjF9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-aabbccdd",
+        "period": "2026-12-24",
+        "tree_size": 16,
+        "leaf_index": 5,
+        "salt": "1b6e9a08354d8229891baa91318f99049f40592412253cb820534e13f1123a3d",
+        "path": [
+          "26a96136aad900f9fd71916429bf25f6c7b7c46b33cc265158a4a4c4d8b80a3f",
+          "fd64bd22d4af612df7ac524683017a81cad8f651ce6682bc39614242118bf659",
+          "4c9100019722d2daf875bbb1fbdd5473a52f2e11e8678274c876448db34099da",
+          "6fe30e83643f36e4f3736fadd8c47f96a9f97e40faab9bed98e3802fb8185b10"
+        ],
+        "root": "fb2a43880880ef10a728b73864056511bdccb9996c6fa51133501e253aadbb0b",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ],
+        "timestamp": {
+          "status": "stamped",
+          "gen_time": "2026-12-25T00:16:31.000Z",
+          "tsa": "CN=Example Qualified TSA 01, O=Example, C=EU",
+          "token_sha256": "be54d867fbabad6cd35afec4ef9c958c7f78b7847395190a06c6a81981fb0a"
+        }
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    }
+  ]
+}

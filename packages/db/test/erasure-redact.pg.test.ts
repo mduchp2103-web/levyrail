@@ -207,7 +207,14 @@ describePg("erasure: the narrow exception to append-only (0067, real Postgres)",
       // ADR-028 §2.1: the author is a person with role admin or owner (0124).
       const author = await createUser(pgx.admin, t.org, "webhook author");
       await withOrg(app, t.org, async (tx) => {
-        await registerWebhookEndpoint(tx, kek, t.org, "https://hooks.example/h", ["*"], author);
+        await registerWebhookEndpoint(
+          tx,
+          kek,
+          t.org,
+          "https://hooks.example/h",
+          ["com.levyrail.test"],
+          author,
+        );
         await enqueueEvent(
           tx,
           t.org,

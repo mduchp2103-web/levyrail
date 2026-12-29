@@ -5,9 +5,10 @@ What it keeps from going wrong (hard rule 5): the bearer key goes only to an htt
 to this computer), a redirect is refused and never followed (``http.client`` follows none), an id
 that is not a UUID never reaches a path, and a request that changes state whose answer is lost or is
 not the API's own is marked ``outcome_unknown``, never "failed": no answer; an answer that is not an
-``application/problem+json`` (a proxy, a gateway) with a 5xx; a 2xx that cannot be read; or a 5xx
-problem whose code does not say "nothing was written" (only ``cms_unavailable`` and
-``kill_switch_busy`` do). A 4xx problem is a refusal. Nothing here puts the key in an error.
+``application/problem+json`` (a proxy, a gateway) with a 5xx, a final 1xx, a 408 or a 499; a 2xx
+that cannot be read; or a 5xx problem whose code does not say "nothing was written" (only
+``cms_unavailable`` and ``kill_switch_busy`` do). A 4xx problem is a refusal. Nothing here puts
+the key in an error.
 """
 
 from __future__ import annotations
@@ -36,6 +37,8 @@ _KEY = re.compile(r"[\x21-\x7e]+")
 _IDEMPOTENCY_KEY = re.compile(r"[\x20-\x7e]{1,255}")
 #: An answer larger than this is not read: an API answer is far smaller (spec 1.9: 512 KiB bodies).
 MAX_ANSWER_BYTES = 1_048_576
+#: A file is read up to the evidence pack's own limit (ADR-034 section 4.1: 25 MiB).
+_MAX_FILE_BYTES = 25 * 1_048_576
 _CHUNK = 65_536
 _MAX_TIMEOUT_MS = 86_400_000
 #: 5xx problem codes of the spec that say nothing was written (section 1.7, 1.8).
@@ -102,6 +105,8 @@ class Call:
     idempotency_key: str | None = None
     #: Replaces ``{id}`` in ``path``; it must be a UUID.
     id: str | None = None
+    #: The answer is a file of this type (the evidence pack, spec 6.6i): its bytes, never parsed.
+    file: Literal["application/zip"] | None = None
 
 
 @dataclass(frozen=True)
@@ -114,6 +119,8 @@ class Prepared:
     body: bytes | None
     #: The key of this call, the same on every attempt: that is what makes a resend safe.
     idempotency_key: str | None
+    #: See ``Call.file``.
+    file: str | None = None
 
 
 @dataclass(frozen=True)
@@ -288,21 +295,26 @@ class Transport:
         pairs = [(k, _query_value(v)) for k, v in (call.query or {}).items()]
         safe = "-_.!~*'()"  # what encodeURIComponent leaves
         query = "&".join(f"{quote(k, safe)}={quote(v, safe)}" for k, v in pairs if v is not None)
-        headers = {"Accept": "application/json"}
+        accept = f"{call.file}, application/problem+json" if call.file else "application/json"
+        headers = {"Accept": accept}
         if call.body is not None:
             headers["Content-Type"] = "application/json"
         if key is not None:  # an RFC 9651 string: a quote and a backslash are escaped
             headers["Idempotency-Key"] = '"' + re.sub(r'([\\"])', r"\\\1", key) + '"'
         body = None
         if call.body is not None:
-            body = _dumps(call.body).encode()
+            try:
+                body = _dumps(call.body).encode()
+            except RecursionError:  # nothing was sent: a bad value, not an unknown outcome
+                raise ValueError("the body is nested too deeply") from None
         url = f"{self._base_url}{path}{'?' + query if query else ''}"
-        return Prepared(call.method, url, headers, body, key)
+        return Prepared(call.method, url, headers, body, key, call.file)
 
     def _exchange(
         self, req: Prepared, deadline: float
     ) -> tuple[int, http.client.HTTPResponse, bytes | None]:
-        """Sends the request; returns the status, the headers and the body (``None`` past 1 MiB)."""
+        """Sends the request; returns the status, the headers and the body (``None`` past the
+        limit)."""
         url = urlsplit(req.url)
         # The port is always given: with none, ``http.client`` reads the end of ``::1`` as one.
         host = url.hostname or ""
@@ -357,12 +369,24 @@ class Transport:
         res = conn.getresponse()
         if 300 <= res.status < 400:
             return res.status, res, b""  # never read, never followed
-        try:
-            declared = int(res.getheader("Content-Length") or "0")
-        except ValueError:
-            declared = 0
-        if declared > MAX_ANSWER_BYTES:
+        # Several Content-Length values that differ are no framing (RFC 9110 section 8.6, RFC 9112
+        # section 6.3): ``http.client`` would read the first one and hand a cut or too long body as
+        # the answer.
+        lengths = {
+            v.strip() for h in res.headers.get_all("Content-Length", []) for v in h.split(",")
+        }
+        if len(lengths) > 1:
+            raise http.client.HTTPException("conflicting Content-Length values")
+        # ``http.client``'s own reading of the length (`None`: none): what ends the body, and so
+        # what says it was cut. A repeated header is read as it does, never as no length.
+        declared = res.length or 0
+        is_file = req.file is not None and 200 <= res.status < 300
+        limit = _MAX_FILE_BYTES if is_file else MAX_ANSWER_BYTES
+        if declared > limit:
             return res.status, res, None
+        # A file needs a length or chunks: where only the close ends it, a part looks whole.
+        if is_file and res.length is None and not res.chunked:
+            raise http.client.IncompleteRead(b"")
         # Read in pieces, never past the limit: a gateway may stream without end.
         data = bytearray()
         while True:
@@ -372,7 +396,7 @@ class Transport:
                     raise http.client.IncompleteRead(bytes(data), declared - len(data))
                 return res.status, res, bytes(data)
             data += chunk
-            if len(data) > MAX_ANSWER_BYTES:
+            if len(data) > limit:
                 return res.status, res, None
 
     def attempt(
@@ -410,9 +434,12 @@ class Transport:
             )
             return Failed(HttpFailure(status), False, error)
         ok = 200 <= status < 300
-        gateway_5xx = changes_state and status >= 500
+        # An answer that is not the API's own problem document and that a gateway gives after the
+        # request may have been handled (a final 1xx, 408, 499) does not prove that nothing was
+        # done (R6PY-4); a bare 5xx never did (hard rule 5). Any other bare 4xx stays a refusal.
+        unproven = changes_state and (status >= 500 or status < 200 or status in (408, 499))
         # An answer that cannot be read leaves nothing to rely on for a request that changes state.
-        unreadable = changes_state and (ok or gateway_5xx)
+        unreadable = changes_state and (ok or unproven)
 
         def invalid() -> Failed:
             error = LevyrailError(
@@ -422,7 +449,22 @@ class Transport:
 
         if raw is None:  # over the limit
             return invalid()
-        text = raw.decode("utf-8-sig", errors="replace")
+        if req.file is not None and ok:
+            # A whole file of the type asked for, or an error: never a proxy's page, never a part,
+            # never compressed bytes (``http.client`` asks for none and decodes none).
+            kind = (res.getheader("Content-Type") or "").split(";")[0].strip().lower()
+            encoding = (res.getheader("Content-Encoding") or "identity").strip().lower()
+            whole = status == 200 and kind == req.file and encoding == "identity" and raw != b""
+            return Ok(raw) if whole else invalid()
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            # Bytes that are not UTF-8 are not an answer to read as JSON: replacing them would put
+            # characters the server never sent into a value (R6PY-8). A non-2xx still takes the
+            # bare-answer path below (a gateway's page).
+            if ok:
+                return invalid()
+            text = raw.decode("utf-8-sig", errors="replace")
         try:
             value = (
                 None
@@ -435,7 +477,14 @@ class Transport:
         # A 2xx is the answer, whatever it says (a 202, an UNKNOWN outcome): a value, never an error
         # to retry. One that is not JSON is not an answer to rely on; an empty one is only a 204.
         if ok:
-            return Ok(value) if parsed and (text != "" or status == 204) else invalid()
+            if not parsed or (text == "" and status != 204):
+                return invalid()
+            # Every JSON route of the API answers an object (checked against apps/api/openapi.json:
+            # no 2xx answer is an array); a list, or a bare null, number or string on a 200, is not
+            # an answer the SDK can hand to a caller (R6PY-5, R7-C16-1).
+            if text != "" and not isinstance(value, dict):
+                return invalid()
+            return Ok(value)
 
         asked = parse_retry_after(res.getheader("Retry-After"), self._now())
         seconds = asked.seconds if asked is not None else None
@@ -490,9 +539,9 @@ class Transport:
             code="unknown",
             retryable=False,
             retry_after_seconds=seconds,
-            **known(gateway_5xx),
+            **known(unproven),
         )
-        return Failed(HttpFailure(status, seconds, after_unreadable), gateway_5xx, error)
+        return Failed(HttpFailure(status, seconds, after_unreadable), unproven, error)
 
     def send(self, call: Call) -> Any:
         """Checks the call, sends it once, returns the value or raises the error."""

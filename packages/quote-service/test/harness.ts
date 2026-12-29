@@ -1,9 +1,7 @@
-import { PGlite } from "@electric-sql/pglite";
+import type { PGlite } from "@electric-sql/pglite";
 import type { QuoteRequest } from "@levyrail/contracts";
-import * as schema from "@levyrail/db";
-import { type Db, MIGRATIONS_FOLDER, organizations, recordTaxSetting } from "@levyrail/db";
-import { drizzle } from "drizzle-orm/pglite";
-import { migrate } from "drizzle-orm/pglite/migrator";
+import { type Db, organizations, recordTaxSetting } from "@levyrail/db";
+import { freshPglite } from "../../db/test/pglite.js";
 import {
   FakeFx,
   FakeRulePacks,
@@ -23,9 +21,7 @@ export const USDC_SOL =
 export const NOW = new Date("2026-11-19T10:00:00Z");
 
 export async function freshDb(): Promise<{ client: PGlite; db: Db; org: string }> {
-  const client = new PGlite();
-  const db = drizzle(client, { schema }) as unknown as Db;
-  await migrate(drizzle(client, { schema }), { migrationsFolder: MIGRATIONS_FOLDER });
+  const { client, db } = await freshPglite();
   const [o] = await db.insert(organizations).values({ kind: "seller", name: "Seller" }).returning();
   if (o === undefined) throw new Error("no org");
   return { client, db, org: o.id };

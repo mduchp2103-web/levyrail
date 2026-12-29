@@ -34,10 +34,14 @@ export const OBSERVABLE = [
   "api.ready.latency_ms",
   "api.ready.worker_heartbeat_age_ms",
   "api.counters.http_5xx_5m",
+  "api.counters.signin_code_wrong_1h",
 ] as const;
 
 /** The header of `GET /ready` with the API's count of unexpected server errors (issue #302). */
 export const ERRORS_HEADER = "levyrail-errors-5m";
+
+/** The header of `GET /ready` with the API's count of refused sign-in codes in the last hour (ADR-005b §8, #2235). */
+export const SIGNIN_CODE_HEADER = "levyrail-signin-code-wrong-1h";
 
 /** A whole number of at most 15 digits, written in digits only; anything else is unusable. */
 function wholeNumber(raw: string | null): number | null {
@@ -105,7 +109,13 @@ async function get(
   base: URL,
   path: string,
   o: Required<ObserveOptions>,
-): Promise<{ status: number; ms: number; json: unknown; errors: number | null }> {
+): Promise<{
+  status: number;
+  ms: number;
+  json: unknown;
+  errors: number | null;
+  signInCodes: number | null;
+}> {
   const started = o.clock();
   try {
     const res = await o.fetch(new URL(path, base), {
@@ -122,10 +132,11 @@ async function get(
       json = null; // not JSON: nothing is read from it
     }
     const errors = wholeNumber(res.headers.get(ERRORS_HEADER));
-    return { status: res.status, ms: o.clock() - started, json, errors };
+    const signInCodes = wholeNumber(res.headers.get(SIGNIN_CODE_HEADER));
+    return { status: res.status, ms: o.clock() - started, json, errors, signInCodes };
   } catch {
     // Network failure, timeout or refused redirect: status 0, the reason is withheld on purpose.
-    return { status: 0, ms: o.clock() - started, json: null, errors: null };
+    return { status: 0, ms: o.clock() - started, json: null, errors: null, signInCodes: null };
   }
 }
 
@@ -151,6 +162,8 @@ export async function observe(base: URL, options: ObserveOptions = {}): Promise<
     // The API's own count, on every answer of /ready (200 and 503). Missing or not a whole
     // number (an old API, a proxy page, no answer): unusable, so the rule fails closed.
     "api.counters.http_5xx_5m": ready.errors,
+    // Same rule for the count of refused sign-in codes: a missing header is unusable, not zero.
+    "api.counters.signin_code_wrong_1h": ready.signInCodes,
   };
 }
 
@@ -227,6 +240,64 @@ export function parseRules(text: string): Rule[] {
   return rules;
 }
 
+/** Where the API publishes the keys that sign receipts (api-spec §6.6d). */
+export const KEY_LIST_PATH = "/.well-known/levyrail-receipt-keys.json";
+
+/**
+ * The pinned keys of `LEVYRAIL_PROBE_PINNED_KIDS` (R9-9): comma-separated `kid:x` pairs, `x` being the
+ * public key as the key list shows it (base64url), for every key this issuer ever published (retired
+ * and revoked ones stay listed for ever). The key is pinned, not only its id: the id carries 32 bits of
+ * a hash, and a row can be replaced under it. Unset or empty: the check is off (nothing to compare,
+ * and nothing printed). Set but with a malformed pair: the run stops, so a typo cannot pass as a pin.
+ */
+export function pinnedKids(
+  env: Readonly<Record<string, string | undefined>>,
+): ReadonlySet<string> | null {
+  const raw = env.LEVYRAIL_PROBE_PINNED_KIDS;
+  if (raw === undefined || raw.trim() === "") return null;
+  const kids = raw.split(",").map((k) => k.trim());
+  if (kids.some((k) => !/^[A-Za-z0-9._-]{1,64}:[A-Za-z0-9_-]{20,64}$/.test(k)))
+    throw new ProbeError(
+      "LEVYRAIL_PROBE_PINNED_KIDS is not a comma-separated list of kid:key pairs",
+    );
+  return new Set(kids);
+}
+
+/**
+ * How many keys the published key list holds that are not pinned (R9-9; a kid with another key
+ * counts as not pinned). An empty list is as unusable as an unreadable one. `null`: the list could not
+ * be read or is not the expected shape, which is a breach like any other unusable answer. A pinned
+ * kid that is not (yet) listed is not counted: a key is pinned before it is added.
+ */
+export async function unpinnedKids(
+  base: URL,
+  pinned: ReadonlySet<string>,
+  options: ObserveOptions = {},
+): Promise<number | null> {
+  const o: Required<ObserveOptions> = {
+    fetch: options.fetch ?? fetch,
+    clock: options.clock ?? (() => performance.now()),
+    timeoutMs: options.timeoutMs ?? 5_000,
+  };
+  const res = await get(base, KEY_LIST_PATH, o);
+  const keys = (res.json as { keys?: unknown } | null)?.keys;
+  if (res.status !== 200 || !Array.isArray(keys) || keys.length === 0) return null;
+  let unpinned = 0;
+  for (const k of keys) {
+    const { kid, x } = (k ?? {}) as { kid?: unknown; x?: unknown };
+    if (typeof kid !== "string" || typeof x !== "string") return null;
+    if (!pinned.has(`${kid}:${x}`)) unpinned += 1;
+  }
+  return unpinned;
+}
+
+const UNPINNED_BREACH: Breach = {
+  id: "receipt_keys_unpinned",
+  severity: "critical",
+  message:
+    "the published receipt key list holds a key that is not in LEVYRAIL_PROBE_PINNED_KIDS (or the list is empty or could not be read): somebody added a signing key, or a new one was not pinned first",
+};
+
 export interface ProbeResult {
   readonly breaches: readonly Breach[];
   readonly exitCode: 0 | 1;
@@ -255,10 +326,17 @@ export async function runProbe(
   const base = probeUrl(env);
   const sleep =
     options.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
-  let breaches = evaluate(rules, await observe(base, options));
+  const pinned = pinnedKids(env);
+  const look = async (): Promise<Breach[]> => {
+    const found = evaluate(rules, await observe(base, options));
+    if (pinned !== null && (await unpinnedKids(base, pinned, options)) !== 0)
+      found.push(UNPINNED_BREACH);
+    return found;
+  };
+  let breaches = await look();
   if (breaches.length > 0) {
     await sleep(RETRY_AFTER_MS);
-    breaches = evaluate(rules, await observe(base, options));
+    breaches = await look();
   }
   // A rule that is off must be visible: "ok" must not read as full coverage.
   const off = rules.filter((r) => !r.enabled).map((r) => r.id);
@@ -267,7 +345,7 @@ export async function runProbe(
   const lines =
     breaches.length === 0
       ? [
-          `probe ok (${String(rules.length - off.length)} rules checked${off.length === 0 ? "" : `; ${notWatched[0] ?? ""}`})`,
+          `probe ok (${String(rules.length - off.length)} rules checked${off.length === 0 ? "" : `; ${notWatched[0] ?? ""}`}${pinned === null ? "" : "; pinned signing keys checked"})`,
         ]
       : [
           `probe: ${String(breaches.length)} alert(s): ${breaches.map((b) => b.id).join(", ")}`,

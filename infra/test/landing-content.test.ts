@@ -178,7 +178,7 @@ describe("landing content pages", () => {
     expect(t).toMatch(
       /Checks the result at the source Rarely Yes where it can read it back, otherwise marked self-reported/,
     );
-    expect(t).toMatch(/One switch stops all agents of an organisation/);
+    expect(t).toMatch(/One switch refuses every new action and revokes issued tokens/);
     expect(html).toMatch(/<caption>[^<]+<\/caption>/);
     expect(html.match(/<th scope="row">/g)).toHaveLength(8);
     expect(t).not.toMatch(

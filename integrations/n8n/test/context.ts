@@ -25,7 +25,12 @@ const node = new Levyrail();
 const byName = new Map<string, INodeProperties>();
 for (const p of node.description.properties) if (!byName.has(p.name)) byName.set(p.name, p);
 
-export async function runNode(o: RunOptions): Promise<Record<string, unknown>[]> {
+/** The json of each output item. */
+export const runNode = async (o: RunOptions): Promise<Record<string, unknown>[]> =>
+  (await runNodeItems(o)).map((d) => d.json);
+
+/** The output items whole, with their files (kept in memory as n8n's default mode does: base64). */
+export async function runNodeItems(o: RunOptions): Promise<INodeExecutionData[]> {
   const executionId = o.executionId ?? `exec-${String(++executions)}`;
   const log = (...a: unknown[]) => logs.push(a.map((x) => JSON.stringify(x)).join(" "));
   const ctx = {
@@ -47,8 +52,12 @@ export async function runNode(o: RunOptions): Promise<Record<string, unknown>[]>
       position: [0, 0],
       parameters: {},
     }),
+    helpers: {
+      prepareBinaryData: (data: Buffer, fileName: string, mimeType: string) =>
+        Promise.resolve({ data: data.toString("base64"), fileName, mimeType }),
+    },
     logger: { debug: log, info: log, warn: log, error: log },
   } as unknown as IExecuteFunctions;
   const out: INodeExecutionData[][] = await node.execute.call(ctx);
-  return (out[0] ?? []).map((d) => d.json);
+  return out[0] ?? [];
 }

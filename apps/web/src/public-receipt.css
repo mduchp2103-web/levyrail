@@ -15,3 +15,57 @@
 .public-receipt-how {
   color: var(--lr-color-text-muted);
 }
+
+/* The public verification's verdict (C12 S1): the badge first, its sentence under it. */
+.public-verification-verdict {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--lr-space-2);
+  margin-block: var(--lr-space-4);
+}
+.public-verification-verdict p {
+  margin: 0;
+}
+
+/* Its checks (C12 S2): check, result, and the time right-aligned so it lines up row to row. */
+.public-verification-checks {
+  border-collapse: collapse;
+  inline-size: 100%;
+  max-inline-size: 70ch;
+}
+.public-verification-checks th,
+.public-verification-checks td {
+  padding: var(--lr-space-2);
+  text-align: start;
+  border-block-end: 1px solid var(--line);
+}
+.public-verification-checks th:last-child,
+.public-verification-checks td:last-child {
+  text-align: end;
+}
+/* R7-C6-3: the time wraps only after its comma; its date and its hour stay whole. */
+.public-verification-checks th:last-child,
+.checked-at-part {
+  white-space: nowrap;
+}
+
+/* R7-12f: a check's raw name breaks only after an underscore (PublicVerification.tsx), never inside
+   a word; the caption sits at the start, as every other caption. */
+.public-verification-checks code {
+  overflow-wrap: normal;
+  word-break: keep-all;
+}
+/* R7-C6-3 (C6, C12 8162460237): from 360 px a name stays whole, as one name; on a narrower screen
+   it may still break, only after an underscore. */
+@media (min-width: 360px) {
+  .public-verification-checks code {
+    white-space: nowrap;
+  }
+  .public-verification-checks code wbr {
+    display: none;
+  }
+}
+.public-verification-checks caption {
+  text-align: start;
+}

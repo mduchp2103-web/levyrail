@@ -52,6 +52,8 @@ export interface ParsedAnswer {
   signedAttributes: Uint8Array | undefined;
   tstInfo: pkijs.TSTInfo;
   genTime: Date;
+  /** `genTime` as the token writes it (`YYYYMMDDHHMMSS[.f]Z`), every fraction digit kept. */
+  genTimeText: string;
 }
 
 export type AnswerCheck =
@@ -302,7 +304,7 @@ function signedDataContent(inner: asn1js.BaseBlock | undefined): SignedDataParts
 }
 
 /** A `TSTInfo` (RFC 3161 §2.4.2) read member by member, in order, with nothing unknown or critical. */
-function tstInfoShape(tst: asn1js.BaseBlock): { time: Date } | undefined {
+function tstInfoShape(tst: asn1js.BaseBlock): { time: Date; text: string } | undefined {
   const [version, policy, imprint, serial, time, ...optional] = membersOf(tst);
   const [algorithm, hash, ...imprintExtra] = membersOf(imprint);
   const [algorithmId, parameters, ...algorithmExtra] = membersOf(algorithm);
@@ -324,7 +326,8 @@ function tstInfoShape(tst: asn1js.BaseBlock): { time: Date } | undefined {
   ) {
     return undefined;
   }
-  const genTime = generalizedTime(Buffer.from(time.valueBlock.valueHexView).toString("latin1"));
+  const genTimeText = Buffer.from(time.valueBlock.valueHexView).toString("latin1");
+  const genTime = generalizedTime(genTimeText);
   // accuracy, ordering, nonce, tsa [0], extensions [1]: each at most once, in this order
   let next = 0;
   if (optional[next] instanceof asn1js.Sequence) next += 1;
@@ -349,7 +352,9 @@ function tstInfoShape(tst: asn1js.BaseBlock): { time: Date } | undefined {
       }
     }
   }
-  return next === optional.length && genTime !== undefined ? { time: genTime } : undefined;
+  return next === optional.length && genTime !== undefined
+    ? { time: genTime, text: genTimeText }
+    : undefined;
 }
 
 /**
@@ -453,6 +458,7 @@ export function checkAnswerStructure(response: Uint8Array, expect: AnswerExpecta
         signedAttributes: parts.signedAttributes,
         tstInfo,
         genTime,
+        genTimeText: shape.text,
       },
     };
   } catch {

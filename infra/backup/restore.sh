@@ -71,5 +71,15 @@ psql --no-password -X -q --set=ON_ERROR_STOP=1 --set=target="$target" --dbname=p
 REVOKE ALL ON DATABASE :"target" FROM PUBLIC;
 SQL
 # Preserve GRANT and REVOKE statements, but assign objects to the restoring role.
-pg_restore --no-password --dbname="$target" --no-owner --single-transaction < "$archive"
+restore_err="$stage/restore.err"
+if ! pg_restore --no-password --dbname="$target" --no-owner --single-transaction < "$archive" 2> "$restore_err"; then
+  cat -- "$restore_err" >&2
+  # The dump grants to the four group roles; a fresh cluster has none of them until they are created.
+  if missing=$(grep -Eo 'role "levyrail_[a-z_]+" does not exist' -- "$restore_err" | sort -u) && [[ -n $missing ]]; then
+    printf 'Missing role: %s\n' "$missing" >&2
+    echo 'Create the four group roles first (infra/RUNBOOK.md, "Restore and roles").' >&2
+  fi
+  exit 1
+fi
+cat -- "$restore_err" >&2
 printf 'Restored into new database %s\n' "$target"

@@ -1,7 +1,8 @@
-// The proof demo in #connect (ops #4, 23/12 20:13, branch B): two runs of one check in 12
-// seconds. The agent's "Done" is found at the source (VERIFIED, receipt signed), then it is not
-// (MISMATCH, and where). It is labelled an illustration, stands still and complete with reduced
-// motion, pauses on hover, focus or a tap, and moves only opacity and transform.
+// The proof demo, in the hero since home v2 (ops #4, 23/12 20:13, branch B; rule 9 8086496547):
+// one check, its verdict chosen by the Verified | Mismatch switch. The agent's "Done" is found at
+// the source (VERIFIED, signed receipt), or it is not (MISMATCH, and where). It is labelled an
+// illustration, stands still and complete with reduced motion, pauses on hover, focus or a tap,
+// and moves only opacity and transform.
 // Two-tenant data: N/A (static text).
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -15,34 +16,21 @@ const text = (s: string) =>
     .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-const connect = /<section id="connect"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
-const demo = /<figure class="proof-demo"[\s\S]*?<\/figure>/.exec(connect)?.[0] ?? "";
+const hero = /<section class="hero">[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
+const demo = /<figure class="proof-demo[\s\S]*?<\/figure>/.exec(hero)?.[0] ?? "";
 
 describe("home page: proof demo", () => {
-  it("sits in #connect, after the heading and before the cards, and can take focus", () => {
+  it("sits in the hero and can take focus", () => {
     expect(demo).not.toBe("");
-    expect(connect.indexOf('<figure class="proof-demo"')).toBeGreaterThan(
-      connect.indexOf('id="connect-h"'),
-    );
-    expect(connect.indexOf('<figure class="proof-demo"')).toBeLessThan(
-      connect.indexOf('class="connect-grid"'),
-    );
-    expect(demo).toMatch(/<figure class="proof-demo" tabindex="0"/);
+    expect(demo).toMatch(/<figure class="proof-demo[^"]*" tabindex="0"/);
   });
 
-  it("shows both runs and says it is an illustration", () => {
-    const [one, two] = [...demo.matchAll(/<ol class="pd-round[\s\S]*?<\/ol>/g)].map((m) =>
-      text(m[0]),
-    );
-    expect(one).toContain("Done: Notion page updated.");
-    expect(one).toContain("Reads the page back in Notion.");
-    expect(one).toContain("VERIFIED");
-    expect(one).toContain("Receipt signed.");
-    expect(two).toContain("Done: Notion page updated.");
-    expect(two).toContain("no change found.");
-    expect(two).toContain("MISMATCH");
-    expect(two).toContain("Expected: Status = Published · Found: Status = Draft");
-    expect(text(demo)).toContain("Illustration with sample data, not a real receipt.");
+  it("holds both verdicts and says it is an illustration", () => {
+    expect(demo).toContain('<span class="badge b-ok v-ok">VERIFIED</span');
+    expect(demo).toContain('<span class="badge b-mis v-mis">MISMATCH</span');
+    expect(text(demo)).toContain("Done: Notion page updated.");
+    expect(text(demo)).toContain("What differed: the properties.");
+    expect(text(hero)).toContain("Illustration · sample data");
     expect(text(demo)).not.toMatch(/certified|compliant|partner|official/i);
     expect(demo).not.toMatch(/<img|<video|<script|style=/);
   });
@@ -50,10 +38,10 @@ describe("home page: proof demo", () => {
   it("moves only with motion allowed, pauses on hover, focus or tap, and animates opacity and transform only", () => {
     const motion = css
       .split("@media (prefers-reduced-motion: no-preference) {")
-      .find((b) => b.includes(".pd-r1"));
+      .find((b) => b.includes("animation: pd-h1 "));
     expect(motion).toBeDefined();
     expect(motion).toMatch(
-      /\.proof-demo:is\(:hover, :focus, :focus-within, :active\) :is\(\.pd-round, \.pd-step\) \{\s*animation-play-state: paused;/,
+      /\.lp-fig:is\(:hover, :focus, :focus-within, :active\) \.lp-a \{\s*animation-play-state: paused;/,
     );
     // Outside that block nothing animates, so reduced motion shows both runs, complete.
     const outside = css.replace(
@@ -61,7 +49,7 @@ describe("home page: proof demo", () => {
       "",
     );
     expect(outside).not.toMatch(/\.pd-[a-z0-9]+ \{[^}]*animation:/);
-    for (const name of ["pd-r1", "pd-r2", "pd-s2", "pd-s3", "pd-s4"]) {
+    for (const name of ["pd-h1", "pd-h2", "pd-h3", "pd-h4", "pd-scan"]) {
       const start = css.indexOf(`@keyframes ${name} {`);
       expect(start, name).toBeGreaterThanOrEqual(0);
       const block = css.slice(start, css.indexOf("\n}", start));
@@ -70,46 +58,22 @@ describe("home page: proof demo", () => {
     }
   });
 
-  it("never shows both runs at once: one fades out fully before the other starts (C12 S1)", () => {
-    // Each round's keyframes as [percent, opacity] pairs, in order.
-    const stops = (name: string) => {
-      const start = css.indexOf(`@keyframes ${name} {`);
-      const block = css.slice(start, css.indexOf("\n}", start));
-      const out: [number, number][] = [];
-      for (const m of block.matchAll(/((?:\d+%,?\s*)+)\{\s*opacity: ([01]);/g))
-        for (const p of (m[1] ?? "").match(/\d+/g) ?? []) out.push([Number(p), Number(m[2])]);
-      return out.sort((a, b) => a[0] - b[0]);
-    };
-    // Where a round is not fully hidden: from the last stop at 0 before a run of 1s to the first
-    // stop at 0 after it.
-    const visible = (s: [number, number][]) => {
-      const spans: [number, number][] = [];
-      let lastZero = 0;
-      let open: number | null = null;
-      for (const [at, op] of s) {
-        if (op === 1 && open === null) open = lastZero;
-        if (op === 0) {
-          if (open !== null) spans.push([open, at]);
-          open = null;
-          lastZero = at;
-        }
-      }
-      if (open !== null) spans.push([open, 100]);
-      return spans;
-    };
-    const r1 = visible(stops("pd-r1"));
-    const r2 = visible(stops("pd-r2"));
-    expect(r1.length).toBeGreaterThan(0);
-    expect(r2.length).toBeGreaterThan(0);
-    for (const [a1, b1] of r1)
-      for (const [a2, b2] of r2)
-        expect(b1 <= a2 || b2 <= a1, `${a1}-${b1} vs ${a2}-${b2}`).toBe(true);
+  it("never shows both verdicts at once: the Verified | Mismatch switch hides the other one (C12 S1)", () => {
+    // Not checked: .v-mis is hidden, and only #hv-mis:checked shows it.
+    expect(css).toMatch(/\n\.proof-demo \.v-mis \{\s*display: none;\s*\}/);
+    const shows = [...css.matchAll(/\n([^{}\n][^{}]*\.v-mis[^{}]*)\{([^}]*)\}/g)].filter(
+      (m) => /display:/.test(m[2] ?? "") && !/display: none;/.test(m[2] ?? ""),
+    );
+    expect(shows.length).toBeGreaterThan(0);
+    for (const m of shows) expect(m[1]?.trim()).toMatch(/^#hv-mis:checked ~ \.proof-demo /);
+    // Checked: .v-ok is hidden.
+    expect(css).toMatch(/\n#hv-mis:checked ~ \.proof-demo \.v-ok \{\s*display: none;\s*\}/);
   });
 
-  it("the first run fades in at the start of the loop, not at the end, so it never flashes complete (C12 S2)", () => {
-    const start = css.indexOf("@keyframes pd-r1 {");
+  it("the first step fades in at the start of the loop, not at the end, so it never flashes complete (C12 S2)", () => {
+    const start = css.indexOf("@keyframes pd-h1 {");
+    expect(start).toBeGreaterThanOrEqual(0);
     const block = css.slice(start, css.indexOf("\n}", start));
-    expect(block).toMatch(/0% \{\s*opacity: 0;/);
-    expect(block).toMatch(/48%,\s*100% \{\s*opacity: 0;/);
+    expect(block).toMatch(/^@keyframes pd-h1 \{\s*0% \{\s*opacity: 0;/);
   });
 });

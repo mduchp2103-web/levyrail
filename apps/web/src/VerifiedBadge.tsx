@@ -7,12 +7,23 @@ const writeToClipboard = (text: string) => navigator.clipboard.writeText(text);
 export const badgeCode = (origin: string, publicId: string) =>
   `<a href="${origin}/r/${encodeURIComponent(publicId)}">Verified by Levyrail</a>`;
 
-/** The check time furthest in the future of those that parse; the exact string stays in `dateTime`. */
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/;
+
+/**
+ * The check time furthest in the future of those that are real UTC instants; the exact string
+ * stays in `dateTime`. A day the calendar does not have (30 Feb, T24:00) is rolled over by
+ * `Date.parse`, so it must read back as itself, or it would show as another date (C10 T18).
+ */
 function latest(checks: readonly { readonly checked_at: string }[]): string | null {
   let best: { at: string; ms: number } | null = null;
   for (const c of checks) {
-    const ms = Date.parse(c.checked_at);
-    if (!Number.isNaN(ms) && (best === null || ms > best.ms)) best = { at: c.checked_at, ms };
+    const t = c.checked_at;
+    const ms = Date.parse(t);
+    const real =
+      INSTANT.test(t) &&
+      !Number.isNaN(ms) &&
+      new Date(ms).toISOString().slice(0, 19) === t.slice(0, 19);
+    if (real && (best === null || ms > best.ms)) best = { at: t, ms };
   }
   return best?.at ?? null;
 }
@@ -31,38 +42,10 @@ const STATUS: Record<Status, string> = {
  * no claim of its own; it states the checks the receipt carries. The status line is always in the
  * page (empty until a press), so nothing moves when it fills and a screen reader hears it.
  */
-export function VerifiedBadge({
-  publicId,
-  checks,
-  copy = writeToClipboard,
-}: {
-  publicId: string;
-  checks: readonly { readonly checked_at: string }[];
-  copy?: ((text: string) => Promise<void>) | undefined;
-}) {
-  const [status, setStatus] = useState<Status>("");
+export function VerifiedBadge({ checks }: { checks: readonly { readonly checked_at: string }[] }) {
   const titleId = useId();
-  const codeId = useId();
-  const code = badgeCode(window.location.origin, publicId);
   const at = latest(checks);
   const n = checks.length;
-
-  function press() {
-    setStatus("");
-    // A clipboard that throws before it returns a promise (no Clipboard API on an http page or an
-    // old webview) is a refusal like any other: the person is told to copy by hand.
-    Promise.resolve()
-      .then(() => copy(code))
-      .then(
-        () => {
-          setStatus("copied");
-        },
-        () => {
-          setStatus("refused");
-        },
-      );
-  }
-
   return (
     <section className="verified-badge" aria-labelledby={titleId}>
       <p className="verified-badge-mark">
@@ -82,6 +65,44 @@ export function VerifiedBadge({
           </>
         )}
       </p>
+    </section>
+  );
+}
+
+/**
+ * The badge's code, for the owner of the site the action wrote to (R7-12d: not for the person who
+ * scanned the QR, so the page shows it last, folded). Its status line is always in the page, empty
+ * until a press, so nothing moves when it fills and a screen reader hears it.
+ */
+export function BadgeCode({
+  publicId,
+  copy = writeToClipboard,
+}: {
+  publicId: string;
+  copy?: ((text: string) => Promise<void>) | undefined;
+}) {
+  const [status, setStatus] = useState<Status>("");
+  const codeId = useId();
+  const code = badgeCode(window.location.origin, publicId);
+
+  function press() {
+    setStatus("");
+    // A clipboard that throws before it returns a promise (no Clipboard API on an http page or an
+    // old webview) is a refusal like any other: the person is told to copy by hand.
+    Promise.resolve()
+      .then(() => copy(code))
+      .then(
+        () => {
+          setStatus("copied");
+        },
+        () => {
+          setStatus("refused");
+        },
+      );
+  }
+
+  return (
+    <div className="verified-badge-code">
       <label htmlFor={codeId}>Badge code</label>
       <textarea id={codeId} readOnly rows={2} value={code} spellCheck={false} />
       <div className="verified-badge-actions">
@@ -92,6 +113,6 @@ export function VerifiedBadge({
           {STATUS[status]}
         </span>
       </div>
-    </section>
+    </div>
   );
 }

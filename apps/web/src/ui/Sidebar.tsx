@@ -1,5 +1,6 @@
 import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import "./shell.css";
+import { prefetchProps } from "../router.js";
 
 export interface NavItem {
   href: string;
@@ -75,6 +76,7 @@ export function Sidebar({
       href={item.href}
       className="lr-nav-link"
       aria-current={item.current === true ? "page" : undefined}
+      {...prefetchProps(item.href)}
       onClick={(e) => {
         // A plain left click only: a modified click (new tab, new window) stays the browser's.
         if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;

@@ -67,9 +67,17 @@ the grant applications (7685784813). The method:
   `SHA-256(0x00 ‖ salt ‖ jws_ascii)`, with no extra byte, and receipt leaves and their proofs are
   unchanged. Its salt is a fresh 32-byte CSPRNG value per signature, kept in the verification's own
   leaf row and never in the batch row. The two kinds cannot collide: the JWS signs `schema` and its
-  header's `typ` differs. Verification leaves enter the daily batch from January 2027 (coordinator
-  8036305930); until then a verification receipt is signed but not anchored, and nothing public
-  says otherwise.
+  header's `typ` differs. Verification leaves enter the daily batch as soon as anchoring is turned
+  on (coordinator 8036305930): no date in the code holds them back, so "from January 2027" holds
+  only because anchoring stays off until then. Until anchoring is on, a verification receipt is signed
+  but not anchored, and nothing public says otherwise.
+- **A third source (amended 25/12/2026, ADR-034 §3.3).** A leaf can also be a
+  `confirmation_signatures` row, in exactly the verification leaf's form,
+  `SHA-256(0x00 ‖ salt ‖ jws_ascii)`. Its salt is a fresh 32-byte CSPRNG value per signature, kept
+  in its own leaf table under RLS and removed by the org's erasure. The three kinds cannot collide:
+  each JWS signs its `schema`, and each header's `typ` differs. An evidence pack's `manifest.jws` is
+  never a leaf (ADR-034 §4.2). Confirmation leaves enter the daily batch with the verification
+  leaves; until then a confirmation is signed but not anchored, and nothing public says otherwise.
 
 ### 2.2 The tree
 
@@ -235,6 +243,25 @@ a JSON object of the schema `levyrail.receipt_anchor.v1`:
   receipt that is not signed. It is never an error. Sandbox and test-network actions are not
   signed (ADR-018a §2.5, ADR-019 §2.9), so they are never anchored either.
 
+**Two more entry schemas (amended 25/12/2026, ADR-034 §3.3).** Each has the keys and rules of
+`levyrail.receipt_anchor.v1` above, except its labels. A verifier refuses an entry whose `schema`
+is not the one of the JWS it is checked against, as `malformed` (§4.2 step 1), and never reads one
+schema's entry with another's keys.
+
+- **`levyrail.verification_anchor.v1`**, on a verification receipt: its labels are `kid` alone.
+  There is no `receipt_version`, since a verification has one version. Each entry points at the
+  matching `signatures[]` entry of that receipt.
+- **`levyrail.confirmation_anchor.v1`**, beside a confirmation's JWS: its labels are
+  `confirmation_id` and `kid`, which point at that confirmation's signature. It is served only with
+  that confirmation: on the receipt's confirmation list (ADR-034 §3.3) and in an evidence pack's
+  `anchors/<period>.json`.
+
+The keys in order of the JSON above are, for the first, `schema`, `kid`, `period`, `tree_size`,
+`leaf_index`, `salt`, `path`, `root` and `chains`; for the second, `schema`, `confirmation_id`,
+`kid` and the same seven. `confirmation_id` is a lower-case UUID. Nothing in either is signed by
+the receipt key. A confirmation's list of entries is `[]` until confirmation leaves enter the daily
+batch (§2.1).
+
 ### 4.2 What the verifier libraries do
 
 Both libraries do the same thing: TypeScript in `@levyrail/sdk`, and Python behind
@@ -246,7 +273,9 @@ Both libraries do the same thing: TypeScript in `@levyrail/sdk`, and Python behi
 2. that `0 ≤ leaf_index < tree_size`;
 3. that `path` has exactly the length RFC 9162 gives for that index and size;
 4. that the leaf hash computed from `salt ‖ jws` and `path` gives `root` (RFC 9162 §2.1.3.2);
-5. that the JWS's `kid` and `receipt_version` match the entry's labels.
+5. that the JWS's `kid` and `receipt_version` match the entry's labels. For the two schemas below
+   (amended 25/12/2026), the labels compared are `kid` alone, or `confirmation_id` and `kid`. An
+   entry whose `schema` is not the one for the JWS's kind is `malformed` at step 1.
 
 Results:
 
@@ -576,7 +605,9 @@ Sending a transaction is a mutating external call. **Rule 5 applies in full:**
      - While a Base anchor is `unknown`, later Base sends wait (item 7). Their batches stay
        `pending` on Base, and Solana is not affected.
    - **Base, included but reverted** (`status` `0x0`, e.g. out of gas): `failed`, a known outcome.
-     A new attempt with a new nonce is allowed.
+     A new attempt with a new nonce is allowed: at once after the first two reverted attempts of the
+     (batch, chain); after the third and every later one, 24 hours later, so a batch that keeps
+     reverting costs at most one fee a day from then on (F14-7, migration 0197).
    - **Solana, included with an error** (`meta.err` set on both sources; a well-formed memo never
      fails): `failed`, a known outcome, with an alert. The transaction can no longer land or
      expire, so a new attempt is allowed, 24 hours later: a repeated failure is a fault for a
@@ -839,6 +870,7 @@ person)`** cover the rest.
 after `created_at` and at or before `revoked_at`, and `revoked_at` itself when the reason is
 `lost` (§4.3). Keys revoked before this migration get `untrusted_from = created_at`, so the new
 result never applies to them.
+The public key list shows it at once, and a cached copy can be up to five minutes old (ADR-018 §5).
 
 **Jobs: a separate global queue.** `anchor_build`, `anchor_send` and `anchor_check` live in their
 own table, not in `jobs`. Nullable `org_id`/`action_id` on `jobs` would weaken the tenant
@@ -963,17 +995,17 @@ address, finalized_nonce) → bigint`. The batch and chain come from the live cl
   Once the (batch, chain) has an `anchored` event, every state is refused. Anything not in this
   table is `check_violation`:
 
-  | Job   | State, reason                                         | Needs                                                                                                                                 | Attempt           | Jobs                                      |
-  | ----- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ----------------------------------------- |
-  | send  | `sent`                                                | the latest attempt, no event about it yet; `sent` true or false                                                                       | `sent_at` if true | send done; a check queued in 1 min        |
-  | send  | `pending`, `insufficient_funds`/`fee_cap`             | no live attempt on the (batch, chain)                                                                                                 | –                 | send again in 6 h                         |
-  | send  | `failed`, `nonce_consumed` (Base)                     | its `from_address`, no live attempt on the (batch, chain)                                                                             | –                 | send again in 1 h (`LRA03` until cleared) |
-  | check | `anchored`                                            | a non-final attempt (any, after a replacement), `evidence` of the two reads (below), `fee_paid`                                       | `fee_paid`        | check done                                |
-  | check | `expired` (Solana)                                    | the latest non-final attempt; `evidence.finalized_block_height` above its `last_valid_block_height`, `evidence.signature_found` false | –                 | check done; a send queued now             |
-  | check | `failed`, no reason (Base, reverted)                  | a non-final attempt (any, after a replacement); the reads of `anchored` (below) and `evidence.receipt_status` 0 from both, `fee_paid` | `fee_paid`        | check done; a send queued now             |
-  | check | `failed`, no reason (Solana, included with an error)  | a non-final attempt; the reads of `anchored` (below) and `evidence.meta_err` true from both, `fee_paid` (#1578)                       | `fee_paid`        | check done; a send queued in 24 h         |
-  | check | `failed`, `nonce_consumed` (Base)                     | the latest non-final attempt; the event takes its address                                                                             | –                 | check done; no send (waits for a person)  |
-  | check | `unknown` (Base), none/`not_found`/`sources_disagree` | the latest non-final attempt, recorded 24 h or more ago                                                                               | –                 | check again in 1 h                        |
+  | Job   | State, reason                                         | Needs                                                                                                                                 | Attempt           | Jobs                                                                   |
+  | ----- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ---------------------------------------------------------------------- |
+  | send  | `sent`                                                | the latest attempt, no event about it yet; `sent` true or false                                                                       | `sent_at` if true | send done; a check queued in 1 min                                     |
+  | send  | `pending`, `insufficient_funds`/`fee_cap`             | no live attempt on the (batch, chain)                                                                                                 | –                 | send again in 6 h                                                      |
+  | send  | `failed`, `nonce_consumed` (Base)                     | its `from_address`, no live attempt on the (batch, chain)                                                                             | –                 | send again in 1 h (`LRA03` until cleared)                              |
+  | check | `anchored`                                            | a non-final attempt (any, after a replacement), `evidence` of the two reads (below), `fee_paid`                                       | `fee_paid`        | check done                                                             |
+  | check | `expired` (Solana)                                    | the latest non-final attempt; `evidence.finalized_block_height` above its `last_valid_block_height`, `evidence.signature_found` false | –                 | check done; a send queued now                                          |
+  | check | `failed`, no reason (Base, reverted)                  | a non-final attempt (any, after a replacement); the reads of `anchored` (below) and `evidence.receipt_status` 0 from both, `fee_paid` | `fee_paid`        | check done; a send queued now (in 24 h from the batch's 3rd revert on) |
+  | check | `failed`, no reason (Solana, included with an error)  | a non-final attempt; the reads of `anchored` (below) and `evidence.meta_err` true from both, `fee_paid` (#1578)                       | `fee_paid`        | check done; a send queued in 24 h                                      |
+  | check | `failed`, `nonce_consumed` (Base)                     | the latest non-final attempt; the event takes its address                                                                             | –                 | check done; no send (waits for a person)                               |
+  | check | `unknown` (Base), none/`not_found`/`sources_disagree` | the latest non-final attempt, recorded 24 h or more ago                                                                               | –                 | check again in 1 h                                                     |
   - `sent` false is a send job reclaimed after a crash: its outcome is unknown, so it is never sent
     again (rule 5) and `sent_at` stays null.
   - A new send follows only an attempt that can never land: `expired` and a `failed` with no reason
@@ -1036,6 +1068,11 @@ address, finalized_nonce) → bigint`. The batch and chain come from the live cl
     finds nothing and the attempt reaches `unknown`, for a person again. A person's replacement
     with other data (a cancel) that is included uses the nonce, so 0124 makes the other attempt
     final, and the check records it as a reverted `failed` or a `nonce_consumed`, never `anchored`.
+    A **cancel** is exactly a transaction of the anchor address to itself on the attempt's nonce,
+    value 0 and no data (`0x`): included and final on both sources (reverted or not), the reader
+    answers `nonce_used` for it (F14-5). A replacement of any other shape (another record, another
+    recipient, a value) is never read as used: it stays `sources_disagree`, so its attempt reaches
+    `unknown` for a person, and the runbook's replacement carries the batch's record or is a cancel.
   - A replacement shares the nonce, so at most one of the attempts can land; reconciliation reads
     every recorded hash of the nonce (§5.3 item 4).
   - **An alert whose batch was anchored meanwhile** (from a rotated address) cannot be cleared: nothing

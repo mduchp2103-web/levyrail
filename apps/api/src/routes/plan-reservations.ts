@@ -11,9 +11,11 @@ import { PlanReservationRequest } from "@levyrail/contracts/api";
 import { type Db, ReservePlanError, reservePlan } from "@levyrail/db";
 import type { Context, Hono } from "hono";
 import type { HumanCheck } from "../auth/human-check.js";
-import { clientIp, keyedHash, normalizeEmail } from "../auth/identity.js";
+import { keyedHash, normalizeEmail } from "../auth/identity.js";
 import { createCounter, ipSubject, positiveInt, refusal, tooMany } from "../auth/rate-limit.js";
 import { readBounded } from "./actions.js";
+import { requestClientIp } from "../auth/request-address.js";
+import type { ClientAddressSource } from "../auth/client-address.js";
 
 /** The v1 limits of ADR-022 §4, one constant each. */
 export const RESERVATION_IP_PER_HOUR = 5;
@@ -36,6 +38,8 @@ export interface PlanReservationDeps {
   /** `LEVYRAIL_IP_HASH_KEY`, at least 32 bytes. */
   readonly ipHashKey: string;
   readonly trustedProxyHops?: number;
+  /** `LEVYRAIL_CLIENT_ADDRESS_SOURCE` (ADR-005 §13): which address the per-address limits count; default the chain. */
+  readonly clientAddress?: ClientAddressSource;
   /** Budget for one counted hit, ms (default 2 000). */
   readonly hitTimeoutMs?: number;
   readonly clock?: () => Date;
@@ -137,7 +141,12 @@ export function registerPlanReservationRoute(app: Hono, deps: PlanReservationDep
     if (email === null)
       return answer(problemResponse("validation_failed", "the body does not match the request"));
 
-    const ip = clientIp(c.req.header("X-Forwarded-For"), socketAddress(c), hops);
+    const ip = requestClientIp(c, {
+      source: deps.clientAddress,
+      hops,
+      socketAddress: socketAddress(c),
+      logger: deps.logger,
+    });
     if (ip === null) {
       // The proxy chain is not what was configured: refuse rather than trust a spoofable value.
       deps.logger?.error("plan reservation: client address unavailable");

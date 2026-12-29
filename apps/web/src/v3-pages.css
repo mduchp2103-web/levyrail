@@ -1,0 +1,421 @@
+/* web-v3: page layouts in direction A (C12's overview-a.html and parts sheet). Loaded last. */
+
+/* Overview: the h1 and its line close together; what waits first; the figures in one row. */
+.lr-app .overview {
+  gap: var(--lr-space-5);
+}
+.lr-app .overview > h1 {
+  margin: 0;
+}
+.overview-kpis {
+  display: grid;
+  gap: var(--lr-space-4);
+}
+@media (min-width: 1100px) {
+  .overview-kpis {
+    grid-template-columns: minmax(0, 4fr) minmax(0, 1fr);
+    align-items: stretch;
+  }
+  .overview-kpis > .overview-stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.lr-app .overview-kpis > .receipt-counter {
+  margin: 0;
+}
+
+/* Activity: the verdicts a day in a card above the list; its place is held while it reads. */
+.activity-verdicts {
+  box-sizing: border-box;
+  max-width: 520px;
+  min-height: 205px; /* the drawn chart's height: nothing below moves when it lands */
+  display: grid;
+  padding: var(--lr-space-4);
+  border: 1px solid var(--lr-color-border);
+  border-radius: var(--lr-radius-lg);
+  background: var(--lr-color-surface);
+}
+/* Below 480px the chart's head wraps to a second line: 228px drawn (L3-F5, 205 to 228 at 390). */
+@media (max-width: 479px) {
+  .activity-verdicts {
+    min-height: 228px;
+  }
+}
+.activity-verdicts-wait.lr-skeleton {
+  height: 100%;
+  min-height: 160px;
+  border-radius: var(--lr-radius-md);
+}
+
+@media (min-width: 641px) and (max-width: 1099px) {
+  .overview-kpis > .overview-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* The page's frame while its code or first reads come (PageState's PageSkeleton). */
+.page-skeleton > div {
+  display: grid;
+  gap: var(--lr-space-4);
+}
+.page-skeleton-title.lr-skeleton {
+  width: 220px;
+  height: 34px;
+}
+.page-skeleton-line.lr-skeleton {
+  width: min(480px, 80%);
+}
+.page-skeleton-block.lr-skeleton {
+  height: 160px;
+  border-radius: var(--lr-radius-lg);
+}
+
+/* Budgets: one card over the full width (coordinator 8113982825 item 1): what is left, large;
+   "spent of limit"; the period; the meter with its key; then the exact amounts as rows. */
+.lr-app .budget-card {
+  display: grid;
+  gap: var(--lr-space-3);
+  padding: var(--lr-space-6);
+}
+.lr-app .budget-headline {
+  display: grid;
+  gap: var(--lr-space-1);
+}
+.lr-app .budget-headline p,
+.lr-app .budget-card .budget-period,
+.lr-app .budget-legend {
+  margin: 0;
+}
+.lr-app .budget-left {
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-base);
+}
+.lr-app .budget-left-amount {
+  color: var(--lr-color-text);
+  font-size: 2.5rem;
+  font-weight: var(--lr-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+.lr-app .budget-spent-of,
+.lr-app .budget-card .budget-period,
+.lr-app .budget-legend {
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-sm);
+}
+.lr-app .budget-card .v3-meter {
+  height: 12px;
+  margin: var(--lr-space-2) 0 0;
+}
+.lr-app .budget-legend {
+  display: flex;
+  align-items: center;
+  gap: var(--lr-space-2);
+}
+.lr-app .budget-key {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px var(--lr-color-border);
+}
+.lr-app .budget-key--spent {
+  background: var(--lr-color-text);
+}
+.lr-app .budget-key--held {
+  margin-left: var(--lr-space-3);
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--lr-color-text-subtle) 0 2px,
+    transparent 2px 4px
+  );
+}
+.lr-app .budget-figures {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: var(--lr-space-3) 0 0;
+  border-top: 1px solid var(--lr-color-border);
+}
+.lr-app .budget-figures > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--lr-space-4);
+  min-height: 48px;
+  padding: var(--lr-space-3) 0;
+  border-bottom: 1px solid var(--lr-color-border);
+}
+.lr-app .budget-figures > div:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.lr-app .budget-figures dt {
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-sm);
+}
+.lr-app .budget-figures dd {
+  margin: 0;
+  font-weight: var(--lr-weight-medium);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .lr-app .budget-card {
+    padding: var(--lr-space-4);
+  }
+  .lr-app .budget-left-amount {
+    font-size: 2rem;
+  }
+}
+
+/* Connections: the Mailchimp card's place while the list loads (C12's end look, CLS). Three
+   columns: the row's height is the other cards'; fewer: the closed card's own height. */
+@media (max-width: 1099px) {
+  .mailchimp-slot--pending {
+    min-height: 175px;
+  }
+}
+
+/* "More" behind one press: a closed explanation under a page's one-sentence lead (Wallets,
+   Verified rate). The words are all there, word for word. */
+.lr-app .v3-lead {
+  margin: 0;
+  max-width: 70ch;
+  color: var(--lr-color-text-muted);
+}
+.lr-app details.v3-more {
+  max-width: 70ch;
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-sm);
+}
+.lr-app details.v3-more > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  color: var(--lr-color-text);
+  font-weight: var(--lr-weight-medium);
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .lr-app details.v3-more > summary {
+    min-height: var(--lr-tap-target);
+  }
+}
+.lr-app details.v3-more > p {
+  margin: var(--lr-space-2) 0 0;
+}
+
+/* Wallets: the editor is a card like every other form; its outer fieldset is the card's body. */
+.lr-app form.wallet-editor {
+  padding: var(--lr-space-6);
+}
+.lr-app form.wallet-editor > fieldset {
+  display: grid;
+  gap: var(--lr-space-4);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.lr-app form.wallet-editor > fieldset > legend {
+  margin-bottom: var(--lr-space-4);
+  padding: 0;
+  font-size: var(--lr-text-lg);
+  font-weight: var(--lr-weight-semibold);
+}
+.lr-app form.wallet-editor p {
+  margin: 0;
+}
+@media (max-width: 640px) {
+  .lr-app form.wallet-editor {
+    padding: var(--lr-space-4);
+  }
+}
+
+/* Wallets on a phone: one list row a wallet, each figure named by its column (data-label). */
+@media (max-width: 640px) {
+  .lr-app table.wallets-table,
+  .lr-app table.wallets-table tbody {
+    display: block;
+    overflow: visible;
+  }
+  .lr-app table.wallets-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .lr-app table.wallets-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--lr-space-2) var(--lr-space-4);
+    padding: var(--lr-space-4);
+    border-bottom: 1px solid var(--lr-color-border);
+  }
+  .lr-app table.wallets-table tr > th,
+  .lr-app table.wallets-table tr > td {
+    display: block;
+    padding: 0;
+    border: 0;
+    text-align: start;
+  }
+  .lr-app table.wallets-table tr > th,
+  .lr-app table.wallets-table tr > td[data-label="Token"],
+  .lr-app table.wallets-table tr > td[data-label="Recipients"] {
+    grid-column: 1 / -1;
+  }
+  .lr-app table.wallets-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--lr-color-text-muted);
+    font-size: var(--lr-text-xs);
+  }
+}
+/* The summary's own marker is gone with inline-flex: a drawn chevron, turned when open. */
+.lr-app details.v3-more > summary {
+  gap: var(--lr-space-2);
+  list-style: none;
+}
+.lr-app details.v3-more > summary::-webkit-details-marker {
+  display: none;
+}
+.lr-app details.v3-more > summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 120ms ease;
+}
+.lr-app details.v3-more[open] > summary::before {
+  transform: rotate(45deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .lr-app details.v3-more > summary::before {
+    transition: none;
+  }
+}
+
+/* Verified rate: the served rate as a small bar beside "6 of 8 …" (coordinator 8113982825 item 3). */
+.lr-app .vr-rate {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lr-space-3);
+}
+.lr-app .vr-rate-bar {
+  flex: none;
+  display: block;
+  width: 64px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--lr-radius-full);
+  background: var(--lr-color-surface-sunken);
+  box-shadow: inset 0 0 0 1px var(--lr-color-border);
+}
+.lr-app .vr-rate-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--lr-color-success, var(--lr-color-text));
+}
+@media (forced-colors: active) {
+  .lr-app .vr-rate-bar > span {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}
+.lr-app .verified-rate-intro {
+  display: grid;
+  gap: var(--lr-space-2);
+  /* "This is not a guarantee…" kept off the card below (coordinator 8116993404 item 2). */
+  margin-bottom: var(--lr-space-5);
+}
+.lr-app .verified-rate-intro p {
+  margin: 0;
+}
+
+/* Connections (coordinator 8113982825 item 4): WooCommerce, Notion and Mailchimp in one grid over
+   the full width, equal height, each with its mark and a primary button at its foot. The Mailchimp
+   form opens on "Connect" and then takes the whole row. */
+.lr-app .connectors-connect {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+}
+@media (max-width: 1099px) {
+  .lr-app .connectors-connect {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  .lr-app .connectors-connect {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.lr-app .connectors-connect > .lr-card,
+.lr-app .connectors-connect > .mailchimp-slot > .lr-card {
+  height: 100%;
+}
+.lr-app .connectors-connect .lr-card {
+  display: flex;
+  flex-direction: column;
+}
+.lr-app .connectors-connect .lr-card-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.lr-app .mailchimp-slot {
+  grid-column: auto;
+}
+.lr-app .mailchimp-slot:has(details[open]) {
+  grid-column: 1 / -1;
+}
+.lr-app .mailchimp-open > summary {
+  align-self: flex-start;
+  list-style: none;
+  cursor: pointer;
+}
+.lr-app .mailchimp-open > summary::-webkit-details-marker {
+  display: none;
+}
+/* Open, the form's own submit is the one "Connect Mailchimp" left in view. */
+.lr-app .mailchimp-open[open] > summary {
+  display: none;
+}
+.lr-app .connectors-connect .lr-card-title {
+  display: flex;
+  align-items: center;
+  gap: var(--lr-space-3);
+}
+.lr-app .service-mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  overflow: hidden;
+  border-radius: var(--lr-radius-md);
+  background: var(--lr-color-surface-sunken);
+  box-shadow: inset 0 0 0 1px var(--lr-color-border);
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-sm);
+  font-weight: var(--lr-weight-semibold);
+}
+.lr-app .service-mark--notion {
+  background: #fff;
+}
+.lr-app .service-mark img {
+  display: block;
+  width: 24px;
+  height: 24px;
+}
+.lr-app .connectors-connect .lr-card-body > button,
+.lr-app .connectors-connect .lr-card-body > .mailchimp-open {
+  align-self: flex-start;
+}
+.lr-app .service-mark [data-letter]::before {
+  content: attr(data-letter);
+}

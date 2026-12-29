@@ -1,5 +1,6 @@
 import { lookup as dnsLookup } from "node:dns/promises";
 import type { IncomingMessage } from "node:http";
+import { type LookupFunction, isIP } from "node:net";
 import { request } from "node:https";
 import { classifyAddress, isMetadataAddress } from "./address.js";
 
@@ -31,6 +32,12 @@ export interface BoundedGetOptions {
    * the call throws. Default: the body is not read.
    */
   readonly errorBodyBytes?: number;
+  /** A further rule for every URL of the read, redirects included; a refused one is `blocked_host`. */
+  readonly acceptUrl?: (url: URL) => boolean;
+  /** Sent as `user-agent` to every URL of the read. Default: none is sent. */
+  readonly userAgent?: string;
+  /** Adds `facts` to a `response` (`AnswerFacts`). Default: none. */
+  readonly withFacts?: boolean;
   /** Development CA (tests, local stack); refused outside LEVYRAIL_ENV=development. */
   readonly ca?: string;
   readonly lookup?: (host: string) => Promise<{ address: string; family: number }[]>;
@@ -84,6 +91,20 @@ export function classifyHop(
   return dev ? "dev_allowed" : "public";
 }
 
+/**
+ * The `lookup` of a request pinned to an address already checked. Node asks with { all: true } when
+ * it races address families, and then expects a list. It answers on a later turn (F13-1), so that
+ * a connection error is always an `error` of the request, which the caller handles.
+ */
+export function pinnedLookup(address: string, family: number): LookupFunction {
+  return ((_h: string, o: { all?: boolean }, cb: (...args: unknown[]) => void) => {
+    setImmediate(() => {
+      if (o.all === true) cb(null, [{ address, family }]);
+      else cb(null, address, family);
+    });
+  }) as LookupFunction;
+}
+
 /** What every outcome of a bounded read carries; never an address, never a body. */
 interface Trace {
   /** The link as asked, cleaned; null when it is not a URL. */
@@ -110,8 +131,8 @@ export type BoundedRead = Trace &
         readonly body?: Buffer | null;
       }
     /**
-     * A final 2xx response whose whole body was read within the cap. From `boundedPostForm` and
-     * `boundedPostJson`, a final response of any status.
+     * A final 2xx response whose whole body was read within the cap and before the deadline. From
+     * `boundedPostForm` and `boundedPostJson`, a final response of any status.
      */
     | {
         readonly kind: "response";
@@ -120,8 +141,34 @@ export type BoundedRead = Trace &
         readonly body: Buffer;
         /** With `keepHeaders` only. */
         readonly headers?: Readonly<Record<string, string>>;
+        /** With `withFacts` only. */
+        readonly facts?: AnswerFacts;
       }
   );
+
+/** What `keepHeaders` and `body` alone cannot say about an answer. */
+export interface AnswerFacts {
+  /** Names of `keepHeaders` sent more than once: left out of `headers`, yet not absent. */
+  readonly repeatedHeaders: readonly string[];
+  /**
+   * Whether the answer said where its body ends (a length or chunks). Without that, a connection cut
+   * half-way looks like a normal end.
+   */
+  readonly endKnown: boolean;
+  /** Whether the body was sent in another coding than chunks (`Transfer-Encoding: gzip, chunked`). */
+  readonly transferCoded: boolean;
+}
+
+const factsOf = (res: IncomingMessage, names: readonly string[]): AnswerFacts => ({
+  repeatedHeaders: names
+    .map((n) => n.toLowerCase())
+    .filter((n) => (res.headersDistinct[n]?.length ?? 0) > 1),
+  // Node reads a body by these two only, and has refused an answer with both.
+  endKnown:
+    res.headers["content-length"] !== undefined ||
+    /(^|,)\s*chunked\s*$/i.test(res.headers["transfer-encoding"] ?? ""),
+  transferCoded: !/^\s*(chunked)?\s*$/i.test(res.headers["transfer-encoding"] ?? ""),
+});
 
 /** The named headers of an answer, each as one string; absent or repeated ones are left out. */
 function kept(res: IncomingMessage, names: readonly string[] | undefined) {
@@ -184,6 +231,23 @@ export function boundedPostJson(
 }
 
 /**
+ * One bounded `POST` of raw bytes (ADR-035 §3.2: a DER `TimeStampReq` as
+ * `application/timestamp-query`), under the checks of `boundedGet`: allowed host, checked and pinned
+ * address, verified certificate, one deadline, the size cap. It never follows a redirect
+ * (`redirect_limit`), so the caller's credential header reaches one URL only. A final answer of any
+ * status is a `response` with its status and body. Never retried here.
+ */
+export function boundedPostBytes(
+  link: string,
+  opts: Omit<BoundedGetOptions, "maxRedirects" | "errorBodyBytes">,
+  body: Uint8Array,
+  contentType: string,
+  accept: string,
+): Promise<BoundedRead> {
+  return bounded(link, { ...opts, maxRedirects: 0 }, accept, body, contentType);
+}
+
+/**
  * One bounded `DELETE` with no body (ADR-011c §2 item 5: the refused-write probe of a WooCommerce
  * key, at connect only), under the checks of `boundedGet`: allowed host, checked and pinned
  * address, verified certificate, one deadline, the size cap. It never follows a redirect
@@ -204,7 +268,7 @@ async function bounded(
   link: string,
   opts: BoundedGetOptions,
   accept: string,
-  form: string | null,
+  form: string | Uint8Array | null,
   bodyType = "application/x-www-form-urlencoded",
   method: "GET" | "POST" | "DELETE" = form === null ? "GET" : "POST",
 ): Promise<BoundedRead> {
@@ -236,11 +300,19 @@ async function bounded(
   try {
     for (let hop = 0; ; hop++) {
       const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
-      if (url.protocol !== "https:" || url.username || url.password || !opts.allowedHosts.has(host))
+      if (
+        url.protocol !== "https:" ||
+        url.username ||
+        url.password ||
+        !opts.allowedHosts.has(host) ||
+        opts.acceptUrl?.(url) === false
+      )
         throw new Stop("blocked_host");
       // The lookup counts against the same deadline as the request and the body.
+      // A host that is an address is checked itself (F16-25): the socket asks no lookup for it.
+      const literal = isIP(host);
       const addresses = await Promise.race([
-        lookup(host),
+        literal === 0 ? lookup(host) : [{ address: host, family: literal }],
         new Promise<never>((_, reject) => {
           if (signal.aborted) reject(new Stop("timeout"));
           signal.addEventListener(
@@ -261,6 +333,13 @@ async function bounded(
       signal.throwIfAborted();
       const target: URL = url;
       const res = await new Promise<IncomingMessage>((resolve, reject) => {
+        // F13-19: Node answers an upgrade (101) with neither `response` nor `error`, and a later abort
+        // with no event either, so the upgrade settles the call here. The abort listener is a defence:
+        // Node's own `signal` handling has settled every other case tried, before it fires.
+        const onAbort = () => {
+          req.destroy();
+          reject(new Error("aborted"));
+        };
         const req = request(
           target,
           {
@@ -270,6 +349,7 @@ async function bounded(
             headers: {
               ...opts.headers,
               accept,
+              ...(opts.userAgent !== undefined ? { "user-agent": opts.userAgent } : {}),
               ...(form === null
                 ? {}
                 : {
@@ -278,16 +358,24 @@ async function bounded(
                   }),
             },
             ...(opts.ca !== undefined ? { ca: opts.ca } : {}),
-            // Pinned to the checked address. Node asks with { all: true } when it races
-            // address families, and then expects a list.
-            lookup: ((_h: string, o: { all?: boolean }, cb: (...args: unknown[]) => void) => {
-              if (o.all === true) cb(null, [{ address: first.address, family: first.family }]);
-              else cb(null, first.address, first.family);
-            }) as never,
+            lookup: pinnedLookup(first.address, first.family),
           },
-          resolve,
+          (r) => {
+            signal.removeEventListener("abort", onAbort);
+            resolve(r);
+          },
         );
-        req.once("error", reject);
+        signal.addEventListener("abort", onAbort, { once: true });
+        req.once("upgrade", (_r, socket) => {
+          signal.removeEventListener("abort", onAbort);
+          socket.destroy();
+          req.destroy();
+          reject(new Error("upgrade"));
+        });
+        req.once("error", (e) => {
+          signal.removeEventListener("abort", onAbort);
+          reject(e);
+        });
         req.end(form ?? undefined);
       });
       const status = res.statusCode ?? 0;
@@ -318,6 +406,8 @@ async function bounded(
             // A body cut off or stalled to the deadline: the status is known, the body is not.
             bytes = Number.POSITIVE_INFINITY;
           }
+          // A body with no length that the deadline cut ends as if whole (see below): not returned.
+          if (signal.aborted) bytes = Number.POSITIVE_INFINITY;
           body = { body: bytes > limit ? null : Buffer.concat(chunks) };
         }
         res.destroy();
@@ -341,6 +431,9 @@ async function bounded(
         }
         chunks.push(chunk);
       }
+      // A body with no length ends when the connection closes, and the deadline's abort closes it:
+      // Node then reports a normal end. A body read up to the deadline is never a whole body.
+      signal.throwIfAborted();
       return {
         ...trace(),
         kind: "response",
@@ -348,6 +441,7 @@ async function bounded(
         status,
         body: Buffer.concat(chunks),
         ...kept(res, opts.keepHeaders),
+        ...(opts.withFacts === true ? { facts: factsOf(res, opts.keepHeaders ?? []) } : {}),
       };
     }
   } catch (e) {

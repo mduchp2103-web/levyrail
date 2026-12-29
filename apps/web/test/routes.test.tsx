@@ -62,7 +62,7 @@ describe("routes of the signed-in app", () => {
 
   it("from the queue to the action, its receipt and back", async () => {
     open("/approvals");
-    fireEvent.click(await screen.findByRole("link", { name: "cms.publish_post" }));
+    fireEvent.click(await screen.findByRole("link", { name: "Publish a WordPress post" }));
     fireEvent.click(await screen.findByRole("link", { name: "Receipt" }));
     await screen.findByRole("heading", { level: 1, name: "Receipt" });
     expect(window.location.pathname).toMatch(/^\/actions\/[0-9a-f-]{36}\/receipt$/);

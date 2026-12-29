@@ -18,7 +18,7 @@ describe("statusLabel: the words a first user reads", () => {
     ["NOT_CHECKED", "Not checked"],
     ["QUEUED", "Queued"],
     ["NOT_APPLICABLE", "Does not apply"],
-    ["UNKNOWN", "Unknown"],
+    ["UNKNOWN", "Outcome unknown"],
   ])("%s reads %s", (status, words) => {
     expect(statusLabel(status)).toBe(words);
   });
@@ -28,7 +28,7 @@ const OPTIONS = [
   ["", "All"],
   ["PENDING", "Pending"],
   ["AUTHORIZED", "Authorized"],
-  ["DENIED", "Denied"],
+  ["DENIED", "Denied by policy"],
   ["REJECTED", "Rejected"],
   ["EXPIRED", "Expired"],
   ["CANCELLED", "Cancelled"],

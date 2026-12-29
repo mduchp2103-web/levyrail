@@ -202,9 +202,12 @@ export async function webhookDeliveryStates(
 }
 
 /**
- * Outbox: stores the event and one pending delivery per matching active endpoint. Call inside
- * the transaction that made the change, so the event exists if and only if the change does.
- * The same event id again is `duplicate`.
+ * Outbox: stores the event and one pending delivery per active endpoint of the org whose
+ * `event_types` lists the type exactly. Call inside the transaction that made the change, so the
+ * event exists if and only if the change does. Only when someone listens (ADR-028 §2.2, AC-E1): with
+ * no such endpoint nothing is stored and the result is `queued` with no deliveries, as the ledger
+ * trigger (0144) does. A `*` in an old row matches nothing, so a new type never reaches an endpoint
+ * that did not ask for it. The same event id again is `duplicate`.
  */
 export async function enqueueEvent(
   db: Db,
@@ -216,12 +219,6 @@ export async function enqueueEvent(
     throw new RangeError("an event needs a string id and type");
   }
   assertNoPersonalData(event);
-  const [row] = await db
-    .insert(outboxEvents)
-    .values({ orgId, event, createdAt: now })
-    .onConflictDoNothing()
-    .returning({ id: outboxEvents.id });
-  if (row === undefined) return { status: "duplicate", deliveries: 0 };
   const targets = await db
     .select({ id: webhookEndpoints.id })
     .from(webhookEndpoints)
@@ -229,22 +226,27 @@ export async function enqueueEvent(
       and(
         eq(webhookEndpoints.orgId, orgId),
         eq(webhookEndpoints.active, true),
-        sql`('*' = any(${webhookEndpoints.eventTypes}) or ${event.type} = any(${webhookEndpoints.eventTypes}))`,
+        sql`${event.type} = any(${webhookEndpoints.eventTypes})`,
       ),
     );
-  if (targets.length > 0) {
-    await db.insert(outboxDeliveries).values(
-      targets.map((t) => ({
-        orgId,
-        outboxEventId: row.id,
-        endpointId: t.id,
-        seq: 0,
-        attempt: 0,
-        status: "pending",
-        nextAttemptAt: now,
-      })),
-    );
-  }
+  if (targets.length === 0) return { status: "queued", deliveries: 0 };
+  const [row] = await db
+    .insert(outboxEvents)
+    .values({ orgId, event, createdAt: now })
+    .onConflictDoNothing()
+    .returning({ id: outboxEvents.id });
+  if (row === undefined) return { status: "duplicate", deliveries: 0 };
+  await db.insert(outboxDeliveries).values(
+    targets.map((t) => ({
+      orgId,
+      outboxEventId: row.id,
+      endpointId: t.id,
+      seq: 0,
+      attempt: 0,
+      status: "pending",
+      nextAttemptAt: now,
+    })),
+  );
   return { status: "queued", deliveries: targets.length };
 }
 

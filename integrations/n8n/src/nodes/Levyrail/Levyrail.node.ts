@@ -1,5 +1,5 @@
 /**
- * The Levyrail node (docs/integrations/templates.md, "The n8n node"): nine operations of the
+ * The Levyrail node (docs/integrations/templates.md, "The n8n node"): eleven operations of the
  * public v1 API, through @levyrail/sdk, so the retry rule is the SDK's (spec §1.8). It does not
  * approve, deny or touch the kill switch: a person decides, with their own key, in the dashboard.
  * No field sets an org, a client or an agent, and every amount is a decimal string.
@@ -16,6 +16,8 @@ import { connect, runItem } from "./call.js";
 import { levyrailApiTest } from "./credentialTest.js";
 
 const on = (...operation: string[]) => ({ show: { operation } });
+/** The operations on one receipt, an action's or a verification's. */
+const OF_A_RECEIPT = ["getConfirmations", "getEvidencePack"];
 const KEYED = ["propose", "issueExecutionToken", "reportResult", "verify"];
 const choices = (...values: string[]) => values.map((v) => ({ name: v, value: v }));
 
@@ -25,15 +27,9 @@ const properties: INodeProperties[] = [
     name: "operation",
     type: "options",
     noDataExpression: true,
+    // n8n leaves a default out of a saved workflow, so changing it would change what a saved one does
     default: "propose",
     options: [
-      { name: "Propose Action", value: "propose", action: "Propose an action" },
-      { name: "Get Action", value: "get", action: "Get an action's state" },
-      { name: "List Actions", value: "list", action: "List actions" },
-      { name: "Get Budget", value: "getBudget", action: "Get the budget" },
-      { name: "Get Receipt", value: "getReceipt", action: "Get an action's receipt" },
-      { name: "Issue Execution Token", value: "issueExecutionToken", action: "Issue a token" },
-      { name: "Report Result", value: "reportResult", action: "Report what happened" },
       {
         name: "Verify",
         value: "verify",
@@ -46,7 +42,55 @@ const properties: INodeProperties[] = [
         value: "getVerification",
         action: "Get a verification's state",
       },
+      { name: "Propose Action", value: "propose", action: "Propose an action" },
+      { name: "Get Action", value: "get", action: "Get an action's state" },
+      { name: "List Actions", value: "list", action: "List actions" },
+      { name: "Get Budget", value: "getBudget", action: "Get the budget" },
+      { name: "Get Receipt", value: "getReceipt", action: "Get an action's receipt" },
+      { name: "Issue Execution Token", value: "issueExecutionToken", action: "Issue a token" },
+      { name: "Report Result", value: "reportResult", action: "Report what happened" },
+      {
+        name: "Get Confirmations",
+        value: "getConfirmations",
+        action: "Get a receipt's confirmations",
+        description:
+          "Which side confirmed the receipt, the agency or the client. A confirmation is a person's statement and verifies nothing.",
+      },
+      {
+        name: "Get Evidence Pack",
+        value: "getEvidencePack",
+        action: "Get a receipt's evidence pack",
+        description:
+          "The ZIP of a receipt's proofs, as a file. Nothing in it is checked by the download. As a tool of an AI agent it gives the name and size only, not the file.",
+      },
     ],
+  },
+  {
+    displayName: "Receipt Of",
+    name: "receiptOf",
+    type: "options",
+    default: "action",
+    options: [
+      { name: "An Action", value: "action" },
+      { name: "A Verification", value: "verification" },
+    ],
+    displayOptions: on(...OF_A_RECEIPT),
+  },
+  {
+    displayName: "Action ID",
+    name: "actionId",
+    type: "string",
+    required: true,
+    default: "",
+    displayOptions: { show: { operation: OF_A_RECEIPT, receiptOf: ["action"] } },
+  },
+  {
+    displayName: "Verification ID",
+    name: "verificationId",
+    type: "string",
+    required: true,
+    default: "",
+    displayOptions: { show: { operation: OF_A_RECEIPT, receiptOf: ["verification"] } },
   },
   {
     displayName: "Action ID",
@@ -231,7 +275,8 @@ const properties: INodeProperties[] = [
     default: "",
     required: true,
     placeholder: "notion.create_page",
-    description: "The action type of the write to verify, one the API lists as verifiable",
+    description:
+      "One of notion.create_page, notion.update_page, shopify.publish_product, shopify.publish_article and shopify.refund_order: the types that can be checked today",
     displayOptions: on("verify"),
   },
   {
@@ -250,7 +295,7 @@ const properties: INodeProperties[] = [
     type: "string",
     default: "",
     description:
-      "The provider's id of the object, as the writing node reported it. Empty for a type found by key.",
+      "The provider's id of the object, as the writing node reported it. Needed for notion.create_page and shopify.refund_order; leave it empty for the shopify.publish types.",
     displayOptions: on("verify"),
   },
   {
@@ -269,7 +314,7 @@ const properties: INodeProperties[] = [
     required: true,
     placeholder: "2026-12-24T10:00:00.000Z",
     description:
-      "RFC 3339 UTC with milliseconds, taken BEFORE the writing node ran (the object must not be made or changed before it): set it in a node before the write, e.g. {{ $now.toUTC().toISO() }}, and pass it here. Never compute it in this node: Retry On Fail would then make a new verification.",
+      "RFC 3339 UTC with milliseconds, taken BEFORE the writing node ran (the object must not be made or changed before it): set it in a node before the write, e.g. {{ $now.toUTC().minus({ minutes: 1 }).toISO() }}, and pass it here. Never compute it in this node: Retry On Fail would then make a new verification.",
     displayOptions: on("verify"),
   },
   {

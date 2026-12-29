@@ -2,14 +2,15 @@ import type { ReactNode } from "react";
 import { Time } from "./Time.js";
 import "./timeline.css";
 
-export type StepState = "done" | "current" | "failed" | "unknown" | "pending";
+export type StepState = "done" | "current" | "failed" | "unknown" | "pending" | "skipped";
 
 export interface TimelineStep {
   id: string;
   label: string;
   /**
    * The caller decides, from the API: "done" for a read-back step only with stored evidence
-   * (hard rule 6), "unknown" when the outcome is not known, "pending" for what has not happened.
+   * (hard rule 6), "unknown" when the outcome is not known, "pending" for what has not happened,
+   * "skipped" for a step that will not happen because it was never asked for.
    */
   state: StepState;
   /** RFC 3339, shown through ui/Time. Left out when the step has no time yet: none is made up. */
@@ -26,6 +27,7 @@ const WORDS: Record<StepState, string> = {
   failed: "Failed",
   unknown: "Unknown",
   pending: "Not yet",
+  skipped: "Not asked for",
 };
 
 /** The marker's shape says the state too, so it never rests on colour alone. */
@@ -44,6 +46,7 @@ function Marker({ state }: { state: StepState }) {
       {state === "failed" && <path d="m7.2 7.2 5.6 5.6m0-5.6-5.6 5.6" />}
       {state === "unknown" && <path d="M10 6.2v4.6M10 13.6v.1" />}
       {state === "current" && <circle cx="10" cy="10" r="3" className="lr-timeline-dot" />}
+      {state === "skipped" && <path d="M6.5 10h7" />}
     </svg>
   );
 }

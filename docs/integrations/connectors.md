@@ -52,6 +52,12 @@ signed-in client sends these calls. This is what it sends.
 | `POST /v1/connectors/accounts`        | Connects one. `201` with the account.                                                            |
 | `DELETE /v1/connectors/accounts/{id}` | Revokes it and deletes the stored secret. `200` with `revoked_at`; the same call again is `200`. |
 
+`POST` and `DELETE` need the `admin` role or above (ADR-017 §2.2). A `viewer` or `approver` gets
+`403 insufficient_role` with `required_role: "admin"`, before the body (for `POST`) or the id (for `DELETE`) is looked at; that refusal is not
+counted toward the ten `POST`s an hour. Listing the accounts is open to every role; the count of an
+account's public links (`GET /v1/connectors/accounts/{id}/public-links`) needs `admin`, as the
+role that revokes.
+
 ```json
 {
   "provider": "stripe",
@@ -106,7 +112,7 @@ connect it again. The Shopify button asks for `read_orders`
 only, and its scopes are stored: it serves `shopify.refund_order`, and the two Shopify content
 types then end `unknown` with `scope_missing`.
 
-1. `POST /v1/connectors/oauth/{provider}/start` (session and CSRF) answers `200 { "authorize_url" }`.
+1. `POST /v1/connectors/oauth/{provider}/start` (session, CSRF and the `admin` role) answers `200 { "authorize_url" }`.
    Open that address in the same browser (it sets a cookie that binds the flow to it).
 2. You approve at the provider. The provider sends you back to
    `GET /v1/connectors/oauth/{provider}/callback`. In every case it can, it answers `303`:
@@ -217,10 +223,24 @@ Otherwise the action stays `self_reported` with the reason visible and is **neve
 A contradiction is shown plainly, never softened into a pass, and nothing is resent. The stored
 evidence is ids, statuses, amounts and times only: no card, no customer name, no message body.
 
+**The `reason` is not compared.** It is part of what a person approved, but the refund's reason is
+not read from Stripe and is not in the evidence: a refund made with another reason is still
+`verified`, and the receipt cannot show the difference.
+
+**The receipt does not say whether the refund was made in test mode.** Stripe keeps test and live
+data apart by the key. With a test key connected, a `verified` refund is a test refund and no money
+moved. Connect a live read-only key for real refunds.
+
 If your agent never reported an id (it crashed after the call), Levyrail looks for one refund of the
 payment, with the same amount and currency, made after the token: the evidence then says
-`matched_by: "search"` (a person may have made it by hand). Two such refunds are `ambiguous` and
-conclude nothing.
+`matched_by: "search"` (a person may have made it by hand).
+
+**The same refund twice is not `verified`.** When a refund passes and the payment has a second one
+of the same amount and currency, not failed or canceled and not made before the token, the check is
+`ambiguous` and concludes nothing, also when your agent reported one of them: the money may have
+gone back twice, so look at the payment. The same holds for `shopify.refund_order`. For
+`woocommerce.refund_order` it holds when your agent reported no id; a reported refund is read alone,
+so an equal one beside it is not seen yet.
 
 ## `shopify.refund_order`
 
@@ -258,6 +278,9 @@ Levyrail reads the order's refunds and shows `verified` only if the refund belon
 every refund transaction succeeded, the transactions add up to the amount and currency, and it was
 created after your token (by the second; the token's own second proves nothing), and no other action already used it. The table above
 applies unchanged; Shopify's `pending` is pending; `failure` and `error` are a `mismatch`.
+
+**The `reason` is not compared**: it is for the approver only, is not read from Shopify and is never
+in the evidence, so a refund made with another reason is still `verified`.
 
 ## `notion.update_page`
 
@@ -540,12 +563,12 @@ Google's review of the read scope.
 }
 ```
 
-| Field         | Rule                                                                               |
-| ------------- | ---------------------------------------------------------------------------------- |
-| `channel`     | A Slack conversation id (`C…`, `G…`, `D…`), never a name such as `#general`.       |
-| `text_sha256` | 64 lower-case hex characters: the hash of the text, which Levyrail never receives. |
-| `summary`     | What the approver reads: 1 to 200 characters on one line.                          |
-| `account`     | Optional. Your connected Slack account (UUID); the only one if absent.             |
+| Field         | Rule                                                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `channel`     | A Slack conversation id (`C…`, `G…`, `D…`), never a name such as `#general`.                                             |
+| `text_sha256` | 64 lower-case hex characters: the hash of the text, which Levyrail never receives. The hash of an empty text is refused. |
+| `summary`     | What the approver reads: 1 to 200 characters on one line.                                                                |
+| `account`     | Optional. Your connected Slack account (UUID); the only one if absent.                                                   |
 
 A refused payload is `422 invalid_payload` with one of `unknown_field`, `missing_field`,
 `invalid_channel`, `invalid_text_hash`, `invalid_summary`, `invalid_account`. The estimate is `0`.
@@ -565,6 +588,11 @@ Two things to know about the hash:
 - **A short or guessable text can be recovered from its hash.** "ok" or "done" has a known SHA-256, so
   for such texts the hash hides nothing. Levyrail stores the hash and never the text; do not rely on
   the hash as a secret for text that can be guessed.
+
+**Only the `text` is compared.** Blocks, files and attachments of the message are not compared and are
+not in the evidence: a message that carries your approved text and something else as well is still
+`verified`. When a message has blocks, Slack shows them in place of the `text`, so send what must be
+checked as `text`, without blocks.
 
 ## `discord.post_message` (planned)
 

@@ -41,7 +41,14 @@ describePg("claim_due_deliveries (real Postgres, ADR-028 §2.5)", () => {
     const id = await createOrg(pgx.admin, name);
     const user = await createUser(pgx.admin, id);
     const ep = await withOrg(app, id, (tx) =>
-      registerWebhookEndpoint(tx, kek, id, `https://${name.toLowerCase()}.example/h`, ["*"], user),
+      registerWebhookEndpoint(
+        tx,
+        kek,
+        id,
+        `https://${name.toLowerCase()}.example/h`,
+        ["com.levyrail.tax.determined"],
+        user,
+      ),
     );
     await withOrg(app, id, async (tx) => {
       for (let i = 0; i < n; i++)

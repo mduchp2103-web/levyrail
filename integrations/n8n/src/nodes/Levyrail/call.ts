@@ -94,6 +94,17 @@ const object = (v: unknown, name: string): Record<string, unknown> => {
   const parsed: unknown = typeof v === "string" ? parseJson(v) : v;
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
     throw new ParameterError(`${name} must be a JSON object`);
+  // the SDK refuses these too, but there an error no longer says that nothing was sent
+  try {
+    JSON.stringify(parsed, (_key, x: unknown) => {
+      if (typeof x === "number" && !Number.isFinite(x))
+        throw new ParameterError(`${name} holds a number that is too large for JSON`);
+      return x;
+    });
+  } catch (e) {
+    if (e instanceof RangeError) throw new ParameterError(`${name} is nested too deeply`);
+    throw e;
+  }
   return parsed as Record<string, unknown>;
 };
 const LIST_FILTERS: Record<string, string> = {
@@ -109,6 +120,11 @@ const LIST_FILTERS: Record<string, string> = {
 interface Call {
   readonly run: () => Promise<unknown>;
   readonly key: string | null;
+  /** Set when `run` gives the bytes of a file, not JSON: the item then carries it as binary data. */
+  readonly file?: {
+    readonly of: { readonly kind: string; readonly id: string };
+    readonly name: string;
+  };
 }
 
 /** Reads the parameters of one item and makes its call; it sends nothing. */
@@ -118,6 +134,18 @@ function build(ctx: IExecuteFunctions, client: LevyrailClient, i: number): Call 
     const value = text(p("actionId"), "actionId");
     if (!UUID.test(value)) throw new ParameterError("actionId must be a UUID");
     return value;
+  };
+  const verificationId = () => {
+    const value = text(p("verificationId"), "verificationId");
+    if (!UUID.test(value)) throw new ParameterError("verificationId must be a UUID");
+    return value;
+  };
+  /** The receipt an operation is about: its kind and the id of its action or verification. */
+  const receipt = () => {
+    const kind = text(p("receiptOf"), "receiptOf");
+    if (kind === "action") return { kind, id: id() } as const;
+    if (kind === "verification") return { kind, id: verificationId() } as const;
+    throw new ParameterError("receiptOf must be action or verification");
   };
   const read = (run: () => Promise<unknown>): Call => ({ run, key: null });
   const operation = text(p("operation"), "operation");
@@ -179,7 +207,7 @@ function build(ctx: IExecuteFunctions, client: LevyrailClient, i: number): Call 
       const filters = object(p("filters"), "filters");
       const query = Object.fromEntries(
         Object.entries(filters).flatMap(([k, v]) =>
-          LIST_FILTERS[k] === undefined || v === "" ? [] : [[LIST_FILTERS[k], v]],
+          Object.hasOwn(LIST_FILTERS, k) && v !== "" ? [[LIST_FILTERS[k], v]] : [],
         ),
       ) as ListActionsQuery;
       return read(() => client.actions.list(query));
@@ -271,9 +299,27 @@ function build(ctx: IExecuteFunctions, client: LevyrailClient, i: number): Call 
       return { key, run: () => client.verify(body, { idempotencyKey: key }) };
     }
     case "getVerification": {
-      const verificationId = text(p("verificationId"), "verificationId");
-      if (!UUID.test(verificationId)) throw new ParameterError("verificationId must be a UUID");
-      return read(() => client.getVerification(verificationId));
+      const id = verificationId();
+      return read(() => client.getVerification(id));
+    }
+    case "getConfirmations": {
+      const of = receipt();
+      return read(() =>
+        of.kind === "action"
+          ? client.actions.confirmations(of.id)
+          : client.getVerificationConfirmations(of.id),
+      );
+    }
+    case "getEvidencePack": {
+      const of = receipt();
+      return {
+        key: null,
+        run: () =>
+          of.kind === "action"
+            ? client.actions.evidencePack(of.id)
+            : client.getVerificationEvidencePack(of.id),
+        file: { of, name: `levyrail-evidence-${of.id}.zip` },
+      };
     }
     default:
       throw new ParameterError(`unknown operation ${operation}`);
@@ -352,7 +398,10 @@ export function failure(e: unknown, idempotencyKey: string | null): Record<strin
 
 // a server's text in an n8n message stays on one line
 // eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u001f\u007f]+/g;
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g;
+
+// ... and its `code` is named there only when it has the shape of one, as in the SDK
+const CODE = /^[A-Za-z0-9_.:-]{1,64}$/;
 
 /** One item: the reply as the API gave it, or the failure (as output, or thrown). */
 export async function runItem(
@@ -369,7 +418,18 @@ export async function runItem(
   try {
     const call = build(ctx, conn.client, i);
     key = call.key;
-    return { json: clean(await call.run()) as IDataObject, pairedItem: { item: i } };
+    const reply = await call.run();
+    if (call.file === undefined)
+      return { json: clean(reply) as IDataObject, pairedItem: { item: i } };
+    // a signed file: its bytes are never changed, so nothing in it is redacted
+    const { of, name } = call.file;
+    const u8 = reply as Uint8Array;
+    const bytes = Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength); // a view, not a copy
+    return {
+      json: { receipt_of: of.kind, id: of.id, file_name: name, bytes: bytes.byteLength },
+      binary: { data: await ctx.helpers.prepareBinaryData(bytes, name, "application/zip") },
+      pairedItem: { item: i },
+    };
   } catch (e) {
     const f = clean(failure(e, key)) as Record<string, unknown>;
     if (ctx.continueOnFail()) return { json: { error: f }, pairedItem: { item: i } };
@@ -384,7 +444,8 @@ export async function runItem(
             .slice(0, 200)
         : f.message;
     const detail = typeof said === "string" && said !== "" ? `: ${said}` : "";
-    const message = `Levyrail ${String(f.code)}${status}, outcome_unknown: ${String(f.outcome_unknown)}${detail}`;
+    const code = typeof f.code === "string" && CODE.test(f.code) ? f.code : "invalid_code";
+    const message = `Levyrail ${code}${status}, outcome_unknown: ${String(f.outcome_unknown)}${detail}`;
     const description =
       f.outcome_unknown === true && key !== null
         ? `The call may have been done. Run it again with the idempotency key ${key}, never with a new key. ${JSON.stringify(f)}`

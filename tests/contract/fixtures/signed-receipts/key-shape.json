@@ -1,0 +1,108 @@
+{
+  "_about": "ADR-018 §6 \"Keys\": which listed key is used. Each case sets `set` on the first key of `jwks.main` in jws.json and verifies its case \"valid: an active key\": `valid` when `usable`, else `unknown_kid`. Shared by the TypeScript and the Python verifier.",
+  "cases": [
+    {
+      "name": "the published shape",
+      "set": {},
+      "usable": true
+    },
+    {
+      "name": "key_ops verify",
+      "set": {
+        "key_ops": ["verify"]
+      },
+      "usable": true
+    },
+    {
+      "name": "use enc",
+      "set": {
+        "use": "enc"
+      },
+      "usable": false
+    },
+    {
+      "name": "use empty",
+      "set": {
+        "use": ""
+      },
+      "usable": false
+    },
+    {
+      "name": "use null",
+      "set": {
+        "use": null
+      },
+      "usable": false
+    },
+    {
+      "name": "use in upper case",
+      "set": {
+        "use": "SIG"
+      },
+      "usable": false
+    },
+    {
+      "name": "key_ops encrypt",
+      "set": {
+        "key_ops": ["encrypt"]
+      },
+      "usable": false
+    },
+    {
+      "name": "key_ops sign and verify",
+      "set": {
+        "key_ops": ["sign", "verify"]
+      },
+      "usable": false
+    },
+    {
+      "name": "key_ops verify twice",
+      "set": {
+        "key_ops": ["verify", "verify"]
+      },
+      "usable": false
+    },
+    {
+      "name": "key_ops null",
+      "set": {
+        "key_ops": null
+      },
+      "usable": false
+    },
+    {
+      "name": "key_ops empty",
+      "set": {
+        "key_ops": []
+      },
+      "usable": false
+    },
+    {
+      "name": "key_ops text",
+      "set": {
+        "key_ops": "verify"
+      },
+      "usable": false
+    },
+    {
+      "name": "key_ops a list in the list",
+      "set": {
+        "key_ops": [["verify"]]
+      },
+      "usable": false
+    },
+    {
+      "name": "a private member",
+      "set": {
+        "d": "AAAA"
+      },
+      "usable": false
+    },
+    {
+      "name": "a private member that is null",
+      "set": {
+        "d": null
+      },
+      "usable": false
+    }
+  ]
+}

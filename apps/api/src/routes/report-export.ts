@@ -36,6 +36,8 @@ export interface ExportRow {
   readonly approval: string | null;
   readonly outcome: string | null;
   readonly evidenceLevel: string | null;
+  /** The action's verification state at the snapshot (ADR-027 §7.2 item 2): never null. */
+  readonly verification: "VERIFIED" | "FAILED" | "UNKNOWN" | "NOT_CHECKED";
   readonly settledByCustomer: boolean;
   readonly cost:
     | { readonly state: "pending" | "not_applicable" }
@@ -85,6 +87,7 @@ export const EXPORT_COLUMNS = [
   "approval",
   "outcome",
   "evidence_level",
+  "verification",
   "settled_by_customer",
   "cost_state",
   "cost_amount_micros",
@@ -122,6 +125,7 @@ function cells(r: ExportRow): CsvCell[] {
     r.approval,
     r.outcome,
     r.evidenceLevel,
+    r.verification,
     r.settledByCustomer,
     r.cost.state,
     amount,

@@ -31,7 +31,14 @@ describePg("outbox under concurrency and RLS (real Postgres)", () => {
     ids.B = await createOrg(pgx.admin, "B");
     const user = await createUser(pgx.admin, ids.A);
     await withOrg(app, ids.A, async (tx) => {
-      await registerWebhookEndpoint(tx, kek, ids.A, "https://a.example/h", ["*"], user);
+      await registerWebhookEndpoint(
+        tx,
+        kek,
+        ids.A,
+        "https://a.example/h",
+        ["com.levyrail.tax.determined"],
+        user,
+      );
       for (let i = 0; i < 20; i++) {
         await enqueueEvent(tx, ids.A, { id: uuidv7(), type: "com.levyrail.tax.determined" }, now);
       }

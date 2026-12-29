@@ -3,7 +3,7 @@
 // request carries the unsigned transaction the sender built; from the answer only the signature is
 // taken, and the transaction is rebuilt from the worker's own fields (`baseAnchorWithSignatureOf`).
 // The sender then runs the send path's guard and computes the hash itself before anything is
-// recorded. One bounded POST per try, 15 s, no redirect, to CDP's one origin; no retry here (the
+// recorded. One bounded POST per try, 8 s, no redirect, to CDP's one origin; no retry here (the
 // send job waits and asks again with the same fields). A failure is an AnchorSignerError with a
 // fixed code: no credential, URL or answer body reaches a log line, a row or an error.
 // Authentication follows CDP's own client (@coinbase/cdp-sdk 1.65.0, auth/utils): a Bearer JWT
@@ -23,7 +23,13 @@ import type { BaseAnchorSigner } from "./anchor-base.js";
 import { AnchorSignerError } from "./anchor-send-job.js";
 
 export const CDP_API_ORIGIN = "https://api.cdp.coinbase.com";
-export const CDP_SIGN_TIMEOUT_MS = 15_000;
+/**
+ * Well below the loop's stop wait (`ANCHOR_STOP_WAIT_MS`, 15 s), so a CDP call does not hold a
+ * stopping worker. What keeps a stop from cutting a record from its send is the send job's
+ * `stopped()` check after the sign (nothing is recorded once the loop is stopping) and the one
+ * bounded send after it (`CHAIN_RPC_TIMEOUT_MS`), not this timeout.
+ */
+export const CDP_SIGN_TIMEOUT_MS = 8_000;
 /** An answer is a signed transaction of a few hundred bytes; an error body is small. */
 export const CDP_MAX_BYTES = 16_384;
 const JWT_SECONDS = 120;

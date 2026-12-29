@@ -477,7 +477,7 @@ describePg("ops_snapshot() and the levyrail_ops role (0046, real Postgres)", () 
                  or not has_function_privilege('public', p.oid, 'EXECUTE'))
           order by 1`,
     );
-    expect(own.map((r) => r.name)).toEqual(["ops_snapshot"]);
+    expect(own.map((r) => r.name)).toEqual(["ops_snapshot", "record_anchor_timestamp_manual"]);
     const [role] = await queryRows<{ login: boolean; super: boolean; bypass: boolean; in: number }>(
       pgx.admin,
       sql`select r.rolcanlogin as login, r.rolsuper as super, r.rolbypassrls as bypass,

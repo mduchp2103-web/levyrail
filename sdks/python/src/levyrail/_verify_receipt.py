@@ -4,7 +4,7 @@ verification's (`verify_verification_receipt`, ADR-032 §3.6). The same steps, i
 with the same results, as the TypeScript SDK (packages/sdk-ts/src/receipt/verify.ts and
 verification.ts), which the shared vectors of tests/contract/fixtures/signed-receipts/jws.json and
 tests/contract/fixtures/verification-receipts/jws.json hold together. No network. The Ed25519 check
-needs the optional `cryptography` package (`pip install levyrail[verify]`), imported only when
+needs the optional `cryptography` package (`pip install "levyrail[verify]"`), imported only when
 called."""
 
 from __future__ import annotations
@@ -12,12 +12,14 @@ from __future__ import annotations
 import base64
 import json
 import re
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
 from levyrail._canonical import canonical_bytes
 from levyrail._receipt_payload import PayloadCheck, check_signed_receipt_payload
+from levyrail._rfc3339 import _rfc3339_ms
 from levyrail._verification_payload import check_verification_receipt_payload
 
 #: The production API origin: the issuer a verifier expects unless told otherwise (ADR-018 §6).
@@ -90,7 +92,7 @@ def _load_ed25519() -> _Loader:
     except ImportError as e:
         raise ImportError(
             "the Levyrail receipt verifiers need the cryptography package: "
-            "pip install levyrail[verify]"
+            'pip install "levyrail[verify]" (from a checkout: pip install "./sdks/python[verify]")'
         ) from e
 
     def load(raw: bytes) -> _Verifier | None:
@@ -140,11 +142,27 @@ def _status_of(k: dict[str, Any]) -> Literal["active", "retired", "revoked"]:
     return "retired" if k.get("retired_at") is not None or status == "retired" else "active"
 
 
+#: How far the reader's clock may be behind the issuer's: a new key signs from its first second.
+_CLOCK_SKEW_MS = 300_000
+
+
+def _activated(k: dict[str, Any]) -> bool:
+    """False while a key is only announced (ADR-018a §2.6): nothing signed with it is Levyrail's
+    before its `activated_at`. By the reader's clock, never by a time in the payload, which whoever
+    signed chose. A set that names no time is taken as it is; a time out of form is never
+    reached."""
+    at = k.get("activated_at")
+    if at is None:
+        return True
+    ms = _rfc3339_ms(at)
+    return ms is not None and time.time_ns() // 1_000_000 + _CLOCK_SKEW_MS >= ms
+
+
 def _find_key(
     jwks: Any, kid: str, load: _Loader
 ) -> tuple[_Verifier, Literal["active", "retired", "revoked"]] | None:
-    """The listed key with this `kid`, if it has exactly the Ed25519 shape of ADR-018 §5; any other
-    shape is treated as absent, never tried."""
+    """The listed key with this `kid`, if it is active by now (or revoked) and has exactly the
+    Ed25519 shape of ADR-018 §5; any other is treated as absent, never tried."""
     keys = jwks.get("keys") if isinstance(jwks, dict) else None
     if not isinstance(keys, list):
         return None
@@ -154,6 +172,15 @@ def _find_key(
     k = matches[0]
     if k.get("kty") != "OKP" or k.get("crv") != "Ed25519" or k.get("alg") != "EdDSA":
         return None
+    # A public signing key, as published: no private member, and no other use named for it.
+    if "d" in k or ("use" in k and k["use"] != "sig"):
+        return None
+    if "key_ops" in k and k["key_ops"] != ["verify"]:
+        return None
+    status = _status_of(k)
+    # A revoked key stays `key_revoked`, one revoked before its time too: that says more.
+    if status != "revoked" and not _activated(k):
+        return None
     x_text = k.get("x")
     # 43 characters before decoding, so an oversized `x` costs nothing.
     if not isinstance(x_text, str) or len(x_text) != 43:
@@ -162,7 +189,7 @@ def _find_key(
     if x is None or len(x) != 32 or not _canonical_point(x) or x in _SMALL_ORDER:
         return None
     verify = load(x)
-    return None if verify is None else (verify, _status_of(k))
+    return None if verify is None else (verify, status)
 
 
 def _ed25519(verify: _Verifier, signature: bytes, data: bytes) -> bool:
@@ -268,7 +295,7 @@ def verify_receipt(
     null does in the TypeScript SDK), apply the key's status.
 
     Untrusted input never raises: each failure is one result. Raises ImportError when the optional
-    `cryptography` package is missing (`pip install levyrail[verify]`), and lets through
+    `cryptography` package is missing (`pip install "levyrail[verify]"`), and lets through
     `cryptography.exceptions.UnsupportedAlgorithm` when its OpenSSL has no Ed25519, as the
     TypeScript SDK rethrows `NotSupportedError`: neither is a property of the input.
 
@@ -309,7 +336,7 @@ def verify_verification_receipt(
     Untrusted input never raises: each failure is one result. Raises TypeError when
     `expected_verification_id` is not a str (it is the caller's own value, not untrusted input),
     ImportError when the optional `cryptography` package is missing (`pip install
-    levyrail[verify]`), and lets through `cryptography.exceptions.UnsupportedAlgorithm` when its
+    "levyrail[verify]"`), and lets through `cryptography.exceptions.UnsupportedAlgorithm` when its
     OpenSSL has no Ed25519, as `verify_receipt` does. On Python before 3.12, `kid` may be None for a
     header nested beyond about 1000 levels; the result is `malformed` either way."""
     if not isinstance(expected_verification_id, str):

@@ -20,14 +20,14 @@ Cursor connects to Levyrail's remote MCP server over HTTP. Nothing to install.
 ## Add the server (remote, recommended)
 
 Open your global Cursor MCP file, `~/.cursor/mcp.json` (in your home folder, not in a project), in a
-text editor and add this entry. Replace `lr_your_agent_key` with your key:
+text editor and add this entry. Replace `lr_live_your_agent_key` with your key:
 
 ```json
 {
   "mcpServers": {
     "levyrail": {
       "url": "https://mcp.levyrail.com/mcp",
-      "headers": { "Authorization": "Bearer lr_your_agent_key" }
+      "headers": { "Authorization": "Bearer lr_live_your_agent_key" }
     }
   }
 }
@@ -71,7 +71,7 @@ started** page (for example `https://api.levyrail.com` once live).
       "args": ["-y", "@levyrail/mcp-server"],
       "env": {
         "LEVYRAIL_API_URL": "https://api.levyrail.com",
-        "LEVYRAIL_API_KEY": "lr_your_agent_key"
+        "LEVYRAIL_API_KEY": "lr_live_your_agent_key"
       }
     }
   }
@@ -88,10 +88,34 @@ started** page (for example `https://api.levyrail.com` once live).
 
 ## What the agent can do
 
-Six tools: `propose_action`, `check_budget`, `get_action`, `list_actions`, `get_receipt` and
-`report_result`. None of them approves an action. A person approves in the dashboard.
+Seven tools: `propose_action`, `check_budget`, `get_action`, `list_actions`, `get_receipt`,
+`report_result` and `undo_action` (it proposes the undo of an action; a person approves it). None of
+them approves an action. A person approves in the dashboard.
+
+Two more, `verify` and `get_verification`, when the server offers checks: Levyrail reads the source
+and says whether what the agent wrote is there. They need no policy and no approval. A sandbox key
+cannot verify, and there is a daily limit.
 
 ## Check that it works
+
+### First: a check at the source
+
+You need Notion connected on the **Connections** page of your dashboard, and a tool in this agent that
+makes Notion pages.
+
+1. Ask Cursor's agent: "Make a page titled Levyrail test under my Notion page, then verify it with Levyrail." Say
+   which page, and pick one that the Notion connection can read: under any other page the verdict is
+   `NOT_FOUND`, although the page exists.
+2. The answer should start with `VERIFIED` and give a verification ID. Any other verdict means the
+   page is not confirmed. Do not ask the agent to make it again before you have looked in Notion.
+   "Still reading" means: ask for the verification again later.
+3. Open the receipt at your dashboard's address followed by `/v/<verification ID>`. Once there is
+   a verdict you can download the evidence pack there. A public link is offered for a `VERIFIED` check
+   once its receipt is signed, if your role allows it.
+
+### Or: a proposal that you approve
+
+This needs no connected source.
 
 1. Ask Cursor's agent: "Propose a custom.hello action with Levyrail." It should tell you that the action needs
    approval and give you the action's ID.

@@ -15,6 +15,14 @@ export interface RateConfig {
   readonly perIpAnonymous: number;
   readonly perIp: number;
   readonly maxEntries: number;
+  /**
+   * Calls to the API with a key it has not accepted yet, per window: per client
+   * address, and in each of three global pools (key-gate.ts). Every call reaches the API from this
+   * service's one egress address, which the API counts before it reads the key, so three times
+   * `unproven` stays well below its 120 a minute.
+   */
+  readonly unprovenPerIp: number;
+  readonly unproven: number;
   /** Proxies in front of this process: the address is that element from the right of `X-Forwarded-For`. */
   readonly trustedProxyHops: number;
 }
@@ -25,6 +33,8 @@ export const DEFAULT_RATE: RateConfig = {
   perIpAnonymous: 30,
   perIp: 600,
   maxEntries: 10_000,
+  unprovenPerIp: 5,
+  unproven: 10,
   trustedProxyHops: 0,
 };
 
@@ -48,12 +58,21 @@ function whole(
 
 export function loadRateConfig(env: Readonly<Record<string, string | undefined>>): RateConfig {
   const d = DEFAULT_RATE;
+  // in production the address is only right with the measured chain (render.yaml): a missing value
+  // would count the proxy in front, one address for every client, as the API does
+  const hops = env.LEVYRAIL_MCP_TRUSTED_PROXY_HOPS;
+  if (env.NODE_ENV === "production" && (hops === undefined || hops === ""))
+    throw new ConfigError(
+      "LEVYRAIL_MCP_TRUSTED_PROXY_HOPS must be set in production: the number of proxies in front that add to X-Forwarded-For",
+    );
   return {
     windowMs: whole(env, "LEVYRAIL_MCP_RATE_WINDOW_SECONDS", d.windowMs / 1000) * 1000,
     perKey: whole(env, "LEVYRAIL_MCP_RATE_PER_KEY", d.perKey),
     perIpAnonymous: whole(env, "LEVYRAIL_MCP_RATE_PER_IP_ANONYMOUS", d.perIpAnonymous),
     perIp: whole(env, "LEVYRAIL_MCP_RATE_PER_IP", d.perIp),
     maxEntries: whole(env, "LEVYRAIL_MCP_RATE_MAX_ENTRIES", d.maxEntries),
+    unprovenPerIp: whole(env, "LEVYRAIL_MCP_RATE_UNPROVEN_PER_IP", d.unprovenPerIp),
+    unproven: whole(env, "LEVYRAIL_MCP_RATE_UNPROVEN", d.unproven),
     trustedProxyHops: whole(env, "LEVYRAIL_MCP_TRUSTED_PROXY_HOPS", d.trustedProxyHops, 0, 10),
   };
 }
@@ -100,7 +119,7 @@ interface Entry {
 }
 
 /** A fixed-window counter per id, at most `max` ids: the least recently used is dropped. */
-class Counters {
+export class Counters {
   private readonly entries = new Map<string, Entry>();
   constructor(
     private readonly limit: number,
@@ -169,6 +188,11 @@ export interface RateInput {
   readonly key: string | null;
   /** The client's address, or `null` when there is no usable one. */
   readonly address: string | null;
+  /**
+   * Whether the API has accepted `key` (key-gate.ts). `false`: a quarter of the address's cap is
+   * closed to it, so junk keys of one address leave that to the accepted keys behind it.
+   */
+  readonly accepted?: boolean;
 }
 
 export interface RateLimiter {
@@ -183,8 +207,9 @@ export function createRateLimiter(config: RateConfig, now: () => number = Date.n
   const perKey = mk(config.perKey);
   const perIpAnonymous = mk(config.perIpAnonymous);
   const perIp = mk(config.perIp);
+  const perIpUnaccepted = mk(config.perIp - Math.floor(config.perIp / 4));
   return {
-    check({ key, address }) {
+    check({ key, address, accepted = true }) {
       const t = now();
       const bucket = address === null ? null : addressBucket(address);
       // every bucket that applies, the tenant's own first
@@ -194,6 +219,7 @@ export function createRateLimiter(config: RateConfig, now: () => number = Date.n
       // no tenant (a keyed request with no address is limited by its key only)
       else buckets.push([perIpAnonymous, bucket ?? "-"]);
       if (bucket !== null) buckets.push([perIp, bucket]);
+      if (bucket !== null && key !== null && !accepted) buckets.push([perIpUnaccepted, bucket]);
       // look at all of them before counting in any: a refusal by one spends none of the others, so
       // neither the address cap nor a tenant's own count is drawn on by a request that never went on
       for (const [counters, id] of buckets) {

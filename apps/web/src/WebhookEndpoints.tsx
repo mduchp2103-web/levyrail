@@ -4,6 +4,7 @@ import { AddWebhookEndpoint } from "./AddWebhookEndpoint.js";
 import "./webhooks.css";
 import { isDefiniteRefusal } from "./api.js";
 import { EmptyState } from "./EmptyState.js";
+import { refocus } from "./focus.js";
 import { Loading, LoadFailed } from "./PageState.js";
 import { Badge, type Tone } from "./ui/Badge.js";
 import { Card } from "./ui/Card.js";
@@ -85,6 +86,15 @@ export function WebhookEndpoints({
   const inFlight = useRef(false);
   /** The add form: closed, open for a new endpoint, or open to replace one (AC-U2, AC-U3). */
   const [adding, setAdding] = useState<null | "new" | WebhookEndpoint>(null);
+  // Closing the form unmounts the button that had the focus (Done or Cancel); the focus goes back
+  // to "Add an endpoint" instead of <body> (WCAG 2.4.3, C7 on ops #5).
+  const addButton = useRef<HTMLButtonElement>(null);
+  const closed = useRef(false);
+  useEffect(() => {
+    if (adding !== null || !closed.current) return;
+    closed.current = false;
+    refocus(addButton.current);
+  }, [adding]);
   // Another session: the form (and any secret in it) goes with the old one.
   const [formFor, setFormFor] = useState(api);
   if (formFor !== api) {
@@ -229,6 +239,7 @@ export function WebhookEndpoints({
           create !== undefined && adding === null ? (
             <button
               type="button"
+              ref={addButton}
               className={buttonClass("primary")}
               onClick={() => {
                 setAdding("new");
@@ -258,6 +269,7 @@ export function WebhookEndpoints({
             }}
             onUnclear={() => void reload(false)}
             onClose={() => {
+              closed.current = true;
               setAdding(null);
             }}
           />

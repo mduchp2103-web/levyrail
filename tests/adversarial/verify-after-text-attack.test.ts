@@ -268,9 +268,10 @@ describe("what a model reads: the same text in both cores, and only safe text (A
 
 describe("the small values a call is built from (ADR-033 §2.3)", () => {
   it("a call id is the framework's only when it is 1 to 255 printable ASCII characters; else a fresh id", () => {
-    for (const ok of ["call_1", "a b", "x".repeat(255)]) expect(callIdFor(ok)).toBe(ok);
+    for (const ok of ["call_1", "x".repeat(255)]) expect(callIdFor(ok)).toBe(ok);
     for (const bad of [
       "",
+      "a b",
       "x".repeat(256),
       "a\nb",
       "caf\u00e9",

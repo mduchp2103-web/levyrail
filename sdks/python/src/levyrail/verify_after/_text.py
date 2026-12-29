@@ -29,6 +29,7 @@ NOT_CHECKED_REASONS = (
     "unauthorized",
     "rejected",
     "quota_exceeded",
+    "rate_limited",
 )
 
 #: ADR-032 §3.2: the values of ``external.source``.
@@ -90,10 +91,13 @@ _REASON_PHRASES: dict[str, str] = {
     "levyrail_unavailable": "Levyrail could not be reached",
     "unauthorized": "the Levyrail key was refused",
     "quota_exceeded": "the verification quota is spent",
+    "rate_limited": "too many requests were sent, so Levyrail did not check it yet",
 }
 
 _FIX_MISMATCH = "Correct it with an update tool, or report it as not done."
 _CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
+# The API's words for a fault, letters and underscores only: no key, token or id has this shape.
+_WORD = re.compile(r"[a-z]{1,20}(?:_[a-z]{1,20}){0,5}")
 _ID = re.compile(r"[0-9A-Za-z][0-9A-Za-z_-]{0,63}")
 _TRACE = re.compile(r"[0-9a-f]{32}")
 
@@ -112,11 +116,18 @@ class Outcome:
     reason: str | None = None
     #: Of ``NOT_CHECKED`` / ``rejected``: the HTTP status and problem code of the refusal.
     status: int | None = None
+    #: Of ``NOT_CHECKED`` / ``rejected``: what is wrong, when the API named it by a word.
+    detail: str | None = None
 
 
 def safe_code(value: object) -> str | None:
     """A code from the server, only if it has the shape of one: a line echoes nothing else."""
     return value if isinstance(value, str) and _CODE.fullmatch(value) else None
+
+
+def safe_word(value: object) -> str | None:
+    """What is wrong, only if it is a word of the API: letters and underscores, no digit."""
+    return value if isinstance(value, str) and _WORD.fullmatch(value) else None
 
 
 def safe_id(value: object) -> str | None:
@@ -139,7 +150,10 @@ def _reason_phrase(o: Outcome) -> str:
         status = o.status
         if isinstance(status, bool) or not isinstance(status, int) or not 100 <= status <= 599:
             return "Levyrail refused the check"
-        return f"Levyrail refused the check ({status}{' ' + code if code else ''})"
+        if not code:
+            return f"Levyrail refused the check ({status})"
+        why = safe_word(o.detail)
+        return f"Levyrail refused the check ({status} {code}{': ' + why if why else ''})"
     return _REASON_PHRASES.get(o.reason or "", "the outcome is not confirmed")
 
 
@@ -205,11 +219,13 @@ def idempotency_key(run_id: str, call_id: str, attempt: int, since: str) -> str:
 
 
 def call_id_for(framework_id: object) -> str:
-    """The framework's tool-call id when it is 1 to 255 printable ASCII, else a random UUID."""
+    """The framework's tool-call id when it is 1 to 255 visible ASCII characters (``!`` to ``~``),
+    else a random UUID. It is sent as ``external.action_id``, which the contract bounds the same
+    way: an id with a space would be refused (400) and the call never verified (finding T11)."""
     if (
         isinstance(framework_id, str)
         and 1 <= len(framework_id) <= 255
-        and all(0x20 <= ord(c) <= 0x7E for c in framework_id)
+        and all(0x21 <= ord(c) <= 0x7E for c in framework_id)
     ):
         return framework_id
     return str(uuid.uuid4())

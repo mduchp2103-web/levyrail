@@ -1,8 +1,8 @@
 # MCP server (LEV-016): what it does and what it does not
 
 `packages/mcp-server` lets an MCP client (an agent runtime that speaks the Model Context Protocol)
-use Levyrail's public API v1 through seven tools, and two more, `verify` and `get_verification`, once
-the API serves verifications (below). It is a thin layer over the TypeScript SDK
+use Levyrail's public API v1 through seven tools, two more, `verify` and `get_verification`, once
+the API serves verifications, and `get_confirmations` once it serves confirmations (both below). It is a thin layer over the TypeScript SDK
 (`packages/sdk-ts`): it adds no rule of its own, so the retry rule of
 [`docs/api-spec-v1.md`](../api-spec-v1.md) §1.6–§1.8 and the types of the OpenAPI projection apply
 unchanged. The contract is the spec and `apps/api/openapi.json`; where this page differs, they win.
@@ -13,7 +13,8 @@ unchanged. The contract is the spec and `apps/api/openapi.json`; where this page
   have no Node or no terminal, the **HTTP entry** below (`src/http-main.ts`). The stdio process
   opens no port.
 - **Configuration:** environment variables only. `LEVYRAIL_API_URL` (https, or http to localhost,
-  checked like the SDK's `baseUrl`) and `LEVYRAIL_API_KEY` (an **agent** key). A missing or invalid
+  checked like the SDK's `baseUrl`; `LEVYRAIL_BASE_URL`, the name in the SDKs' examples, is read when
+  it is not set) and `LEVYRAIL_API_KEY` (an **agent** key). A missing or invalid
   value stops the process at start with a message that never contains the key. Optional:
   `LEVYRAIL_MCP_VERIFY` (`auto`, `on` or `off`; see "verify", rule 2).
 - **Tenant scope comes from the key and nowhere else.** No tool takes an org, client, agent or key
@@ -33,6 +34,9 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
 - **Endpoint:** `POST /mcp` (JSON body, at most 1 MiB, `Content-Type: application/json`). `GET /healthz`
   answers `200 ok` for the host's health check. Every other path or method is `404`/`405`
   (`GET /mcp` is `405`: there is no event stream and no session to resume).
+- **One message per request, on every protocol version.** An array body (a JSON-RPC batch, which MCP
+  dropped in its 2025-06-18 version) is refused whole, also for a client on an earlier version:
+  `400` with the JSON-RPC error `-32600`, and nothing is forwarded.
 - **The key travels in `Authorization: Bearer <agent key>`** and nowhere else (not a query string,
   not a body field). The entry **forwards** it to `LEVYRAIL_API_URL`: it never verifies, stores or
   logs the key, and the API decides whether it is valid, its tenant and its scopes. A request with no
@@ -41,41 +45,57 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
   API's own error in the tool result, unchanged.
 - **No state between requests.** Every request builds its own SDK client and its own server from its
   own key and drops them when it ends: request A then request B in one process never share a client,
-  a key or an idempotency record. No `Mcp-Session-Id` is issued.
+  a key or an idempotency record. No `Mcp-Session-Id` is issued. Two things are kept in memory, and
+  neither holds a tenant's data: the counters of the rate limits below, and whether the API serves
+  confirmations ("`get_confirmations`", rule 1).
 - **`Origin`.** A browser page cannot be allowed to drive a visitor's agent key through DNS
   rebinding: a request with an `Origin` header is refused (`403`) unless that origin is listed in
   `LEVYRAIL_MCP_ALLOWED_ORIGINS` (comma-separated, exact match). Agents and command-line clients
   send none and are not affected. The default list is empty.
-- **Configuration, from the environment only:** `LEVYRAIL_API_URL` (as for stdio), `PORT` (default
+- **Configuration, from the environment only:** `LEVYRAIL_API_URL` (the same check as for stdio; only this name is read), `PORT` (default
   3000), `LEVYRAIL_MCP_ALLOWED_ORIGINS` (default empty), `LEVYRAIL_MCP_VERIFY` (optional; see
-  "verify", rule 2). **No key is configured here**: this entry
-  holds none.
-- **The tools are the same seven and there is no approval tool.** Errors and results never contain
+  "verify", rule 2), `LEVYRAIL_MCP_FORWARD_SECRET` (optional; 32 or more visible ASCII characters,
+  the same value as on `levyrail-api`, typed at the deploy and never in `render.yaml`; see point 6 of
+  the rate limits). **No API key is configured here**: this entry holds none.
+- **The tools are the same seven (plus `verify`, `get_verification` and `get_confirmations` when offered) and there is no approval tool.** Errors and results never contain
   the key (the redaction of the tools applies, and a transport error names no value).
 - **Rate limits of this entry** (below): by the key first, by the client's address second. The API's
   own limits and quotas still apply to the key on top of these.
 - **Only the path of the request line is read**; the client's `Host` header is never parsed, and a
   request that cannot be read is `400`, so no request can stop the process.
 
+- **Bodies** are read before the API has checked any key, so what they can hold is bounded
+  (`src/body-budget.ts`). A whole body has 10 seconds to arrive, else `408` `{"error":"body_timeout"}`.
+  One address (an IPv6 client by its /64) may have 8 MiB of bodies in the process at once, and all
+  callers together 32 MiB, else `503` `{"error":"too_many_bodies"}` with `Retry-After: 1`. The first
+  64 KiB of a body may go to 12 MiB and 48 MiB, so large bodies do not refuse ordinary calls, and
+  small ones are bounded too. A body counts until its answer is ready. On both answers the connection
+  is closed; headers that do not end in about 10 seconds close it too. The numbers are per process,
+  and are bytes as they arrive: in memory a body takes several times that.
+
 Tests: the shell tests of `docs/debut/install-spec.md` §5.5 plus the rules above (`test/http.test.ts`):
 two keys in one process see only their own data; the key appears in no response or captured output; a
 foreign `Origin` is `403`; `GET`/`DELETE` are `405`; a body over 1 MiB is `413`; broken JSON is `400`;
-no `Authorization` is `401`; `tools/list` returns the same seven tools and none that approves; one run of
+no `Authorization` is `401`; an array body is `400` (`test/http-batch.test.ts`); `tools/list` returns the same seven tools (plus `verify`, `get_verification` and `get_confirmations` when offered) and none that approves; one run of
 the real process (`test/http-process.test.ts`).
 
 ### Rate limits of the HTTP entry (#844)
 
-Every request this entry accepts is one call to the API from **this service's one egress address**, so
-the API's pre-auth per-IP bucket sees all MCP users as one client. The entry therefore limits by
-**who is calling** before it spends an API call, and a burst of one tenant, or of key-shaped garbage,
-must not refuse another tenant. Three buckets, all in the process's memory (a fixed window of
+Every request this entry accepts is one JSON-RPC message, so at most one tool call. That is one call
+to the API for most tools, and two for `report_result` and wherever `verify` is looked for ("verify",
+rule 2); each is sent again at most once, so **four at most**. A look at `/openapi.json`
+(at most one every fifteen seconds per process, for `tools/list` or `get_confirmations`) never makes it more. All these calls come from **this service's one egress address**, so the
+API's pre-auth per-IP bucket sees all MCP users as one client. The entry therefore limits by **who
+is calling** before it spends an API call, and a burst of one tenant, or of key-shaped garbage, must
+not refuse another tenant. Three buckets, all in the process's memory (a fixed window of
 `LEVYRAIL_MCP_RATE_WINDOW_SECONDS`, default 60):
 
-| Bucket                               | Counts                                                                                                              | Default                                              | Applies to                             |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | -------------------------------------- |
-| **per key**                          | requests with `Bearer lr_…` of the accepted shape, keyed by the SHA-256 of the key (the key itself is never stored) | 120 per window (`LEVYRAIL_MCP_RATE_PER_KEY`)         | the tenant's own calls                 |
-| **per address, no or malformed key** | requests with no `Authorization`, or not `Bearer lr_…`                                                              | 30 per window (`LEVYRAIL_MCP_RATE_PER_IP_ANONYMOUS`) | what is `401` anyway                   |
-| **per address, every call**          | all requests from that address                                                                                      | 600 per window (`LEVYRAIL_MCP_RATE_PER_IP`)          | rotating junk keys, one client's flood |
+| Bucket                               | Counts                                                                                                                  | Default                                                                                                    | Applies to                                                      |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| **per key**                          | requests with `Bearer lr_…` of the accepted shape, keyed by the SHA-256 of the key (the key itself is never stored)     | 120 per window (`LEVYRAIL_MCP_RATE_PER_KEY`)                                                               | the tenant's own calls                                          |
+| **per address, no or malformed key** | requests with no `Authorization`, or not `Bearer lr_…`                                                                  | 30 per window (`LEVYRAIL_MCP_RATE_PER_IP_ANONYMOUS`)                                                       | what is `401` anyway                                            |
+| **per address, every call**          | all requests from that address                                                                                          | 600 per window (`LEVYRAIL_MCP_RATE_PER_IP`)                                                                | rotating junk keys, one client's flood                          |
+| **keys not accepted yet** (F13-25)   | calls **to the API** with a key the API has not accepted in the last 24 hours, per address and in three pools (point 7) | 5 per address (`LEVYRAIL_MCP_RATE_UNPROVEN_PER_IP`), 10 per pool (`LEVYRAIL_MCP_RATE_UNPROVEN`) per window | junk keys spending the API's per-address budget of every tenant |
 
 Rules:
 
@@ -87,9 +107,13 @@ Rules:
    Two keys behind one address each get their own per-key allowance, and share only the broad
    per-address cap. A request is counted only when **every** bucket that applies lets it through: a
    refusal by the address cap spends none of the tenant's own count, and a refusal by the tenant's
-   count spends none of the address cap.
-3. **The address is read as the API reads it:** `LEVYRAIL_MCP_TRUSTED_PROXY_HOPS` (default `0`) is the
-   number of proxies in front, and the address is the element that many places **from the right** of
+   count spends none of the address cap. A **quarter** of the address cap is closed to keys the API has not
+   accepted (point 7), so junk keys sent from a hosted client's address leave that much to the
+   accepted keys behind the same address. It helps only a key accepted before, in this process: during
+   such a flood a key that is new, or not seen since a restart, waits like the junk (point 7).
+3. **The address is read as the API reads it:** `LEVYRAIL_MCP_TRUSTED_PROXY_HOPS` (default `0`; with
+   `NODE_ENV=production`, as the image sets, the process refuses to start without it) is the MCP's own
+   number of proxies in front, set in `render.yaml` (levyrail-mcp), and the address is the element that many places **from the right** of
    `X-Forwarded-For`; with `0` it is the socket's own address and the header is ignored. Entries to
    the left are never trusted (a client can write them). Something that is not an IP literal is not
    an address, and one address has one text (IPv4-mapped IPv6 is its IPv4 form). An IPv6 client is bucketed by its **/64**: one client
@@ -113,12 +137,60 @@ Rules:
    rotating junk keys therefore costs bounded memory, and is stopped by the per-address cap.
 6. **Honest limits.** The buckets are per process: with N instances a caller gets up to N times the
    allowance. A fixed window lets a caller send up to twice its limit across the edge of two windows.
-   A clock that steps back never holds a caller longer than one window. A key the API would refuse still costs one API call until the per-address cap. The
-   API's own per-IP bucket (C2, ADR-005: a separate or higher bucket for the MCP egress, or a per-key
-   limit after authentication) is the other half of #844 and is not changed here.
-7. **Configuration** is from the environment only; an empty value is the default, and a value that is not a whole number from 1 to
+   A clock that steps back never holds a caller longer than one window. The API's own per-address
+   bucket is the other half of #844 (ADR-005 §13 item 6): with `LEVYRAIL_MCP_FORWARD_SECRET` set on
+   both services, every API call made for a user carries `X-Levyrail-Mcp-Secret` and
+   `X-Levyrail-Client-Address` (the address counted here, in its raw form, not the /64 bucket), and the
+   API counts that address instead of this service's egress. With no usable address, or no secret,
+   neither header is sent and the API counts the egress, one bucket for every MCP user. The caller's
+   own `X-Levyrail-*` headers never reach the API: the SDK builds every header it sends. Users behind
+   one hosted client's address still share that address's bucket at the API.
+7. **Keys the API has not accepted yet** (F13-25 / R7-2, #844). Every call this entry sends reaches
+   the API from its one egress address, and the API counts that address before it reads the key.
+   - **Accepted:** the API answered one of the key's calls with a `2xx`, or with a `4xx` problem of its
+     own catalogue other than `unauthorized`, `rate_limited` and `not_found` (a `403`
+     `forbidden_scope` is a live key without the scope). Anything a proxy or firewall in front of the
+     API answers accepts nothing. An acceptance lasts 24 hours from the key's last accepted call, in
+     this process's memory: a restart or deploy forgets it.
+   - **Until then** each of the key's calls to the API takes one from its address's count
+     (`LEVYRAIL_MCP_RATE_UNPROVEN_PER_IP`, default 5) and one from a global pool
+     (`LEVYRAIL_MCP_RATE_UNPROVEN`, default 10) per window. There are three such pools:
+     - **clean:** an address's (an IPv6 /64's) first call of a window;
+     - **overflow:** its further calls in that window (a shared egress with several new keys);
+     - **suspect:** every call of an address that sent a key the API refused in the last 10 windows
+       (renewed on each refusal), and every call with no usable address (point 4).
+
+     When a count is spent the call is answered here with a `429` `rate_limited` problem and is not
+     sent; that refusal is a known outcome, never an unknown one, so nothing is resent (hard rule 5).
+
+   - **A key the API answered `401`** is answered here with a `401` problem for the rest of the window
+     and loses any acceptance it had (a revoked key).
+   - **What it bounds:** junk keys reach the API at most three times the pool size a window, 30 of its
+     120 a minute by default (per process and per fixed window: point 6 applies). Accepted keys do not draw
+     on the pools.
+   - **What it costs, honestly:** junk from addresses that already sent a refused key spends only the
+     suspect pool. To hold the clean or overflow pool, an attacker must bring fresh addresses (or
+     IPv6 /64s) every window: one per clean call, and one per few overflow calls (an address becomes
+     suspect when its first refusal comes back). While it does, a key that is not accepted (a new key,
+     or any key after a restart) gets `429` until the attack stops. A key on an address that an
+     attacker shares (the same NAT, or a hosted client the attacker also uses) competes with the
+     attacker's junk in the suspect pool for 10 windows after the last refusal from that address. A new
+     key's parallel first calls beyond its address count are refused here.
+   - The API still decides every call that is sent: nothing here lets through a call the API would
+     refuse.
+8. **Configuration** is from the environment only; an empty value is the default, and a value that is not a whole number from 1 to
    1000000 (hops: 0 to 10) stops the process at start with a message that names the variable and
    never a value.
+
+Tests of point 7 (`test/unproven-keys.test.ts`, two tenants): 130 junk keys from 13 addresses reach
+the API at most three times the pool while an accepted tenant is still served; one address spends at most
+its own count and a new tenant elsewhere is still served; addresses that sent a refused key spend the
+suspect pool, so a new tenant on a clean address is served, also when two fixed addresses send parallel
+junk at the start of every window, and a shared address's second new key while three fixed
+addresses send junk; a refused key is answered locally for the
+rest of the window; only a `2xx` or a live-key problem of the API accepts a key, and a `401` takes the
+acceptance away; a proposal refused here fails as a known refusal with nothing sent; one IPv6 /64 is
+one address; memory stays bounded.
 
 Tests (`test/rate-limit.test.ts`, a clock the test moves, no real waiting): tenant A at its limit gets
 `429` with `Retry-After` while tenant B (another key, same address) is served, and the mock API saw no
@@ -139,6 +211,9 @@ bad configuration is refused.
 | `get_action`     | `GET /v1/actions/{id}` (`getAction`)         | `action_id` (a UUID)                                                                                                                                                                                                                                                                                                             | the API's `ActionStatusV1` as JSON, untouched                                      |
 | `list_actions`   | `GET /v1/actions` (`listActions`, spec §4.8) | optional `approval_status` (it filters the API's `authorization_status`, same values; `AUTHORIZED` may be by policy, not only by a person; the name avoids auth, which no tool field may contain), `execution_status`, `verification_status`, `execution_mode` (each one of the API's values), `type`, `limit` (1–100), `cursor` | the API's `ListActionsResponse` as JSON, untouched: one page and its `next_cursor` |
 
+Where the API serves verifications, `verify` and `get_verification` (docs/integrations/agent-discovery.md §3)
+stand before these in the list, because a client shows the tools in the server's order.
+
 Rules for the results:
 
 1. **Values come from the API, not from the server.** Amounts stay decimal strings of micro-units
@@ -158,7 +233,7 @@ Rules for the results:
    its own actions and another key's id is the API's `404`; a key without `actions:read` gets the
    API's `403 forbidden_scope`, never an empty list.
 
-## The fourth tool: `report_result` (founder 7/12 12:42, install-spec §7.5)
+## The fourth tool: `report_result` (decided 7/12, install-spec §7.5)
 
 The first three tools stop at an authorized action: the agent proposes, a person approves (or the
 policy allows), and the agent does the work with nothing to record it. For the no-code path to end in a
@@ -217,6 +292,13 @@ Rules:
    **not** accepted: an `x402.payment` action cannot report its payment through this tool. Every input
    refuses extra fields.
 
+9. **It answers before the client gives up.** An MCP client waits 60 s by default. Each of the two
+   calls takes at most 35 s, so the tool starts the report only within 20 s of its own start: 55 s at
+   most. After that it sends no report and returns `code: "report_not_sent"` with
+   `outcome_unknown: false`, which is about this call alone: a report of an earlier call may have been
+   stored, and the text says so. The agent repeats the same call with the same input, which rule 2 makes
+   safe while the token lives (`test/report-time.test.ts`).
+
 Tests that define done (in process, SDK mock API, real MCP client; `test/report-result.test.ts` and
 `sdks/python/tests/test_report_result.py`): `tools/list` returns the tools
 with strict inputs and no `execution_token` or `ttl_seconds` field; a report after an authorized action
@@ -231,7 +313,7 @@ is the API's own test: the mock does not model the mode); a `cost` with a JSON n
 outcome names the failed step; each of three mutations (the token left in an error text, a random
 idempotency key per call, the token passed back to the agent) turns a test red, tried once by hand.
 
-**Decided (founder, relayed 7/12 15:26, #278 7485140286):** one tool, `report_result`, and no
+**Decided (7/12, #278 7485140286):** one tool, `report_result`, and no
 `start_action`. A tool that asked for the token **before** the work would make the API's gates bite
 earlier, but the token lives at most 600 s, so a long task would end in `UNKNOWN` (`token_expired`).
 
@@ -306,11 +388,39 @@ The Python SDK has the same two tools for function calling: `definitions(verify=
 `verify_available(client)` asking `/v1/usage` for the same `verifications` object, within the
 client's own timeouts ([function calling](function-calling.md)).
 
+## `get_confirmations` (ADR-034 §7, spec §6.6j; the routes are `planned`)
+
+Which side, the agency or the client, confirmed a receipt.
+
+| Tool                | Calls                                                                              | Input                                                          | Result                                       |
+| ------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------- |
+| `get_confirmations` | `GET /v1/actions/{id}/confirmations` or `GET /v1/verifications/{id}/confirmations` | `action_id` or `verification_id` (a UUID), exactly one of them | the API's JSON, then one fixed text (rule 2) |
+
+Rules:
+
+1. **Offered only when the API serves both lists.** The server reads the API's public document,
+   `GET /openapi.json`, which names only what is implemented (spec §6.6h), and sends no key with it.
+   Over stdio it is read once, at start-up; over HTTP when a request can see the tool (`tools/list`,
+   or a call of it), at most once every five minutes per process. A failure, or no answer within 5
+   seconds, reads as no over stdio; over HTTP it leaves
+   what the process knew before (no, at first) and is tried again after fifteen seconds.
+2. **A confirmation verifies nothing.** Every answer says so: it is a person's statement that they
+   have seen the receipt and confirm it, and only the receipt's own verdict says whether the action
+   was done. It also says that `active` means not withdrawn, and that `receipt_version` may not be
+   the current version. For each side it gives the words of spec §6.6j: `as: "client"` means
+   "Confirmed through a link sent to the address the agency registered for the client", and no more;
+   with `address_changed_since_confirmation: true`, "The address was changed after the confirmation."
+3. **Read only.** No tool confirms, withdraws or asks for a confirmation: a person does that.
+4. **No evidence-pack tool.** A pack is a ZIP of up to 25 MiB, which a model cannot read. The SDKs
+   download it.
+
+Tests: `test/confirmations-tool.test.ts`.
+
 ## Errors and the unknown outcome
 
 A failed call is a tool result with `isError: true` whose text is JSON with `code`, `status` (`null`
 for a network failure), `retryable`, `outcome_unknown`, `attempts`, `idempotency_key` and, when the
-API sent them, `retry_after_seconds`, the field `errors`, `scope` (of a `kill_switch_active`), and
+API sent them, `retry_after_seconds`, `detail` when it is a code such as `invalid_title` (never a sentence), the field `errors`, `scope` (of a `kill_switch_active`), and
 `limit` and `held` (of a `wallet_limit_exceeded`; `held` only for `per_day` or `per_month`, a
 decimal string of atomic units), and `reason` (of a `not_undoable`). It never contains the key, the request body or the URL's
 credentials.
@@ -328,7 +438,7 @@ credentials.
 Run in process with the SDK's mock API (`tests/contract/mock`), through a real MCP client over the
 SDK's in-memory transport, plus one run of the real stdio process:
 
-1. `tools/list` returns exactly the seven tools, each with an input schema that refuses extra
+1. `tools/list` returns exactly the seven tools (plus `verify`, `get_verification` and `get_confirmations` when offered), each with an input schema that refuses extra
    fields; none has a field named like a tenant or a key.
 2. `propose_action`: an ALLOW and a REQUIRE_APPROVAL reply come back as the mock gave them; a
    second call with the same `idempotency_key` and body returns the same `action_id`, with

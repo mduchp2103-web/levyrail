@@ -14,8 +14,11 @@ import { AddressOut, Network } from "./x402.js";
  * row (it may hold personal data).
  */
 
-/** `YYYY-MM`, a calendar month in UTC. */
-const Month = z.string().regex(/^[0-9]{4}-(0[1-9]|1[0-2])$/);
+/**
+ * `YYYY-MM`, a calendar month in UTC that the database can read: not the year 0000 (PostgreSQL has
+ * none) and not `9999-12` (its end is in a year of five digits).
+ */
+const Month = z.string().regex(/^(?!0000-)(?!9999-12$)[0-9]{4}-(0[1-9]|1[0-2])$/);
 
 export const ReportQuery = z.object({ month: Month }).strict();
 export type ReportQuery = z.infer<typeof ReportQuery>;
@@ -37,6 +40,14 @@ export const ReportTotals = z
     succeeded_by_evidence: z
       .object({ verified: Count, observed: Count, self_reported: Count })
       .strict(),
+    /**
+     * ADR-027 §7 (A2, F8-1, F8-2): the rows whose `approval` is `invalidated` or `expired`, and the
+     * successes whose own independent read did not match (a part of `succeeded`). Optional until the
+     * count fills them (§7.3): absent, never `null` in their place.
+     */
+    invalidated: Count.optional(),
+    expired: Count.optional(),
+    verification_failed: Count.optional(),
   })
   .strict();
 
@@ -103,10 +114,20 @@ export const ReportRow = z
     target: z.string().max(253).nullable(),
     agent_name: z.string().min(1).max(64),
     policy_decision: z.enum(POLICY_DECISIONS),
-    /** Null when the policy needed no person. */
-    approval: z.enum(["approved", "refused", "waiting"]).nullable(),
+    /**
+     * The authorization's end state first, then the decision (ADR-027 §7.2 item 1): `invalidated` or
+     * `expired` when a person was needed or decided and the authorization ended so. Null when no
+     * person was needed, or a request was withdrawn before any decision.
+     */
+    approval: z.enum(["approved", "refused", "waiting", "invalidated", "expired"]).nullable(),
     outcome: z.enum(["SUCCEEDED", "FAILED", "UNKNOWN"]).nullable(),
     evidence_level: z.enum(EVIDENCE_LEVELS).nullable(),
+    /**
+     * ADR-027 §7.2 item 2 (F8-1): the action's verification state at the snapshot, in the receipt's
+     * words. A success whose read failed is `SUCCEEDED` with `FAILED`. Optional until the count
+     * fills it (§7.3): absent, never `null` in its place.
+     */
+    verification: z.enum(["VERIFIED", "FAILED", "UNKNOWN", "NOT_CHECKED"]).optional(),
     /** A person settled an UNKNOWN end; their note is never returned. */
     settled_by_customer: z.boolean(),
     cost: RowCost,

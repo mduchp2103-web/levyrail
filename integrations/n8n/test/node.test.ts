@@ -149,11 +149,13 @@ describe("(e) the description", () => {
     ]);
   const names = (props: readonly INodeProperties[]) => fields(props).map((f) => f.name);
 
-  it("has exactly the nine operations, none of them a decision or the kill switch", () => {
+  it("has exactly the eleven operations, none of them a decision or the kill switch", () => {
     const values = (operation?.options ?? []).map((o) => (o as { value: string }).value);
     expect(values.sort()).toEqual([
       "get",
       "getBudget",
+      "getConfirmations",
+      "getEvidencePack",
       "getReceipt",
       "getVerification",
       "issueExecutionToken",
@@ -290,6 +292,15 @@ describe("(a) each operation sends the request of the sample workflow and the Op
     await one({ operation: "getBudget" });
     await one({ operation: "list" });
     expect(sent(from).map((r) => r.path)).toEqual(["/v1/budget", "/v1/actions"]);
+  });
+
+  it("a filter named like a member of every object is no filter: nothing of it is sent", async () => {
+    const from = mock.requests.length;
+    const filters = JSON.parse(
+      '{"constructor":"a","__proto__":"b","toString":"c","hasOwnProperty":"d","limit":10}',
+    ) as Record<string, string>;
+    await one({ operation: "list", filters });
+    expect(sent(from).map((r) => r.path)).toEqual(["/v1/actions?limit=10"]);
   });
 
   it("accepts the payload as JSON text, and refuses one that is not an object", async () => {
@@ -585,6 +596,18 @@ describe("(f) review of the node by an independent reader", () => {
     expect(sent(from)).toHaveLength(0);
     const bad = await one(propose("bad key", { idempotencyKey: "has\nnewline" }), { cof: true });
     expect(bad).toMatchObject({ error: { code: "invalid_parameter", outcome_unknown: false } });
+    expect(sent(from)).toHaveLength(0);
+  });
+
+  it("a payload that cannot be written as JSON is refused here, not called an unknown outcome", async () => {
+    const from = mock.requests.length;
+    const deep = "[".repeat(50_000) + "]".repeat(50_000);
+    for (const n of ["1e400", deep]) {
+      const payload = `{"method":"GET","url":"https://a.example","summary":"t","n":${n}}`;
+      expect(await one(propose("x", { payload }), { cof: true })).toMatchObject({
+        error: { code: "invalid_parameter", attempts: 0, outcome_unknown: false },
+      });
+    }
     expect(sent(from)).toHaveLength(0);
   });
 

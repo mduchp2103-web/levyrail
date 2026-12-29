@@ -67,15 +67,30 @@ before restoring to a fresh cluster.
 
 ```sql
 CREATE ROLE levyrail_app NOLOGIN NOSUPERUSER NOBYPASSRLS;
+CREATE ROLE levyrail_auth NOLOGIN NOSUPERUSER NOBYPASSRLS;
+CREATE ROLE levyrail_worker NOLOGIN NOSUPERUSER NOBYPASSRLS;
+CREATE ROLE levyrail_ops NOLOGIN NOSUPERUSER NOBYPASSRLS;
+CREATE ROLE levyrail_owner_read NOLOGIN NOSUPERUSER NOBYPASSRLS;
 ```
+
+The dump grants to all five groups, so a restore into a fresh cluster stops at the first one that is
+missing (the script removes the half-made database and names the role). The login roles
+(`levyrail_runtime`, `levyrail_auth_runtime`, `levyrail_worker_runtime`,
+`levyrail_owner_read_runtime`) are not part of the dump: run
+`levyrail-migrate` once after the restore. How the services come back is in
+[docs/runbook/restore-after-incident.md](../docs/runbook/restore-after-incident.md).
 
 Preserve any additional approved ACL roles referenced by the backup. The dump
 restores object grants and revocations, including the grants to `levyrail_app`.
 Objects and security-definer functions are owned by the restoring maintenance
 role. Keep that login separate from runtime logins. Database-level permissions
-are set separately. The new database revokes access from `PUBLIC`. After checks
-pass, grant `CONNECT` only to approved logins and grant `levyrail_app` membership
-to the runtime login. Recreate any approved database-level settings separately.
+are set separately. `restore.sh` takes `CONNECT` away from `PUBLIC`. After the restore
+and before the first run of `levyrail-migrate`, give it back: `GRANT CONNECT ON DATABASE
+<new name> TO PUBLIC;`, as every new database has it (F16-58). Do not grant `CONNECT` to
+the login roles one by one: a direct entry on a login is what the next
+run of `levyrail-migrate` refuses, and it stops with "runtime role … has direct privileges". The database is
+reachable only inside the provider's network, and the row rules do not depend on `CONNECT`.
+Recreate any approved database-level settings separately.
 
 Import the recovery key into the recovery user's GPG keyring. Use a private
 temporary filesystem for `TMPDIR` with room for the encrypted and decrypted

@@ -1,0 +1,743 @@
+<!doctype html>
+<!-- ADR-034 step 7 mockups (C12): the confirmation card on the receipt page, the client's link page
+     and summary.pdf. Static, built from the real tokens and ui.css. Open with ?view=card,
+     ?view=link or ?view=pdf. Words: C9 (levyrail-ops #4, 8048539806). The PDF view uses print
+     colours, not the screen tokens. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ADR-034 visuals</title>
+    <link rel="stylesheet" href="../../../apps/web/src/design/tokens.css" />
+    <link rel="stylesheet" href="../../../apps/web/src/ui/ui.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--lr-color-bg);
+        color: var(--lr-color-text);
+        font: var(--lr-text-sm) / 1.5 var(--lr-font-sans);
+      }
+      .view {
+        display: none;
+      }
+      body[data-view="card"] .view-card,
+      body[data-view="link"] .view-link,
+      body[data-view="pdf"] .view-pdf {
+        display: block;
+      }
+      .wrap {
+        max-width: 760px;
+        margin: 0 auto;
+        padding: var(--lr-space-6) var(--lr-space-4);
+      }
+      .label {
+        margin: var(--lr-space-8) 0 var(--lr-space-2);
+        color: var(--lr-color-text-muted);
+        font-size: var(--lr-text-xs);
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+      }
+      .ico {
+        width: 16px;
+        height: 16px;
+        flex: none;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      /* Confirmation rows: party | state + time + note | action. Stacks at 640px. */
+      .cf-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .cf-row {
+        display: grid;
+        grid-template-columns: 7rem 1fr auto;
+        gap: var(--lr-space-2) var(--lr-space-4);
+        align-items: start;
+        padding: var(--lr-space-4) 0;
+        border-top: 1px solid var(--lr-color-border);
+      }
+      .cf-row:first-child {
+        border-top: 0;
+        padding-top: 0;
+      }
+      .cf-party {
+        font-weight: var(--lr-weight-semibold);
+        line-height: 22px;
+      }
+      .cf-state {
+        min-width: 0;
+      }
+      .cf-meta {
+        margin: var(--lr-space-1) 0 0;
+        color: var(--lr-color-text-muted);
+        max-width: 70ch;
+      }
+      .cf-meta time {
+        font-variant-numeric: tabular-nums;
+      }
+      .cf-act {
+        display: flex;
+        gap: var(--lr-space-2);
+      }
+      .cf-note {
+        margin: 0;
+        color: var(--lr-color-text-muted);
+        max-width: 70ch;
+      }
+      .cf-hist {
+        margin: var(--lr-space-3) 0 0;
+        padding: 0;
+        list-style: none;
+        color: var(--lr-color-text-muted);
+        font-size: var(--lr-text-xs);
+      }
+      .cf-hist li + li {
+        margin-top: var(--lr-space-1);
+      }
+      @media (max-width: 640px) {
+        .cf-row {
+          grid-template-columns: 1fr;
+        }
+        .cf-act .lr-btn {
+          width: 100%;
+        }
+        .cf-act {
+          display: block;
+        }
+      }
+
+      /* The link page: one column, one primary. */
+      .lk {
+        max-width: 34rem;
+        margin: 0 auto;
+        padding: var(--lr-space-8) var(--lr-space-4) var(--lr-space-12);
+      }
+      .lk-brand {
+        display: flex;
+        align-items: center;
+        gap: var(--lr-space-2);
+        font-weight: var(--lr-weight-semibold);
+        margin-bottom: var(--lr-space-8);
+      }
+      .lk h1 {
+        margin: 0 0 var(--lr-space-2);
+        font-size: var(--lr-text-2xl);
+        line-height: var(--lr-leading-snug);
+        letter-spacing: var(--lr-tracking-snug);
+      }
+      .lk-lead {
+        margin: 0 0 var(--lr-space-6);
+        color: var(--lr-color-text-muted);
+        max-width: 60ch;
+      }
+      .lk dl {
+        display: grid;
+        grid-template-columns: max-content 1fr;
+        gap: var(--lr-space-2) var(--lr-space-4);
+        margin: 0;
+      }
+      .lk dt {
+        color: var(--lr-color-text-muted);
+      }
+      .lk dd {
+        margin: 0;
+        min-width: 0;
+      }
+      .lk-checks {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: var(--lr-space-4);
+      }
+      .lk-checks th,
+      .lk-checks td {
+        text-align: left;
+        padding: var(--lr-space-2) 0;
+        border-top: 1px solid var(--lr-color-border);
+        vertical-align: top;
+      }
+      .lk-checks th {
+        color: var(--lr-color-text-muted);
+        font-weight: var(--lr-weight-medium);
+        font-size: var(--lr-text-xs);
+      }
+      .lk-checks td:last-child,
+      .lk-checks th:last-child {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      .lk-go {
+        margin-top: var(--lr-space-6);
+      }
+      .lk-go .lr-btn {
+        width: 100%;
+      }
+      .lk-fine {
+        margin: var(--lr-space-3) 0 0;
+        color: var(--lr-color-text-muted);
+        font-size: var(--lr-text-xs);
+        max-width: 60ch;
+      }
+      .cf-link {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--lr-space-2);
+        min-height: var(--lr-tap-target);
+        color: var(--lr-color-text);
+        font-weight: var(--lr-weight-semibold);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      .cf-err {
+        margin: var(--lr-space-2) 0 0;
+        color: var(--lr-color-danger);
+        max-width: 70ch;
+      }
+      /* The button and its line, then the done card, share one reserved slot. */
+      .lk-slot {
+        min-height: 8.5rem;
+      }
+      .lk-done {
+        display: flex;
+        gap: var(--lr-space-3);
+        align-items: flex-start;
+      }
+      @media (min-width: 641px) {
+        .lk-go .lr-btn {
+          width: auto;
+        }
+      }
+      @media (max-width: 640px) {
+        .lk-checks td:last-child time {
+          display: block;
+        }
+      }
+
+      /* summary.pdf, A4 at 96dpi: 794 x 1123. */
+      .pdf {
+        width: 794px;
+        min-height: 1123px;
+        margin: 0 auto;
+        background: #fff;
+        color: #111;
+        padding: 56px 64px;
+        box-sizing: border-box;
+        font: 11px/1.5 var(--lr-font-sans);
+      }
+      .pdf-copy {
+        margin: 0 0 24px;
+        padding: 8px 12px;
+        border: 1px solid #c9c7bf;
+        border-radius: 4px;
+        font-weight: 600;
+      }
+      .pdf-head {
+        display: flex;
+        justify-content: space-between;
+        gap: 24px;
+        align-items: flex-start;
+      }
+      .pdf h1 {
+        margin: 0 0 4px;
+        font-size: 18px;
+      }
+      .pdf h2 {
+        margin: 24px 0 8px;
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: #444;
+      }
+      .pdf table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      .pdf th,
+      .pdf td {
+        text-align: left;
+        padding: 4px 0;
+        border-top: 1px solid #ddd;
+        vertical-align: top;
+      }
+      .pdf th {
+        width: 34%;
+        font-weight: 500;
+        color: #555;
+      }
+      .pdf .num {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      .pdf .mono {
+        font: 9.5px/1.4 var(--lr-font-mono);
+        word-break: break-all;
+      }
+      .pdf-qr {
+        width: 88px;
+        height: 88px;
+        flex: none;
+        border: 1px solid #111;
+        display: grid;
+        place-items: center;
+        font-size: 9px;
+        text-align: center;
+      }
+      .pdf-foot {
+        margin-top: 32px;
+        color: #555;
+        font-size: 9.5px;
+      }
+    </style>
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute">
+      <symbol id="i-user-check" viewBox="0 0 24 24">
+        <path d="m16 11 2 2 4-4" />
+        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+        <circle cx="9" cy="7" r="4" />
+      </symbol>
+      <symbol id="i-mail" viewBox="0 0 24 24">
+        <path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7" />
+        <rect x="2" y="4" width="20" height="16" rx="2" />
+      </symbol>
+      <symbol id="i-x" viewBox="0 0 24 24">
+        <path d="M18 6 6 18" />
+        <path d="m6 6 12 12" />
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
+    </svg>
+
+    <!-- 1. The receipt page: a Confirmations card after Verification. -->
+    <main class="view view-card wrap">
+      <p class="label">A. Not confirmable (not VERIFIED, or not signed yet)</p>
+      <section class="lr-card" aria-labelledby="c0">
+        <div class="lr-card-head"><h2 id="c0" class="lr-card-title">Confirmations</h2></div>
+        <div class="lr-card-body">
+          <p class="cf-note">Only a verified, signed receipt can be confirmed.</p>
+        </div>
+      </section>
+
+      <p class="label">
+        B. Confirmable, nothing yet (an approver with an account-org row; client address checked;
+        shown after a 429)
+      </p>
+      <section class="lr-card" aria-labelledby="c1">
+        <div class="lr-card-head">
+          <div>
+            <h2 id="c1" class="lr-card-title">Confirmations</h2>
+          </div>
+        </div>
+        <div class="lr-card-body">
+          <ul class="cf-list">
+            <li class="cf-row">
+              <span class="cf-party">Agency</span>
+              <div class="cf-state">
+                <span class="lr-badge lr-badge--neutral"
+                  ><span class="lr-badge-dot"></span>Not confirmed</span
+                >
+                <p class="cf-meta">
+                  Confirming says you have seen this receipt. It checks nothing new.
+                </p>
+              </div>
+              <div class="cf-act">
+                <button class="lr-btn lr-btn--secondary" type="button">
+                  <svg class="ico"><use href="#i-user-check" /></svg>Confirm as the agency
+                </button>
+              </div>
+            </li>
+            <li class="cf-row">
+              <span class="cf-party">Client</span>
+              <div class="cf-state">
+                <span class="lr-badge lr-badge--neutral"
+                  ><span class="lr-badge-dot"></span>Not requested</span
+                >
+                <p class="cf-meta">
+                  The link goes to the address the agency registered for the client.
+                </p>
+                <p class="cf-err" role="alert">
+                  Too many links this hour. Try again after 23:45 UTC.
+                </p>
+              </div>
+              <div class="cf-act">
+                <button class="lr-btn lr-btn--secondary" type="button">
+                  <svg class="ico"><use href="#i-mail" /></svg>Send a confirmation link
+                </button>
+              </div>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <p class="label">C. Agency confirmed, client link open</p>
+      <section class="lr-card" aria-labelledby="c2">
+        <div class="lr-card-head">
+          <div>
+            <h2 id="c2" class="lr-card-title">Confirmations</h2>
+          </div>
+        </div>
+        <div class="lr-card-body">
+          <ul class="cf-list">
+            <li class="cf-row">
+              <span class="cf-party">Agency</span>
+              <div class="cf-state">
+                <span class="lr-badge lr-badge--success"
+                  ><span class="lr-badge-dot"></span>Confirmed by the agency</span
+                >
+                <p class="cf-meta">at <time>24 Dec 2026, 21:42 UTC</time></p>
+              </div>
+              <div class="cf-act">
+                <button class="lr-btn lr-btn--ghost" type="button">
+                  <svg class="ico"><use href="#i-x" /></svg>Withdraw
+                </button>
+              </div>
+            </li>
+            <li class="cf-row">
+              <span class="cf-party">Client</span>
+              <div class="cf-state">
+                <span class="lr-badge lr-badge--info"
+                  ><span class="lr-badge-dot"></span>Link sent</span
+                >
+                <p class="cf-meta">
+                  Sent <time>24 Dec 2026, 21:45 UTC</time>. Valid until
+                  <time>31 Dec 2026, 21:45 UTC</time>. One link at a time.
+                </p>
+              </div>
+              <div class="cf-act"></div>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <p class="label">D. Both confirmed, with one earlier withdrawal</p>
+      <section class="lr-card" aria-labelledby="c3">
+        <div class="lr-card-head">
+          <div>
+            <h2 id="c3" class="lr-card-title">Confirmations</h2>
+          </div>
+        </div>
+        <div class="lr-card-body">
+          <ul class="cf-list">
+            <li class="cf-row">
+              <span class="cf-party">Agency</span>
+              <div class="cf-state">
+                <span class="lr-badge lr-badge--success"
+                  ><span class="lr-badge-dot"></span>Confirmed by the agency</span
+                >
+                <p class="cf-meta">at <time>24 Dec 2026, 22:05 UTC</time></p>
+                <ul class="cf-hist">
+                  <li>
+                    Withdrawn by the agency, <time>24 Dec 2026, 21:58 UTC</time> (confirmed
+                    <time>24 Dec 2026, 21:42 UTC</time>)
+                  </li>
+                </ul>
+              </div>
+              <div class="cf-act">
+                <button class="lr-btn lr-btn--ghost" type="button">
+                  <svg class="ico"><use href="#i-x" /></svg>Withdraw
+                </button>
+              </div>
+            </li>
+            <li class="cf-row">
+              <span class="cf-party">Client</span>
+              <div class="cf-state">
+                <span class="lr-badge lr-badge--success"
+                  ><span class="lr-badge-dot"></span>Confirmed</span
+                >
+                <p class="cf-meta">
+                  Confirmed through a link sent to the address the agency registered for the client,
+                  <time>25 Dec 2026, 08:10 UTC</time>. Signature pending.
+                </p>
+                <p class="cf-meta">The client can withdraw through a new link.</p>
+              </div>
+              <div class="cf-act">
+                <button class="lr-btn lr-btn--secondary" type="button">
+                  <svg class="ico"><use href="#i-mail" /></svg>Send a confirmation link
+                </button>
+              </div>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <p class="label">
+        E. Client address not set (admin sees the link; others see the sentence only)
+      </p>
+      <section class="lr-card" aria-labelledby="c4">
+        <div class="lr-card-head"><h2 id="c4" class="lr-card-title">Confirmations</h2></div>
+        <div class="lr-card-body">
+          <ul class="cf-list">
+            <li class="cf-row">
+              <span class="cf-party">Client</span>
+              <div class="cf-state">
+                <span class="lr-badge lr-badge--neutral"
+                  ><span class="lr-badge-dot"></span>No address</span
+                >
+                <p class="cf-meta">
+                  Add and check the client's address in
+                  <a class="cf-link" href="#">client settings</a>.
+                </p>
+              </div>
+              <div class="cf-act"></div>
+            </li>
+          </ul>
+        </div>
+      </section>
+      <p class="label">F. Confirmed for an earlier version (the page shows version 4)</p>
+      <section class="lr-card" aria-labelledby="c5">
+        <div class="lr-card-head"><h2 id="c5" class="lr-card-title">Confirmations</h2></div>
+        <div class="lr-card-body">
+          <ul class="cf-list">
+            <li class="cf-row">
+              <span class="cf-party">Agency</span>
+              <div class="cf-state">
+                <span class="lr-badge lr-badge--neutral"
+                  ><span class="lr-badge-dot"></span>Confirmed (an earlier version)</span
+                >
+                <p class="cf-meta">
+                  Confirmed version 3. This page shows version 4. To confirm this version, withdraw
+                  the earlier confirmation first.
+                </p>
+              </div>
+              <div class="cf-act">
+                <button class="lr-btn lr-btn--ghost" type="button">
+                  <svg class="ico"><use href="#i-x" /></svg>Withdraw
+                </button>
+              </div>
+            </li>
+            <li class="cf-row">
+              <span class="cf-party">Client</span>
+              <div class="cf-state">
+                <span class="lr-badge lr-badge--neutral"
+                  ><span class="lr-badge-dot"></span>Confirmed (an earlier version)</span
+                >
+                <p class="cf-meta">Confirmed version 3. This page shows version 4.</p>
+                <p class="cf-meta">The client can withdraw through a new link.</p>
+              </div>
+              <div class="cf-act">
+                <button class="lr-btn lr-btn--secondary" type="button">
+                  <svg class="ico"><use href="#i-mail" /></svg>Send a confirmation link
+                </button>
+              </div>
+            </li>
+          </ul>
+        </div>
+      </section>
+    </main>
+
+    <!-- 2. The client's link page, /confirm#<token>. No session, no other origin. -->
+    <main class="view view-link">
+      <div class="lk">
+        <div class="lk-brand">
+          <img
+            src="../../../infra/landing/public/favicon.svg"
+            width="24"
+            height="24"
+            alt=""
+          />Levyrail
+        </div>
+        <h1>Confirm a receipt</h1>
+        <p class="lk-lead">Northwind Studio asks you to confirm this receipt.</p>
+        <section class="lr-card">
+          <div class="lr-card-body">
+            <dl>
+              <dt>Type</dt>
+              <dd>WordPress post published</dd>
+              <dt>Verdict</dt>
+              <dd>
+                <span class="lr-badge lr-badge--success"
+                  ><span class="lr-badge-dot"></span>Verified</span
+                >
+              </dd>
+              <dt>Signature</dt>
+              <dd>Signed by Levyrail</dd>
+            </dl>
+            <table class="lk-checks">
+              <caption class="lr-visually-hidden">
+                Checks Levyrail ran
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Check</th>
+                  <th scope="col">Result</th>
+                  <th scope="col">Checked at</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Page is public over HTTPS</td>
+                  <td>Passed</td>
+                  <td><time>24 Dec 2026, 21:40 UTC</time></td>
+                </tr>
+                <tr>
+                  <td>Title matches the approved draft</td>
+                  <td>Passed</td>
+                  <td><time>24 Dec 2026, 21:40 UTC</time></td>
+                </tr>
+                <tr>
+                  <td>Body matches the approved draft</td>
+                  <td>Passed</td>
+                  <td><time>24 Dec 2026, 21:40 UTC</time></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <div class="lk-slot">
+          <div class="lk-go">
+            <button class="lr-btn lr-btn--primary" type="button">
+              <svg class="ico"><use href="#i-check" /></svg>Confirm as the client
+            </button>
+          </div>
+          <p class="lk-fine">
+            Confirming records that you have seen this receipt. It is not your signature, and it
+            checks nothing new.
+          </p>
+        </div>
+
+        <p class="label">
+          After the click: this card replaces the button and its line, in the same reserved slot
+        </p>
+        <div class="lr-card">
+          <div class="lr-card-body lk-done">
+            <span class="lr-badge lr-badge--success"
+              ><span class="lr-badge-dot"></span>Confirmed</span
+            >
+            <p style="margin: 0">
+              Confirmed. The agency sees it on the receipt. You can close this page.
+            </p>
+          </div>
+        </div>
+
+        <p class="label">
+          Could not reach Levyrail, or 429 (not the unusable-link message: the link may still work)
+        </p>
+        <div class="lr-card">
+          <div class="lr-card-body">
+            <p style="margin: 0 0 var(--lr-space-3)">
+              Levyrail could not be reached. Your link may still work. Try again in a moment.
+            </p>
+            <button class="lr-btn lr-btn--secondary" type="button">Try again</button>
+          </div>
+        </div>
+
+        <p class="label">
+          Already confirmed: a new link offers withdrawal instead (client_confirmed_version set)
+        </p>
+        <div class="lr-card">
+          <div class="lr-card-body">
+            <p style="margin: 0 0 var(--lr-space-3)">
+              Version 3 of this receipt was confirmed through a link sent to the address the agency
+              registered for the client.
+            </p>
+            <p class="lk-fine" style="margin: 0 0 var(--lr-space-3)">
+              To confirm a newer version, if there is one, withdraw this confirmation, then ask the
+              agency for a new link.
+            </p>
+            <button class="lr-btn lr-btn--secondary" type="button">
+              <svg class="ico"><use href="#i-x" /></svg>Withdraw the confirmation
+            </button>
+          </div>
+        </div>
+
+        <p class="label">Link not usable (expired, used, replaced or wrong: one message)</p>
+        <div class="lr-card">
+          <div class="lr-card-body">
+            <p style="margin: 0">
+              This link has been used or is no longer valid. Your agency can show you the receipt,
+              or send a new link.
+            </p>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- 3. summary.pdf, page 1. -->
+    <div class="view view-pdf">
+      <div class="pdf">
+        <p class="pdf-copy">
+          This summary is a copy. The proof is in the signed files of this pack.
+        </p>
+        <div class="pdf-head">
+          <div>
+            <h1>Receipt: WordPress post published</h1>
+            <div>Verified · signed by Levyrail · version 3</div>
+          </div>
+          <div class="pdf-qr">QR<br />public page<br />(public receipts only)</div>
+        </div>
+        <h2>Receipt</h2>
+        <table>
+          <tr>
+            <th>Verdict</th>
+            <td>VERIFIED</td>
+          </tr>
+          <tr>
+            <th>Approved</th>
+            <td>24 Dec 2026, 21:31 UTC</td>
+          </tr>
+          <tr>
+            <th>Executed</th>
+            <td>24 Dec 2026, 21:39 UTC</td>
+          </tr>
+          <tr>
+            <th>Verified (independent read)</th>
+            <td>24 Dec 2026, 21:40 UTC</td>
+          </tr>
+          <tr>
+            <th>Cost, reconciled</th>
+            <td class="num">0.042118 USD</td>
+          </tr>
+        </table>
+        <h2>Confirmations</h2>
+        <table>
+          <tr>
+            <th>Agency</th>
+            <td>
+              Confirmed by the agency, 24 Dec 2026, 22:05 UTC (an earlier one withdrawn 21:58 UTC)
+            </td>
+          </tr>
+          <tr>
+            <th>Client</th>
+            <td>
+              Confirmed through a link sent to the address the agency registered for the client, 25
+              Dec 2026, 08:10 UTC
+            </td>
+          </tr>
+        </table>
+        <h2>Files in this pack</h2>
+        <table>
+          <tr>
+            <th>receipt.jws</th>
+            <td class="mono">
+              sha256 9f2c41e0b7a8d3c5e61f0a2b4c8d9e7f3a1b6c5d4e8f2a0b9c7d6e5f4a3b2c1d0
+            </td>
+          </tr>
+          <tr>
+            <th>confirmations/5b1e…c2.jws</th>
+            <td class="mono">
+              sha256 1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809
+            </td>
+          </tr>
+          <tr>
+            <th>confirmations/9d40…7a.jws</th>
+            <td class="mono">
+              sha256 0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0
+            </td>
+          </tr>
+        </table>
+        <p class="pdf-foot">
+          The files a reader checks. manifest.json, manifest.jws and this summary are not listed
+          here: the manifest lists this summary, so it cannot list itself or be listed in it.
+        </p>
+        <p class="pdf-foot">Receipt 4f7c2a90… · Page 1 of 1 · State as of 25 Dec 2026, 08:10 UTC</p>
+      </div>
+    </div>
+    <script>
+      document.body.dataset.view = new URLSearchParams(location.search).get("view") || "card";
+    </script>
+  </body>
+</html>

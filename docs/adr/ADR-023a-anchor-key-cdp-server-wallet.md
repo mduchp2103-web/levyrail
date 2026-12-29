@@ -37,8 +37,9 @@ What CDP's own documentation says, read through a web search on 23/12. This sess
 - **Rotation.** The wallet secret can be rotated in the portal. Rotating it does not change any
   account's address.
 - **Policies.** A policy can accept or reject a request by rules. For `signEvmTransaction` the
-  rules can test the destination address (`evmAddress`) and the value (`ethValue`). A request that
-  matches no `accept` rule is rejected (`no_rule_matched`).
+  rules can test the destination address (`evmAddress`) and the value (`ethValue`). An operation
+  that some rule names, and that no rule matches, is rejected (`no_rule_matched`); an operation
+  that **no rule names is accepted by default** (`no_rule_for_operation`, §6, amended 28/12).
 
 **Export: assumed possible.** CDP's v2 API has an export call for an EVM account's private key
 (`POST /v2/evm/accounts/{address}/export`), and no policy operation that denies it was found
@@ -54,7 +55,8 @@ never asks CDP to send. It takes only the signature from CDP's answer, rebuilds 
 from its own fields, checks them with the same guard the send path uses, records them exactly as
 today, and broadcasts them through its own `_1` source. So rule 5 and the reconciliation of ADR-023
 §5.3 items 2–4 are unchanged. The CDP account lives in a **CDP project used for anchoring only**,
-and a policy on it accepts only a transaction to the account itself with value 0. The address is
+and a policy on it accepts only a transaction to the account itself with value 0 and names every
+other operation (§6). The address is
 published as today. Verifiers never contact CDP and learn nothing new. The local key stays possible
 by configuration, for staging, development, and a later move of address; there is **no automatic
 fallback** from one signer to the other.
@@ -94,7 +96,7 @@ fallback** from one signer to the other.
     it is benign as an anchor. Its nonce has no recorded hash, though, so the next attempt's check
     raises `nonce_consumed`, a key alert, and a person decides (ADR-023 §5.3 items 4 and 7).
   - No idempotency key is reused across tries: each try is a new sign request.
-  - The job's lease is longer than the call's 15 s timeout, so a try never overlaps the next.
+  - The job's lease is longer than the call's 8 s timeout, so a try never overlaps the next.
 - **Refusals and mismatches add no state and no reason code.** A policy refusal (`no_rule_matched`,
   `policy_violation`) and a `signer_mismatch` both:
   - record nothing and send nothing;
@@ -135,7 +137,7 @@ fallback** from one signer to the other.
   - `LEVYRAIL_ANCHOR_CDP_API_KEY_SECRET`;
   - `LEVYRAIL_ANCHOR_CDP_WALLET_SECRET`;
   - `LEVYRAIL_ANCHOR_CDP_ADDRESS` (public; equal to the open entry).
-- **The call.** Through `bounded-http`, with a 15 s timeout, no redirect, a capped body, and one
+- **The call.** Through `bounded-http`, with an 8 s timeout (well inside the worker's 15 s stop wait; amended 25/12, levyrail-ops #4 8052516194), no redirect, a capped body, and one
   origin (CDP's API host, added to the worker's allowed hosts). The CDP SDK may be used only if it can be
   held to those limits: its exact version pinned, any usage or error reporting it sends to its vendor
   turned off, and a test that the only outbound host during a sign is CDP's API origin. Otherwise
@@ -171,14 +173,14 @@ The harm of any leak is bounded as in ADR-023 §5.4:
 - the receipt's Ed25519 signature is separate, so no anchor can make a forged receipt pass;
 - the wallet holds a small float only (runbook §3).
 
-| What leaks                                      | What it allows                                                                                                                                                                                                                                       | Response                                                                                                         |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| The API key alone                               | No signature, since signing needs the wallet secret. Reading the project's accounts. If that key may manage policies (§7 item 3), changing the policy, which matters together with the wallet secret                                                 | Delete the key in the portal and make a new one. Check that the policy is unchanged                              |
-| The wallet secret alone                         | Nothing without an API key of the project                                                                                                                                                                                                            | Rotate the wallet secret in the portal                                                                           |
-| Both                                            | If the key cannot be exported and the API key cannot change policies: signing within the policy, that is records from Levyrail's address and the float spent on gas, not a transfer out. Otherwise, assume the key itself is out, the float included | Both of the above, and **move to a new address** (runbook §6.2): rotating credentials does not undo a leaked key |
-| The worker's environment (a compromised worker) | Both credentials at once: the row above                                                                                                                                                                                                              | As above (runbook §5.2)                                                                                          |
-| The CDP portal login (the organization)         | New API keys, policy edits, possibly other projects                                                                                                                                                                                                  | Recover the login, revoke every key, check every policy, and move to a new address                               |
-| Coinbase's service itself                       | Signing anything with the account. This is the custody trade-off of using a provider                                                                                                                                                                 | Move to a new address (runbook §6.2), on CDP or a local key                                                      |
+| What leaks                                      | What it allows                                                                                                                                                                                                                                                                                      | Response                                                                                                                                 |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| The API key alone                               | No signature, since signing needs the wallet secret. Reading the project's accounts. If that key may manage policies (§7 item 3), changing the policy, which matters together with the wallet secret                                                                                                | Delete the key in the portal and make a new one. Check that the policy is unchanged and `active`, and that no account policy is attached |
+| The wallet secret alone                         | Nothing without an API key of the project                                                                                                                                                                                                                                                           | Rotate the wallet secret in the portal                                                                                                   |
+| Both                                            | If the key cannot be exported, the EIP-7702 delegation call is not available and the API key cannot change policies: signing within the policy, that is records from Levyrail's address and the float spent on gas, not a transfer out. Otherwise, assume the key itself is out, the float included | Both of the above, and **move to a new address** (runbook §6.2): rotating credentials does not undo a leaked key                         |
+| The worker's environment (a compromised worker) | Both credentials at once: the row above                                                                                                                                                                                                                                                             | As above (runbook §5.2)                                                                                                                  |
+| The CDP portal login (the organization)         | New API keys, policy edits, possibly other projects                                                                                                                                                                                                                                                 | Recover the login, revoke every key, check every policy, and move to a new address                                                       |
+| Coinbase's service itself                       | Signing anything with the account. This is the custody trade-off of using a provider                                                                                                                                                                                                                | Move to a new address (runbook §6.2), on CDP or a local key                                                                              |
 
 - **Detection is unchanged.** A transaction from the anchor address that Levyrail did not record
   uses a nonce, so the next attempt's nonce check raises `nonce_consumed` and stops Base sends until
@@ -190,19 +192,64 @@ The harm of any leak is bounded as in ADR-023 §5.4:
 
 ## 6. Policy, rotation and publication
 
-- **The policy** (C2's runbook gives the portal steps; C13 checks them). It is attached to the
-  anchor account (or the project, which holds only that account):
-  - one `accept` rule for `signEvmTransaction`: `evmAddress` (the destination) in
-    `[anchor address]` and `ethValue` `<=` `0`;
-  - a network restriction to Base (or Base Sepolia on staging), where the portal offers one for
-    signing;
-  - no rule for any other operation. This relies on default deny (§7 item 1): `sendEvmTransaction`,
-    hash, message and typed-data signing, user operations, EIP-7702 authorizations, export and any
-    transfer must all be refused.
+- **The policy** (C2's runbook gives the portal steps; C13 checks them). **Amended 28/12/2026
+  (CDP-1):** CDP does not deny by default. An operation that no rule names is **accepted**
+  (`no_rule_for_operation`); only an operation that some rule names, and that no rule matches, is
+  refused (`no_rule_matched`). That is CDP's own text in its API description
+  (`@coinbase/cdp-sdk` 1.65.0, `coinbaseDeveloperPlatformAPIs.schemas.ts:9573-9574`). So every
+  operation a rule can name is named, in **one project policy** that holds every rule, the accept
+  included: CDP evaluates the project policy first and stops at the policy whose rule matches, so
+  an accept and its rejects are never split across two policies.
+
+  | Action | Operation              | Criteria                                                    |
+  | ------ | ---------------------- | ----------------------------------------------------------- |
+  | reject | `signEvmTransaction`   | `evmAddress` not in `[anchor address]`                      |
+  | reject | `signEvmTransaction`   | `ethValue` `>` `0`                                          |
+  | accept | `signEvmTransaction`   | `evmAddress` in `[anchor address]`, and `ethValue` `<=` `0` |
+  | reject | `sendEvmTransaction`   | `ethValue` `>=` `0`                                         |
+  | reject | `signEvmHash`          | none (this rule takes no criteria)                          |
+  | reject | `signEvmMessage`       | `evmMessage` matches `(?s).*`                               |
+  | reject | `signEvmTypedData`     | `evmTypedDataVerifyingContract` not in `[anchor address]`   |
+  | reject | `prepareUserOperation` | `ethValue` `>=` `0`                                         |
+  | reject | `sendUserOperation`    | `ethValue` `>=` `0`                                         |
+  - **No account policy is attached to the anchor account,** and the project policy's status is
+    `active`. CDP evaluates the project policy, then the account policy, and stops at the policy
+    whose rule matches; a `paused` policy is skipped as if it were not attached. So an accept in an
+    account policy could accept what the project policy only failed to match, and a paused project
+    policy accepts everything. The two `signEvmTransaction` rejects make the project policy refuse
+    another address or any value itself (rejects are evaluated before accepts), whatever comes
+    after it.
+  - **`transfer` is not in the table.** Its rules govern custodial transfers and are accepted only in
+    policies of `groupType: "entity"`, not in this project policy; the anchor account is not a
+    custodial one. The simulation offers no transfer input, so it cannot be checked here either.
+  - A `signEvmTransaction` that is not to the anchor address, or carries value, is refused because
+    a reject matches. Typed data with no verifying contract, or with the anchor address as one, is
+    refused either way: the operation is named and no rule of this policy accepts it.
+  - **No network criterion exists for `signEvmTransaction`** (its criteria are `ethValue`,
+    `evmAddress`, `evmData` and `netUSDChange` only). The worker's guard fixes the chain id
+    (§4), so the chain is bound there, not by CDP.
+  - **Three calls no rule can name:** key export (by address, and by account name) and the EIP-7702
+    delegation call. None is an operation of any rule, so the policy does not refuse them. The
+    delegation call signs an authorization and **submits a type 4 transaction from the anchor
+    address**, so with both credentials more than self-transactions of value 0 is possible. §1 and
+    §5 already treat a leak of both credentials as a leak of the key; §7 item 3 turns export off if
+    the portal can.
+  - **The check that settles it, before any funding** (§7 item 1): CDP's policy simulation, which
+    signs and sends nothing. For the anchor account: `signEvmTransaction` to itself with value 0 is
+    `rule_accepted`; the same with value 1, and to another address, is `rule_rejected`; each of the
+    four others of the table (`sendEvmTransaction`, hash, message, typed data) is refused. The two
+    user operations need a smart account, which the anchor account is not, so they cannot be
+    simulated: for them the rule in the stored policy is read instead. Solana and end-user
+    operations are not asked: they do not apply to this account. **An answer
+    `no_rule_for_operation` for any operation simulated means the policy is incomplete: the
+    wallet is not funded.** That no account policy is attached is read from the account itself:
+    its `policies` list holds the project policy's id only (an answer of the simulation stops at the
+    policy whose rule matched, so it cannot show this).
 
   A policy cannot read the record's bytes: CDP's data rules apply to function calls, and the record
   is not one. So "only our anchor data" is enforced by the worker's guard and by the verifiers, not
-  by CDP. The policy limits a leak to self-transactions of value 0, under §5's conditions.
+  by CDP. The policy limits signing to self-transactions of value 0; with both credentials, the
+  delegation call and export are outside any policy (above, and §5).
 
 - **Rotation.**
   - The wallet secret and the API key rotate in the portal without changing the address. The
@@ -229,14 +276,15 @@ The harm of any leak is bounded as in ADR-023 §5.4:
    - the `signEvmTransaction` rules on `evmAddress` and `ethValue`;
    - that `signEvmTransaction` only signs and never submits the transaction, in the API and in the
      SDK if one is used (§3);
-   - **default deny**: an operation with no `accept` rule is refused, and whether an account
-     policy or a project policy is evaluated first;
+   - ~~**default deny**~~ settled by CDP's own text (28/12, CDP-1): it does **not** hold, so §6
+     names every operation; the simulation of §6 replaces this point, and its answers go on #4;
    - **export**: whether this account's key can be exported, and whether a policy or a portal
      setting can deny it (assumed possible, §1).
 
    The answers from CDP's documentation are on #4 (8004575067); the maintainer confirms in the
-   portal what only the portal shows. If custody, sign-only or default deny does not hold, this ADR
-   is reopened before the first transaction. Export being possible does not reopen it: §5 already
+   portal what only the portal shows. If custody or sign-only does not hold, or the simulation of
+   §6 answers `no_rule_for_operation` for any operation, this ADR is reopened before the first
+   transaction. Default deny was found not to hold (28/12); §6 was amended for it. Export being possible does not reopen it: §5 already
    treats a leak of both credentials as a leak of the key.
 
 2. Create a **new CDP project** for anchoring only, with 2FA by a security key (not SMS). Create one

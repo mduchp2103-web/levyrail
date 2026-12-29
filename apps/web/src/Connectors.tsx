@@ -1,3 +1,4 @@
+import { ServiceMark } from "./ServiceMark.js";
 import { type SyntheticEvent, useEffect, useId, useRef, useState } from "react";
 import { ApiProblem, isDefiniteRefusal } from "./api.js";
 import {
@@ -173,16 +174,23 @@ export function Connectors({
     const ask = api.countPublicLinks;
     if (asking === null || ask === undefined) return;
     update((s) => ({ ...s, links: { id: asking, count: "loading" }, withdraw: false }));
+    // An answer that lands after the question closed or the page went sets nothing.
+    let live = true;
     ask(asking).then(
       (n) => {
+        if (!live) return;
         update((s) => (s.links?.id === asking ? { ...s, links: { id: asking, count: n } } : s));
       },
       () => {
+        if (!live) return;
         update((s) =>
           s.links?.id === asking ? { ...s, links: { id: asking, count: "failed" } } : s,
         );
       },
     );
+    return () => {
+      live = false;
+    };
   }, [asking, api]);
 
   async function start(begin: () => Promise<string>, sentence: (err: unknown) => string) {
@@ -291,7 +299,9 @@ export function Connectors({
           </span>
         ) : (
           <span className="connector-state">
-            <Badge tone="success">Live</Badge>{" "}
+            {/* Neutral, not green: the API cannot tell whether the provider still accepts the
+                access, only that it was not revoked here (F16-22). */}
+            <Badge>Live</Badge>{" "}
             <button
               type="button"
               className={buttonClass("secondary", "sm")}
@@ -317,7 +327,15 @@ export function Connectors({
       <p className="connectors-lede">
         A connector lets Levyrail read what an agent did in another service, so it can check the
         result. Connecting goes through that service&apos;s own page; Levyrail asks for read-only
-        access.
+        access{api.connectMailchimp === undefined ? "." : " where the service offers it."}
+        {/* F16-23: Mailchimp issues no read-only key; its card says what the key can do. */}
+        {api.connectMailchimp !== undefined &&
+          " Mailchimp does not: its card says what its key can do."}
+      </p>
+      {/* The demo's workflow first, before the three connect cards (R7-12h). */}
+      <p className="connectors-note">
+        WordPress needs no connection here: Levyrail checks the public page your agent names, such
+        as the published post.
       </p>
       {v.result !== null &&
         (v.result.kind === "error" ? (
@@ -338,20 +356,12 @@ export function Connectors({
       )}
       <div className="connectors-connect">
         <Card
-          title="Connect Notion"
-          description="Opens Notion, where you choose the pages to share."
-        >
-          <button
-            type="button"
-            className={buttonClass("secondary")}
-            disabled={v.busy}
-            onClick={() => void start(() => api.startNotionConnect(), notionSentence)}
-          >
-            Connect Notion
-          </button>
-        </Card>
-        <Card
-          title="Connect a WooCommerce store"
+          title={
+            <>
+              <ServiceMark service="woocommerce" />
+              Connect a WooCommerce store
+            </>
+          }
           description="Opens your store, where you approve a read-only key for Levyrail."
         >
           <form className="connectors-store" onSubmit={connectStore} noValidate>
@@ -368,11 +378,34 @@ export function Connectors({
                 setStore(e.target.value);
               }}
             />
-            <button type="submit" className={buttonClass("secondary")} disabled={v.busy}>
+            <button type="submit" className={buttonClass("primary")} disabled={v.busy}>
               Connect store
             </button>
           </form>
         </Card>
+        <Card
+          title={
+            <>
+              <ServiceMark service="notion" />
+              Connect Notion
+            </>
+          }
+          description="Opens Notion, where you choose the pages to share."
+        >
+          <button
+            type="button"
+            className={buttonClass("primary")}
+            disabled={v.busy}
+            onClick={() => void start(() => api.startNotionConnect(), notionSentence)}
+          >
+            Connect Notion
+          </button>
+        </Card>
+        {/* Its place is kept while the list loads, so nothing below moves when it comes (C12's
+            end look, Connections CLS). Only when the card can be shown at all. */}
+        {v.load === "loading" && api.connectMailchimp !== undefined && (
+          <div className="mailchimp-slot mailchimp-slot--pending" aria-hidden="true" />
+        )}
         {v.load === "ready" && (
           <MailchimpConnect
             connect={api.connectMailchimp}
@@ -381,10 +414,6 @@ export function Connectors({
           />
         )}
       </div>
-      <p className="connectors-note">
-        WordPress needs no connection here: Levyrail checks the public page your agent names, such
-        as the published post.
-      </p>
       <h2>Connected accounts</h2>
       {toConfirm !== undefined && (
         // Away from the Revoke button, so the second click of a double click cannot confirm.
@@ -477,6 +506,43 @@ export function Connectors({
         />
       )}
       {v.load === "ready" && v.more && <p>Only the 100 newest connectors are shown.</p>}
+      {/* The page's last word is the next step on the path: verify (R7-12g). */}
+      <NextStep live={v.load === "ready" ? v.accounts.filter((a) => a.revoked_at === null) : []} />
+    </section>
+  );
+}
+
+/** Where the verify calls are written: the landing's MCP, SDK, API and n8n tabs (C6's anchors). */
+const VERIFY_DOCS = "https://levyrail.com/#ctabs-h";
+
+/**
+ * The provider named here: Notion. verify takes `shopify.*` too, but this page cannot connect
+ * Shopify yet, so it is not named (C12, C9 8137410799).
+ */
+const VERIFIABLE: ReadonlySet<string> = new Set(["notion"]);
+
+/**
+ * "Next: check a result" (R7-12g): one live Notion account is named; none,
+ * several or another provider's, none is. Words: C9.
+ */
+function NextStep({
+  live,
+}: {
+  live: readonly { readonly label: string; readonly provider: string }[];
+}) {
+  const only = live.length === 1 && VERIFIABLE.has(live[0]?.provider ?? "") ? live[0] : undefined;
+  return (
+    <section aria-labelledby="connectors-next" className="connectors-next">
+      <h2 id="connectors-next">Next: check a result</h2>
+      <p>
+        {only === undefined
+          ? "Your agent can ask Levyrail to check what it wrote in a connected Notion workspace."
+          : `Your agent can now ask Levyrail to check what it wrote in ${only.label}.`}
+      </p>
+      <p>
+        It calls verify from where it runs: MCP, the Python or TypeScript SDK, the API, or n8n.{" "}
+        <a href={VERIFY_DOCS}>How to call verify</a>
+      </p>
     </section>
   );
 }

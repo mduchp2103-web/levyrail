@@ -58,6 +58,7 @@ export function ReceiptSignature({
   check,
   timeoutMs = VERIFY_TIMEOUT_MS,
   anchors,
+  onPassed,
 }: {
   client: ApiClient;
   /** The receipt exactly as the API answered: the verifier checks this object. */
@@ -69,6 +70,12 @@ export function ReceiptSignature({
    * check has ended in a signature it may stand under (`anchorsBelong`).
    */
   anchors?: unknown;
+  /**
+   * Told whether this receipt's signature has passed the check in this browser (`valid` or
+   * `valid_key_retired` for the version shown), each time that changes. The page says what only a
+   * checked signature may say ("the signature shows Levyrail made it") from this alone.
+   */
+  onPassed?: ((passed: boolean) => void) | undefined;
 }) {
   const [state, setState] = useState<State>({ kind: "checking" });
   const [attempt, setAttempt] = useState(0);
@@ -85,6 +92,15 @@ export function ReceiptSignature({
   useEffect(() => {
     latest.current = check;
   });
+  const passed =
+    state.kind === "done" && state.line.note === "standard" && state.line.verdict.kind === "valid";
+  const told = useRef(onPassed);
+  useEffect(() => {
+    told.current = onPassed;
+  });
+  useEffect(() => {
+    told.current?.(passed);
+  }, [passed]);
   const region = useRef<HTMLDivElement>(null);
   const limit = usableDelay(timeoutMs) ? timeoutMs : VERIFY_TIMEOUT_MS;
   useEffect(() => {

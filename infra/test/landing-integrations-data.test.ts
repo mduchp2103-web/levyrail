@@ -72,7 +72,7 @@ describe("integrations data", () => {
     expect(shown).toEqual(data.home);
     expect(strip.match(/class="strip-track/g)).toHaveLength(2); // one row and its moving copy
     for (const l of data.labels) expect(clean(strip), l).not.toContain(l);
-    expect(index).toContain('<a href="/integrations">See what is live today');
+    expect(index).toContain('<a href="/integrations">See where each integration stands');
   });
 
   it("says no partner, endorsement or trust claim, and notes ownership when a logo is shown", () => {

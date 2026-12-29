@@ -78,7 +78,7 @@ export interface VerificationDbCause {
   readonly routine: string | undefined;
 }
 
-const causeOf = (err: unknown): VerificationDbCause => {
+export const verificationDbCause = (err: unknown): VerificationDbCause => {
   const e = (err instanceof DrizzleQueryError ? err.cause : err) as Record<string, unknown> | null;
   const field = (k: string) => (typeof e?.[k] === "string" ? e[k] : undefined);
   return { code: sqlStateOf(err), constraint: field("constraint"), routine: field("routine") };
@@ -94,7 +94,7 @@ async function call<T>(fn: string, run: () => Promise<T>, refusals = false): Pro
     if (refusals && code === "LRV05") throw new VerificationQuotaExceeded();
     if (refusals && code !== undefined && Object.hasOwn(REFUSALS, code))
       throw new VerificationRefused(REFUSALS[code] as VerificationRefusal);
-    throw new VerificationDbError(fn, code, causeOf(err));
+    throw new VerificationDbError(fn, code, verificationDbCause(err));
   }
 }
 
@@ -294,6 +294,9 @@ export interface VerificationSignature {
 
 const b64u = (b: Uint8Array): string => Buffer.from(b).toString("base64url");
 
+/** The form of a `kid`, as the CHECK of `receipt_signing_keys` (0114) pins it. */
+const KID_FORM = /^lr-[0-9]{4}(0[1-9]|1[0-2])-[0-9a-f]{8}$/;
+
 /**
  * The signature of verification `id`, or null while it is not signed (or it is not the session
  * org's). A verification has one version (§3.6); if a later key also signs it, the newest is
@@ -317,7 +320,9 @@ export const verificationSignature = async (
       throw new Error(`${fn}: unexpected column types`);
     }
     // RFC 8785 sorts the members by name, so this literal is the canonical header; a kid is
-    // lr-<yyyymm>-<8 hex> (0114), with no character JSON would escape.
+    // lr-<yyyymm>-<8 hex> (0114's CHECK), with no character JSON would escape. Checked here too:
+    // a kid of another form is a corrupt row, never served.
+    if (!KID_FORM.test(kid)) throw new Error(`${fn}: unexpected kid form`);
     const header = `{"alg":"EdDSA","kid":"${kid}","typ":"levyrail-verification+jws"}`;
     return {
       kid,
@@ -414,3 +419,6 @@ export const recordVerificationRead = async (
     if (outcome !== "done" && outcome !== "reread") throw new Error(`${fn}: unexpected outcome`);
     return { outcome, duplicateOf: strOrNull(fn, row?.duplicate_of ?? null) };
   });
+export * from "./public-check.js";
+export * from "./publication.js";
+export * from "./sign.js";

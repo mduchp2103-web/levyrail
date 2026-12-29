@@ -1,6 +1,7 @@
 // REAL POSTGRES: verification_mismatches (migration 0073, LEV-021 slice 1; f8 spec §3 to §6)
 // under role levyrail_app. Two tenants, a delegated and a managed action each.
 import { WebhookVerificationMismatch } from "@levyrail/contracts/api";
+import { randomBytes } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
@@ -9,10 +10,12 @@ import {
   actions,
   cmsDrafts,
   jobs,
+  kekFromBytes,
   listVerificationMismatches,
   outboxEvents,
   readVerificationMismatch,
   recordVerificationMismatch,
+  registerWebhookEndpoint,
   verificationMismatches,
   verificationResults,
   withOrg,
@@ -24,7 +27,24 @@ import {
   reportDelegated,
   startDelegated,
 } from "./delegated-fixtures.js";
+import { createUser } from "./fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres } from "./pg.js";
+
+const kek = kekFromBytes(randomBytes(32));
+/** An endpoint of `org` that lists the mismatch type: an event is stored only when someone listens (ADR-028 §2.2). */
+async function listen(pgx: FreshPostgres, org: string): Promise<void> {
+  const user = await createUser(pgx.admin, org);
+  await withOrg(pgx.app, org, (tx) =>
+    registerWebhookEndpoint(
+      tx,
+      kek,
+      org,
+      "https://listen.example/h",
+      ["action.verification_mismatch"],
+      user,
+    ),
+  );
+}
 
 type K = "A" | "B";
 
@@ -39,6 +59,7 @@ describePg("verification_mismatches (real Postgres)", () => {
     app = pgx.app;
     for (const k of ["A", "B"] as const) {
       ten[k] = await delegatedTenant(pgx, k, 1_000_000n);
+      await listen(pgx, ten[k].org);
       // More free drafts for the managed actions below (the fixture gives one).
       await pgx.admin.insert(cmsDrafts).values(
         [201, 202, 203].map((post) => ({

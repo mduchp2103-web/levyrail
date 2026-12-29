@@ -1,12 +1,12 @@
 # ADR-005b — A six-digit sign-in code next to the magic link
 
-- Status: **Accepted** on 25/12/2026, subject to the C4 gate on the pull request that changes this
-  line: the maintainer approved all three points of §8 as proposed (levyrail-ops #4, 8052225047).
-  Proposed on 23/12/2026. It is one item of the debut feature list (levyrail-ops #4, 7872929060 and
-  7987562826 group B). The source says only "six-digit sign-in code"; this ADR fixes what that means.
+- Status: **Accepted** on 25/12/2026 by the maintainer (levyrail-ops #5 8065972582); proposed on
+  23/12/2026. It is one item of the debut feature list (levyrail-ops #4, 7872929060 and 7987562826
+  group B), not part of the 28/12 release. The source says only "six-digit sign-in code"; this ADR
+  fixes what that means.
 - Date: 2026-12-23
 - Ticket: pre-debut feature list, sign-in code · hard rules 2, 8 and 16
-- Amends, once accepted: ADR-005 §2.1 (the e-mail and one more verify route), ADR-005 §2.5 (one more
+- Amends: ADR-005 §2.1 (the e-mail and one more verify route), ADR-005 §2.5 (one more
   limit), ADR-005a §2 (one more sign-in function for the auth role), and api-spec §6.1 (the route).
 - Owner of what follows:
   - **C3:** the contract and OpenAPI for the new route (`planned` until it is live);
@@ -32,10 +32,20 @@ the page that asked for it removes both problems. The link stays: it is simpler 
 under the link, with the words "or type this code on the sign-in page; do not give it to anyone. Levyrail never asks you for it."
 The e-mail text is the same for a new and a known address.
 
+**One switch** (amended 25/12/2026, levyrail-ops #5 8068976158): the code in the e-mail and its
+verify route (§2.2) share one switch, `LEVYRAIL_SIGNIN_CODE_ENABLED`. It is off by default (unset or
+`false`), and a value other than `true` or `false` is refused at start-up. It is turned on by hand
+only after the sign-in page has its code field (§6 step 4).
+
+- **While it is off:** the e-mail is the link alone; no code is made and `code_hmac` stays null, so
+  turning the switch on never makes live a code that no e-mail showed. The route is not registered:
+  it answers the generic `404 not_found`.
+- **It is a switch, not a secret:** the key of the code stays derived as below.
+
 - **The code:** six decimal digits from the CSPRNG, uniform (no modulo bias), leading zeros allowed.
 - **What is stored:** never the digits. `code_hmac = HMAC-SHA256(key, normalised address ‖ 0x00 ‖
 code)` on the token's row (§4). The key is derived with HKDF-SHA256 from the existing session
-  secret and the label `signin-code-v1`, so no new variable is added (§8 point 3). Rotating the
+  secret and the label `signin-code-v1`, so no new secret variable is added (§8 point 3). Rotating the
   session secret makes the live codes fail (up to 15 minutes, each failure counts as a wrong try);
   the links survive.
 - **One live code per address, voided only by a stored token:** the code of every earlier live
@@ -94,8 +104,10 @@ is higher, because an attacker can cause codes to exist:
 - **The system's bound is per address, not per IP.** Whatever the number of IPs, each address faces
   at most 1 in 100,000 a day; across _k_ addresses that have a live code, the expected hits a day
   are at most _k_ × 10⁻⁵. The per-IP figure above is only what one IP can do.
-- **Alarm:** the operator metric `signin_code_wrong_total` is exported (ADR-022); a rate above
-  100 an hour across all addresses is an alert (the reviewer-set number may change in the PR).
+- **Alarm:** the API counts the codes it refused in the last hour, per process, and shows the
+  number on `/ready` (header `Levyrail-Signin-Code-Wrong-1h`, issue #2235); the probe alerts above
+  100 an hour across all addresses. It is a health gauge for the alarm, not a public metric of
+  ADR-022: nothing is exported and nothing but the number is stored.
 - **What a failed attack costs the victim:** five wrong tries by anyone void the victim's code, and
   the daily budget can make the code unusable for the day. **The link and a new e-mail still work**
   (a new e-mail is subject to ADR-005 §2.5, 3 an hour; an attacker who has used that quota can make
@@ -140,7 +152,7 @@ script would need `LEVYRAIL_IP_HASH_KEY` for a counter with no address in it.
    function and are also capped by table checks (`code_attempts` 0 to 5, the day's count 1 to 10), so
    changing either is a later migration of both (§8 point 2 confirms them or asks for other numbers).
 4. **Voiding:** a new request that stores a token voids every earlier code of the address, from either form of
-   `create_magic_link`: a request that sends no code (the 5-argument form) also voids an old code.
+   `create_magic_link`: a request that sends no code (the 5-argument form) also voids an old code. **§9 (29/12/2026) narrows this to the earlier codes of the same asker** once its function is live; until then this is the behaviour.
 
 ## 5. Acceptance tests (two people, two orgs)
 
@@ -164,13 +176,16 @@ script would need `LEVYRAIL_IP_HASH_KEY` for a counter with no address in it.
 14. Sign-up throttle: a new person over the daily sign-up limit gets `429` and the token is kept.
 15. The daily wrong-code budget: the 11th wrong code of a day, even for a live code, is `400`.
 16. The new function is in the auth-role sweep, and no other role can execute it.
+17. The switch: unset or `false` gives an e-mail with no code, no `code_hmac` on the token and
+    `404` on the route; `true` gives both; any other value stops start-up.
 
 ## 6. Plan
 
 1. **C3:** contract and OpenAPI (`planned`).
 2. **C1:** migration and function.
 3. **C2:** route, limits, e-mail text.
-4. **C5:** the code field on the sign-in page, behind the route being live.
+4. **C5:** the code field on the sign-in page. It ships first, and the page shows it only while the
+   switch is on; the switch is turned on after it is on main (§2.1).
 
 ## 7. Rejected
 
@@ -179,12 +194,12 @@ script would need `LEVYRAIL_IP_HASH_KEY` for a counter with no address in it.
 - **SMS or an authenticator app:** a new channel, a new provider and a new data class; later.
 - **A code that works for every live token of an address:** each token would add guesses.
 
-## 8. Maintainer decisions (25/12/2026, levyrail-ops #4, 8052225047)
+## 8. Decided
 
-All three points follow the proposal. The points as they were put:
+Accepted as proposed on 25/12/2026 (levyrail-ops #5 8065972582):
 
-1. **Link plus code in one e-mail** (proposed), or the code instead of the link.
-2. **Five tries per code and ten wrong codes a day per address** (proposed), or other numbers; §2.3 has
-   the resulting bounds.
-3. **Key by HKDF from the session secret** (proposed, no new variable), or a separate
-   `LEVYRAIL_SIGNIN_CODE_KEY` that the maintainer sets on Render.
+1. **Link plus code in one e-mail.**
+2. **Five tries per code and ten wrong codes a day per address**; §2.3 has the resulting bounds.
+3. **Key by HKDF from the session secret**, no new secret variable.
+
+Amended on 25/12/2026 with one switch for the code and its route (§2.1, levyrail-ops #5 8068976158).

@@ -5,14 +5,24 @@ ship for four tools, and, as important, what we do **not** claim. The contract i
 [`docs/api-spec-v1.md`](../api-spec-v1.md) and `apps/api/openapi.json`; where this page differs,
 they win. The sample workflow is the one of [`quickstart.md`](quickstart.md).
 
+## Where to start
+
+With a check, not with an approval: [`templates/verify-first.md`](../../templates/verify-first.md) is one
+request that any HTTP step can send, and
+[`templates/n8n/verify-notion-page.json`](../../templates/n8n/verify-notion-page.json) is the same as an n8n
+workflow to import. Both need a connected source and an agent key, and no policy, approval or budget
+(ADR-032). The rest of this page is the full workflow, for an action that is proposed first.
+
 ## What is shipped
 
-| Tool      | What                                                                                        | Form                         | How it is checked                                               |
-| --------- | ------------------------------------------------------------------------------------------- | ---------------------------- | --------------------------------------------------------------- |
-| Make      | a **template**: the HTTP calls of the sample workflow, step by step, for Make's HTTP module | `templates/make/README.md`   | the shared steps file (below)                                   |
-| Zapier    | a **template**: the same calls for "Webhooks by Zapier" (custom request)                    | `templates/zapier/README.md` | the shared steps file                                           |
-| LangChain | a **template**: Python code, three tools over the Levyrail Python SDK                       | `templates/langchain/`       | the SDK's tests and a run against the mock                      |
-| n8n       | a **node** (`integrations/n8n`), the one of the four that is more than a template           | package                      | its own tests and a run of the sample workflow against the mock |
+| Tool      | What                                                                                        | Form                                    | How it is checked                                                                    |
+| --------- | ------------------------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------ |
+| Any tool  | a **template**: one request that checks a write                                             | `templates/verify-first.md`             | `tests/contract/verify-first-template.test.ts`, against the mock                     |
+| n8n       | a **workflow to import**: make a Notion page, then check it                                 | `templates/n8n/verify-notion-page.json` | `integrations/n8n/test/template-verify.test.ts`: its expressions and the Verify step |
+| Make      | a **template**: the HTTP calls of the sample workflow, step by step, for Make's HTTP module | `templates/make/README.md`              | the shared steps file (below)                                                        |
+| Zapier    | a **template**: the same calls for "Webhooks by Zapier" (custom request)                    | `templates/zapier/README.md`            | the shared steps file                                                                |
+| LangChain | a **template**: Python code, three tools over the Levyrail Python SDK                       | `templates/langchain/`                  | the SDK's tests and a run against the mock                                           |
+| n8n       | a **node** (`integrations/n8n`), the only one here that is more than a template             | package                                 | its own tests and a run of the sample workflow against the mock                      |
 
 Not here, on purpose: an official Make or Zapier app, an importable Make blueprint or Zap export
 (we cannot test an import here, so we do not publish one), a hosted version of any of them.
@@ -55,7 +65,9 @@ field the file does not have.
 Operations: propose action, get action, list actions (`GET /v1/actions`, `implemented`), get
 budget, get receipt, issue execution token, report result, and verify (`POST /v1/verifications`,
 ADR-032 §5: placed after any node that writes; a keyed call, its `external.source` `n8n`) and get
-verification (`GET /v1/verifications/{id}`). A verdict other than `VERIFIED` is a value the workflow
+verification (`GET /v1/verifications/{id}`), and, both `planned` (ADR-034 §7) and of an action's receipt
+or a verification's: get evidence pack (the ZIP, as the item's binary data) and get confirmations (the
+list; a person's statements, which verify nothing). A verdict other than `VERIFIED` is a value the workflow
 branches on, never an error and never a reason to run the write again. It does not approve, deny or touch the kill switch. Credentials: base URL
 and agent key, in n8n's credential store. It uses the retry rule above (keyed calls resend with the
 same key, others never), and it treats a 2xx as a value and any other answer as an error that

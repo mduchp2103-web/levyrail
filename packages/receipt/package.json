@@ -1,0 +1,19 @@
+{
+  "name": "@levyrail/receipt",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The receipt's JSON (levyrail.receipt.v1) from the stored rows. The API serves it and the worker hashes it into the evidence pack (ADR-034 §4.2), so both build it here. Read only.",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@levyrail/contracts": "workspace:*",
+    "@levyrail/db": "workspace:*",
+    "@levyrail/money": "workspace:*",
+    "drizzle-orm": "^0.45.4",
+    "zod": "^4.6.7"
+  }
+}

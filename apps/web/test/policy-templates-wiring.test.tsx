@@ -9,8 +9,7 @@ import { liveCatalog, liveDescribe } from "../src/policy-templates-live.js";
 import { TemplateReview } from "../src/TemplateReview.js";
 
 /**
- * The templates screen (ADR-026 §2.6) publishes with `PUT /v1/policy`, a `planned` route: it is
- * mounted, linked and titled only when `VITE_POLICY_TEMPLATES` is "1". With the flag on it uses the
+ * The templates screen (ADR-026 §2.6) publishes with `PUT /v1/policy`. It uses the
  * contract package's own catalog and `describePolicy`, and sends `if_version` from the version it
  * read. Two workspaces on two sites: each save names its own version and its own hosts.
  */
@@ -93,17 +92,7 @@ function open(path: string, account: "a" | "b") {
   return sent;
 }
 
-describe("templates screen behind VITE_POLICY_TEMPLATES", () => {
-  it("flag off: no nav link, the page is not found, and no policy route is asked", async () => {
-    const sent = open("/policies/templates", "a");
-    await screen.findByRole("heading", { name: "Page not found" });
-    expect(screen.queryByRole("link", { name: "Policy templates" })).toBeNull();
-    expect(sent.map((s) => s.key)).not.toContain("GET /v1/policy");
-    await waitFor(() => {
-      expect(document.title).toBe("Page not found · Levyrail");
-    });
-  });
-
+describe("templates screen", () => {
   it("flag on: a link, the title, and every current template of the contract's catalog", async () => {
     vi.stubEnv("VITE_POLICY_TEMPLATES", "1");
     open("/policies/templates", "a");

@@ -3,7 +3,7 @@
 // order of the checks is written once.
 import { ApiKeyError, verifyApiKey } from "@levyrail/db";
 import type { Context } from "hono";
-import type { Env } from "../auth.js";
+import { type Env, credentialLimit } from "../auth.js";
 import {
   type SessionState,
   accountLocked,
@@ -24,8 +24,10 @@ export type ActiveSession = Extract<SessionState, { kind: "active" }>;
 /**
  * The session of the request, or the answer that refuses it. A key is never enough: an agent
  * key is `wrong_principal_kind`, a person's key `session_required`, and a key that is not one is
- * `401` like anywhere else. CSRF is asked of every method, a read too. Without the session
- * dependency nobody can be signed in: the route exists and refuses everyone.
+ * `401` like anywhere else. CSRF is asked of every method, a read too. Then the per-session limit,
+ * counted once here and nowhere else (ADR-005 §2.5; spec §6.3b: credential, CSRF, limits, scope,
+ * role, body): a route behind this gate must not call `credentialLimit` itself, or it counts twice.
+ * Without the session dependency nobody can be signed in: the route exists and refuses everyone.
  */
 export function signedInGate(
   deps: ApiDeps,
@@ -55,6 +57,7 @@ export function signedInGate(
     if (state.kind !== "active") return unauthorized(state);
     const changed = expectedSessionMismatch(sessions, c, state.sessionId);
     if (changed !== null) return changed;
-    return csrfOk(sessions, c, state.sessionId) ? state : csrfFailed();
+    if (!csrfOk(sessions, c, state.sessionId)) return csrfFailed();
+    return (await credentialLimit(deps, `session:${state.sessionId}`)) ?? state;
   };
 }

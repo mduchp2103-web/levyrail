@@ -26,9 +26,9 @@ describe("receipt page: the three states as badges (C12 components)", () => {
     render(<ReceiptPage api={signedIn(org)} id={id} />);
     await screen.findByRole("region", { name: "Execution" });
     for (const name of ["Authorization", "Execution", "Verification"]) {
-      expect(badgeOf(name)?.textContent).toMatch(/^[A-Z_]+$/);
+      expect(badgeOf(name)?.parentElement?.querySelector("code")?.textContent).toMatch(/^[A-Z_]+$/);
     }
-    expect(badgeOf("Authorization")?.textContent).toBe("PENDING");
+    expect(badgeOf("Authorization")?.textContent).toBe("Pending");
     expect(badgeOf("Authorization")?.classList.contains("lr-badge--warning")).toBe(true);
     expect(document.querySelector(".lr-badge--success")).toBeNull();
   });
@@ -43,7 +43,7 @@ describe("receipt page: the three states as badges (C12 components)", () => {
     render(<ReceiptPage api={signedIn(ORG_A, unbacked)} id={ACTION_A1} />);
     await screen.findByRole("region", { name: "Execution" });
     const badge = badgeOf("Verification");
-    expect(badge?.textContent).toBe("UNKNOWN");
+    expect(badge?.textContent).toBe("Outcome unknown");
     expect(badge?.classList.contains("lr-badge--warning")).toBe(true);
     within(screen.getByRole("region", { name: "Verification" })).getByText(
       /does not carry passing evidence/,

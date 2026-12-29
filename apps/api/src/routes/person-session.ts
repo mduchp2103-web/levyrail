@@ -3,7 +3,7 @@
 // the user come from the session, never from the request (hard rule 2).
 import { ApiKeyError, verifyApiKey } from "@levyrail/db";
 import type { Context } from "hono";
-import type { Env } from "../auth.js";
+import { type Env, credentialLimit } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import {
@@ -28,6 +28,9 @@ export type ActiveSession = Extract<SessionState, { kind: "active" }>;
  * dependency nobody can be signed in: the routes exist and refuse everyone.
  *
  * `csrf` asks for the CSRF header as well: every write does (§6.1); a read of this kind does not.
+ * Then the per-session limit, counted once here and nowhere else (ADR-005 §2.5; spec §6.3b:
+ * credential, CSRF, limits, scope, role, body): a route that reads its session through this
+ * function must not call `credentialLimit` itself, or it counts twice.
  */
 export async function signedInPerson(
   c: Context<Env>,
@@ -58,5 +61,6 @@ export async function signedInPerson(
   if (state.kind !== "active") return unauthorized(state);
   const changed = expectedSessionMismatch(sessions, c, state.sessionId);
   if (changed !== null) return changed;
-  return !options.csrf || csrfOk(sessions, c, state.sessionId) ? state : csrfFailed();
+  if (options.csrf && !csrfOk(sessions, c, state.sessionId)) return csrfFailed();
+  return (await credentialLimit(deps, `session:${state.sessionId}`)) ?? state;
 }

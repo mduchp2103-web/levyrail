@@ -65,7 +65,7 @@ async function org(name: string, ev: OutboxEvent = event()) {
   for (const n of [`${name}-bystander`, name]) {
     const id = await createOrg(db, n);
     const user = await createUser(db, id);
-    const ep = await withOrg(db, id, (tx) => registerWebhookEndpoint(tx, kek, id, `https://${n}.example/h`, ["*"], user)); // prettier-ignore
+    const ep = await withOrg(db, id, (tx) => registerWebhookEndpoint(tx, kek, id, `https://${n}.example/h`, ["com.levyrail.payment.settled"], user)); // prettier-ignore
     await enqueueEvent(db, id, n === name ? ev : event(), t0);
     if (n !== name) bystanders.push(id);
     else return { id, user, endpoint: ep.id };

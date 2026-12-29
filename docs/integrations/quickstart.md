@@ -26,12 +26,13 @@ export KEY=lr_test_xxxxxxxx_...        # the agent key; never commit it
 
 ### Try it first on the contract mock
 
-With no account and no network, the contract mock answers the routes on this page in their real
-shapes. It keeps everything in memory, has one org, and runs no verification, so every receipt is
-`self_reported`. It is not the API.
+With no account and no network, the contract mock answers the routes of steps 1 to 6 in their real
+shapes. It keeps everything in memory and has one org. It does not run the `http_check` of step 5,
+so the receipt of a reported action is `self_reported`. It is not the API.
 From this repository (Node.js 24 and pnpm 10, see the [README](../../README.md)):
 
 ```sh
+pnpm install                     # once
 pnpm exec tsx tests/contract/mock/cli.ts
 # listening http://127.0.0.1:PORT
 # agent key lr_test_agent001_...
@@ -85,6 +86,13 @@ curl -sS "$LEVYRAIL/actions" \
 reserved, and its receipt says which rule decided). Money is always a **string** of micro-units
 (`"250000"` is 0.25), never a JSON number.
 
+The next steps use two values of that answer. Set them before you go on:
+
+```sh
+export ACTION_ID=...        # action_id of the answer
+export SNAPSHOT_HASH=...    # snapshot_hash of the answer
+```
+
 Nothing about the tenant is in the body: who you are comes from the key, never from what you send.
 
 ## 2. Get it approved
@@ -123,7 +131,8 @@ curl -sS -X POST "$LEVYRAIL/actions/$ACTION_ID/execution-token" \
 The answer (`201`, or `200` with the same token on a replay) holds `execution_token` and `expires_at` (ten minutes at most). A deployment may lower that
 cap (`LEVYRAIL_EXECUTION_TOKEN_TTL_SECONDS`, 1 to 600) and never raise it; an optional body
 `{ "ttl_seconds": 1 to 600 }` asks for less, and the server gives the smaller of the two. The token is a bearer
-secret for one report: keep it out of logs. The amount held at proposal now starts to count as
+secret for one report: keep it out of logs. Step 5 uses it: `export TOKEN=...` (the
+`execution_token` of the answer). The amount held at proposal now starts to count as
 pending against your budget; `GET $LEVYRAIL/budget` shows what is left. If the token expires
 before you report, the action becomes `UNKNOWN`: Levyrail never guesses that it failed.
 
@@ -165,8 +174,9 @@ reads it anonymously from outside after you report, and only a passing independe
 code from 200 to 299; `body_contains` (1 to 256 characters) and `body_sha256` (64 lowercase hex characters) are optional. Any other key, or a value outside these, is refused with
 `422 invalid_payload` before anything is created.
 
-A cost is counted once per `provider_request_id`: send the same item again and it comes back as
-`"status": "duplicate"`. Pending cost is never shown as 0: until you report one, the receipt says
+A cost is counted once per `provider_request_id`: the same item in another action's report comes
+back as `"status": "duplicate"`. A second report of the same action with a new key is
+`409 result_already_reported`. Pending cost is never shown as 0: until you report one, the receipt says
 `pending`.
 
 ## 6. Read the receipt
@@ -189,6 +199,7 @@ are implemented.
   same key and body** after a network error, a timeout or an answer with `retryable: true`;
   you get the first answer back.
 - A `409 idempotency_key_mismatch` means the key was used for a different body: use a new key.
+  A proposal's `expires_at` is not compared: a replay that changes only it gets the first answer.
 - A `429` carries `Retry-After` (whole seconds, or an HTTP date): wait that long, never less, and if
   you cannot read it do not retry on your own.
 - **No answer is an unknown outcome**, with a key or without: after a timeout or a dropped
@@ -213,8 +224,9 @@ All errors are `application/problem+json` with a stable `code`; see
 - Policies (what is allowed without a person) and the kill switch: spec §4.5 and §4.6.
 - The SDKs for TypeScript ([`packages/sdk-ts`](../../packages/sdk-ts/README.md)) and Python
   ([`sdks/python`](../../sdks/python/README.md)) and the n8n node
-  ([`integrations/n8n`](../../integrations/n8n/README.md)) cover every call on this page with its
-  retry rule; the MCP server ([mcp-server](mcp-server.md)) offers seven tools (propose, budget,
+  ([`integrations/n8n`](../../integrations/n8n/README.md)) cover every agent call of steps 1 to 6
+  with its retry rule (the SDKs also the approval of step 2; the n8n node does not approve, and no
+  client has the publication call); the MCP server ([mcp-server](mcp-server.md)) offers seven tools (propose, budget,
   receipt, status, list, report, undo). They live in this repository: none is published
   to npm or PyPI yet. The n8n package is not published either; in a local n8n 2.x it loads and
   the Levyrail node's propose, get and budget calls ran against the contract mock, not a live

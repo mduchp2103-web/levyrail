@@ -67,7 +67,14 @@ describe("inbox", () => {
 
 describe("outbox and webhook delivery", () => {
   it("enqueues once per event id, only for matching active endpoints", async () => {
-    const all = await registerWebhookEndpoint(db, kek, A, "https://a.example/hook", ["*"], U);
+    const all = await registerWebhookEndpoint(
+      db,
+      kek,
+      A,
+      "https://a.example/hook",
+      ["com.levyrail.payment.settled"],
+      U,
+    );
     await registerWebhookEndpoint(
       db,
       kek,
@@ -76,7 +83,14 @@ describe("outbox and webhook delivery", () => {
       ["com.levyrail.quote.issued"],
       U,
     );
-    const off = await registerWebhookEndpoint(db, kek, A, "https://c.example/hook", ["*"], U);
+    const off = await registerWebhookEndpoint(
+      db,
+      kek,
+      A,
+      "https://c.example/hook",
+      ["com.levyrail.payment.settled"],
+      U,
+    );
     expect(await withOrg(db, A, (tx) => setWebhookEndpointActive(tx, off.id, U, false))).toBe(true);
     expect(await withOrg(db, A, (tx) => setWebhookEndpointActive(tx, off.id, U, false))).toBe(
       false,
@@ -108,7 +122,7 @@ describe("outbox and webhook delivery", () => {
       kek,
       o,
       "https://s.example/hook",
-      ["*"],
+      ["com.levyrail.payment.settled"],
       await createUser(db, o),
     );
     const ev = event();
@@ -153,7 +167,7 @@ describe("outbox and webhook delivery", () => {
       kek,
       o,
       "https://down.example/hook",
-      ["*"],
+      ["com.levyrail.payment.settled"],
       await createUser(db, o),
     );
     await enqueueEvent(db, o, event(), t0);
@@ -197,7 +211,7 @@ describe("outbox and webhook delivery", () => {
       kek,
       o,
       "https://l.example/hook",
-      ["*"],
+      ["com.levyrail.payment.settled"],
       await createUser(db, o),
     );
     await enqueueEvent(db, o, event(), t0);
@@ -213,6 +227,14 @@ describe("outbox and webhook delivery", () => {
   });
 
   it("no personal data in outbox_events (scan)", async () => {
+    await registerWebhookEndpoint(
+      db,
+      kek,
+      A,
+      "https://p.example/hook",
+      ["com.levyrail.payment.settled", "com.levyrail.quote.issued"],
+      U,
+    );
     await enqueueEvent(db, A, event(), t0);
     await enqueueEvent(db, A, event("com.levyrail.quote.issued"), t0);
     const rows = await db.select().from(outboxEvents);

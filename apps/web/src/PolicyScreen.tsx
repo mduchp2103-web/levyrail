@@ -61,24 +61,24 @@ export function PolicyScreen({
   useLayoutEffect(() => {
     if (published !== null) refocus(publishedRef.current);
   }, [published]);
-  /** Resolves true when this read's answer is the one now shown. */
-  const read = useCallback((): Promise<boolean> => {
+  /** Resolves with the policy read when this read's answer is the one now shown, else `null`. */
+  const read = useCallback((): Promise<PolicyVersion | null> => {
     const mine = ++latest.current;
     setState({ kind: "loading" });
     return api.getPolicy().then(
       (value) => {
-        if (mine !== latest.current) return false;
+        if (mine !== latest.current) return null;
         setReadAt(now().toISOString());
         setState({ kind: "ready", value });
         setSettled(true);
-        return true;
+        return value;
       },
       () => {
         if (mine === latest.current) {
           setState({ kind: "failed" });
           setSettled(true);
         }
-        return false;
+        return null;
       },
     );
   }, [api, now]);
@@ -95,26 +95,32 @@ export function PolicyScreen({
     <section>
       <h1>Policies</h1>
       <PolicyTabs />
+      {/* Web v3: the policy in force in one card of the kit (ops #5 8101556059). */}
+      {/* Right after the tabs (policy-tabs.test), above its card. */}
       <h2>Policy in force</h2>
-      {state.kind === "loading" && <Loading>Loading the policy…</Loading>}
-      {state.kind === "failed" && (
-        <LoadFailed onRetry={() => void read()}>Could not read the policy.</LoadFailed>
-      )}
-      {published !== null && (
-        <Published
-          published={published}
-          held={state.kind === "ready" ? state.value : null}
-          focusRef={publishedRef}
-        />
-      )}
-      {state.kind === "ready" && <Version policy={state.value} readAt={readAt} />}
-      {publish !== undefined && settled && (
-        <p>
-          <Link className="go" to={PREVIEW_PATH}>
-            Preview a draft on your past actions
-          </Link>
-        </p>
-      )}
+      <div className="lr-card">
+        <div className="lr-card-body">
+          {state.kind === "loading" && <Loading>Loading the policy…</Loading>}
+          {state.kind === "failed" && (
+            <LoadFailed onRetry={() => void read()}>Could not read the policy.</LoadFailed>
+          )}
+          {published !== null && (
+            <Published
+              published={published}
+              held={state.kind === "ready" ? state.value : null}
+              focusRef={publishedRef}
+            />
+          )}
+          {state.kind === "ready" && <Version policy={state.value} readAt={readAt} />}
+          {publish !== undefined && settled && (
+            <p>
+              <Link className="go" to={PREVIEW_PATH}>
+                Preview a draft on your past actions
+              </Link>
+            </p>
+          )}
+        </div>
+      </div>
       {publish !== undefined && settled && (
         <PublishPolicy
           api={publish}
@@ -138,6 +144,7 @@ function Version({ policy, readAt }: { policy: PolicyVersion; readAt: string | n
   const { document } = policy;
   return (
     <>
+      {document.rules.length === 0 && <NoRules fallback={document.default} />}
       <p>
         Version {policy.version}, published <UtcTime at={policy.created_at} />. Hash{" "}
         <code title={policy.document_hash}>{policy.document_hash.slice(0, 12)}…</code>.
@@ -153,20 +160,52 @@ function Version({ policy, readAt }: { policy: PolicyVersion; readAt: string | n
         action already proposed.
       </p>
       <p>When no rule matches: {effectWords(document.default)}</p>
-      <p>
-        When several rules match, the most restrictive effect wins (DENY over REQUIRE_APPROVAL over
-        ALLOW), whatever the order. A condition that cannot be checked (no estimate, another
-        currency, no target) never makes an ALLOW rule match and always makes a DENY or
-        REQUIRE_APPROVAL rule match. Rules in the order of the document:
-      </p>
-      <ul>
-        {document.rules.map((rule) => (
-          <li key={rule.id} data-rule={rule.id}>
-            <Rule rule={rule} />
-          </li>
-        ))}
-      </ul>
+      {document.rules.length > 0 && (
+        <>
+          <p>
+            When several rules match, the most restrictive effect wins (DENY over REQUIRE_APPROVAL
+            over ALLOW), whatever the order. A condition that cannot be checked (no estimate,
+            another currency, no target) never makes an ALLOW rule match and always makes a DENY or
+            REQUIRE_APPROVAL rule match. Rules in the order of the document:
+          </p>
+          <ul>
+            {document.rules.map((rule) => (
+              <li key={rule.id} data-rule={rule.id}>
+                <Rule rule={rule} />
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </>
+  );
+}
+
+/**
+ * A policy with no rules (a fresh workspace's is one: sign-up publishes `REQUIRE_APPROVAL` with
+ * none) says in words what every action gets, and shows no empty list of rules. An effect this
+ * page does not know is named as sent, never read as one it knows.
+ */
+const NO_RULES: Readonly<Record<string, readonly [string, string]>> = {
+  REQUIRE_APPROVAL: [
+    "Ask before every action.",
+    "This policy has no rules, so every action needs a person's approval.",
+  ],
+  DENY: ["Refuse every action.", "This policy has no rules, so every action is refused."],
+  ALLOW: [
+    "Allow every action without asking.",
+    "This policy has no rules, so no action waits for a person. Budgets and the kill switch still apply.",
+  ],
+};
+
+function NoRules({ fallback }: { fallback: string }) {
+  const words = Object.hasOwn(NO_RULES, fallback) ? NO_RULES[fallback] : undefined;
+  if (words === undefined)
+    return <p data-policy-summary="">This policy has no rules: every action gets {fallback}.</p>;
+  return (
+    <p data-policy-summary="">
+      <strong>{words[0]}</strong> {words[1]}
+    </p>
   );
 }
 

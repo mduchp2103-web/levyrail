@@ -46,7 +46,7 @@ describe("Approvals: VERIFIED only with stored evidence", () => {
   ])("org %s: a VERIFIED without evidence reads Unknown, not green", async (org, site, level) => {
     queue(org, level);
     const td = await verificationCell(site);
-    expect(td?.textContent).toBe("Unknown");
+    expect(td?.textContent).toBe("Outcome unknown");
     // The attribute agrees with the word: no VERIFIED claim is left in the DOM (C7 S1).
     expect(td?.getAttribute("data-status")).toBe("UNKNOWN");
     expect(td?.querySelector(".lr-badge--success")).toBeNull();

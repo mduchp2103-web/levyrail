@@ -68,8 +68,10 @@ const dev = (url: string, extra: Record<string, string> = {}) => ({
 const ready = (ageMs: unknown) =>
   JSON.stringify({ status: "ready", worker: { heartbeat_age_ms: ageMs } });
 const healthBody = JSON.stringify({ status: "ok" });
+/** The sign-in code count of /ready when no code was refused (issue #2235). */
+const codes0 = { "levyrail-signin-code-wrong-1h": "0" };
 /** What the API sends on /ready when it answered no unexpected server error (issue #302). */
-const errors0 = { "levyrail-errors-5m": "0" };
+const errors0 = { "levyrail-errors-5m": "0", "levyrail-signin-code-wrong-1h": "0" };
 const healthy = {
   "/health": { status: 200, body: healthBody },
   "/ready": { status: 200, body: ready(900), headers: errors0 },
@@ -209,6 +211,7 @@ describe("runProbe against a stub API", () => {
       "api_health",
       "worker_heartbeat_stale",
       "api_5xx_rate",
+      "signin_code_wrong_1h",
     ]);
   });
 
@@ -225,6 +228,7 @@ describe("runProbe against a stub API", () => {
       "api_health",
       "worker_heartbeat_stale",
       "api_5xx_rate",
+      "signin_code_wrong_1h",
     ]);
   });
 
@@ -296,6 +300,7 @@ describe("runProbe against a stub API", () => {
       "api_health",
       "worker_heartbeat_stale",
       "api_5xx_rate",
+      "signin_code_wrong_1h",
     ]);
   });
 
@@ -358,28 +363,30 @@ describe("runProbe against a stub API", () => {
       "0, 0", // the header sent twice, as fetch joins it
     ];
     for (const value of unusable) {
-      const url = await stub(readyWith(value === undefined ? {} : { "levyrail-errors-5m": value }));
+      const url = await stub(
+        readyWith(value === undefined ? { ...codes0 } : { ...codes0, "levyrail-errors-5m": value }),
+      );
       const out = await runProbe(dev(url), rules, { sleep: noSleep, clock: clock(10) });
       expect([value, ids(out)]).toEqual([value, ["api_5xx_rate"]]);
       await stopServer();
     }
   });
   it("6 unexpected server errors in the window → api_5xx_rate, critical", async () => {
-    const url = await stub(readyWith({ "levyrail-errors-5m": "6" }));
+    const url = await stub(readyWith({ ...codes0, "levyrail-errors-5m": "6" }));
     const out = await runProbe(dev(url), rules, { sleep: noSleep, clock: clock(10) });
     expect(out.exitCode).toBe(1);
     expect(ids(out)).toEqual(["api_5xx_rate"]);
     expect(out.breaches[0]?.severity).toBe("critical");
   });
   it("5 unexpected server errors, the boundary, is not an alert", async () => {
-    const url = await stub(readyWith({ "levyrail-errors-5m": "5" }));
+    const url = await stub(readyWith({ ...codes0, "levyrail-errors-5m": "5" }));
     const out = await runProbe(dev(url), rules, { sleep: noSleep, clock: clock(10) });
     expect(out.exitCode).toBe(0);
   });
   it("the count is read from a 503 of /ready too: a database outage does not also read as 5xx", async () => {
     const url = await stub({
       ...healthy,
-      "/ready": { status: 503, body: "{}", headers: { "levyrail-errors-5m": "2" } },
+      "/ready": { status: 503, body: "{}", headers: { ...codes0, "levyrail-errors-5m": "2" } },
     });
     const out = await runProbe(dev(url), rules, { sleep: noSleep, clock: clock(10) });
     expect(ids(out)).not.toContain("api_5xx_rate");
@@ -485,7 +492,7 @@ describe("the entry point on a breach", () => {
     );
     expect(r.status).toBe(1);
     expect(r.stdout).toMatch(
-      /^probe: 5 alert\(s\): api_ready, api_ready_slow, api_health, worker_heartbeat_stale, api_5xx_rate/,
+      /^probe: 6 alert\(s\): api_ready, api_ready_slow, api_health, worker_heartbeat_stale, api_5xx_rate, signin_code_wrong_1h/,
     );
     expect(r.stdout).not.toContain("127.0.0.1");
   }, 40_000); // includes the real 10 s wait before the second look

@@ -16,7 +16,7 @@ const app = createApp({
     emailSender: {} as never,
     ipHashKey: "k".repeat(32),
     appOrigin: "https://app.example.test",
-    verify: { signupsPerIpDay: 5, freeBudgetMicros: 5_000_000n },
+    verify: { signupsPerIpDay: 5, freeBudgetMicros: 5_000_000n, signInCode: true },
   },
   chat: { codeKey: new Uint8Array(32) },
   emailChecks: { emailSender: {} as never, appOrigin: "https://app.example.test" },
@@ -159,8 +159,10 @@ describe("the routes of the app, every dependency wired", () => {
         "revokeApiKey",
         "revokeConnectorAccount",
         "setActionPublication",
+        "setVerificationPublication",
         "setWalletLimit",
         "verifyMagicLink",
+        "verifySignInCode",
         "listAuthProviders",
         "startOAuthSignIn",
         "completeOAuthSignIn",
@@ -198,6 +200,15 @@ describe("the routes of the app, every dependency wired", () => {
         "createPlanReservation",
         // ADR-016 (§4.18): each agent's verified rate
         "getAgentVerifiedRates",
+        // ADR-034 §3 (§6.6j): confirmations by agency and client
+        "createActionConfirmation",
+        "createActionConfirmationRequest",
+        "createVerificationConfirmation",
+        "createVerificationConfirmationRequest",
+        "putConfirmationEmail",
+        "checkConfirmationEmail",
+        "viewConfirmation",
+        "confirmConfirmation",
       ].sort(),
     );
     // a dashboard operation answers to a session or to no one (a magic link is asked for signed out)

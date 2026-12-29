@@ -1,9 +1,10 @@
 // The footer every page shares (ops #4, maintainer 24/12 11:29): one block, printed by
-// infra/landing/data/render-footer.py. Headings white and 600, links muted grey with no underline at
-// rest, white and underlined on hover and focus. On a desktop Product, Company and Learn share a
-// row; below 1000px Product and Company sit side by side and Learn spans the width, with short
-// titles. Then Privacy, Terms, Security and Status in one row above the small print and the year
-// line. Legal links are not repeated under Company. No social icons.
+// infra/landing/data/render-footer.py. Since home v2 (rule 9 8086646746) a light band: headings in
+// the text colour and 600, links muted with no underline at rest, text colour and underlined on
+// hover and focus. Six columns (Product, Features, Developers, Learn, Company, Legal), with short
+// Learn titles; Privacy, Terms and Security are the Legal column, and the bottom row holds the
+// logo and the year, Status and the small print. Legal links are not repeated under Company. No
+// social icons.
 // Two-tenant data: N/A (static text).
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
@@ -30,19 +31,21 @@ describe("footer: one block on every page", () => {
     for (const page of pages) expect(footer(page), page).toBe(block);
   });
 
-  it("groups: Product and Company, Learn, then the legal row, the disclaimer and the year", () => {
+  it("groups: Product, Features, Developers, Learn, Company and Legal, then Status, the disclaimer and the year", () => {
     const heads = [...block.matchAll(/<h2>([^<]+)<\/h2>/g)].map((m) => m[1]);
-    expect(heads).toEqual(["Product", "Company", "Learn"]);
+    expect(heads).toEqual(["Product", "Features", "Developers", "Learn", "Company", "Legal"]);
     const company = /<h2>Company<\/h2>[\s\S]*?<\/ul>/.exec(block)?.[0] ?? "";
     expect(company).not.toMatch(/privacy|terms|security|status/);
-    const legal = /<ul class="f-legal">[\s\S]*?<\/ul>/.exec(block)?.[0] ?? "";
+    const legal = /<h2>Legal<\/h2>[\s\S]*?<\/ul>/.exec(block)?.[0] ?? "";
     expect([...legal.matchAll(/href="([^"]+)"/g)].map((m) => m[1])).toEqual([
       "/privacy",
       "/terms",
       "/security",
-      "/status",
     ]);
-    expect(block).toMatch(/<p class="fine">© 2026 Levyrail<\/p>\s*<\/div>\s*<\/div>\s*<\/footer>$/);
+    expect(block).toMatch(/<a href="\/status">Status<\/a>/);
+    expect(block).toMatch(/<p class="fine">[^<]+<\/p>\s*<\/div>\s*<\/div>\s*<\/footer>$/);
+    // the year is in .f-mark
+    expect(block).toMatch(/<p class="f-mark">[\s\S]*?<span>© 2026 Levyrail<\/span>\s*<\/p>/);
     expect(block).not.toMatch(/twitter|x\.com|linkedin|github\.com|social/i);
   });
 
@@ -60,14 +63,14 @@ describe("footer: one block on every page", () => {
     expect(new Set(names).size).toBe(names.length);
   });
 
-  it("styles: white 600 headings, muted links with no underline at rest, underline on hover and focus", () => {
+  it("styles: 600 headings in the text colour, muted links with no underline at rest, underline on hover and focus", () => {
     expect(rule("footer h2")).toMatch(/font: 600 /);
-    expect(rule("footer h2")).toMatch(/color: var\(--dark-ink\);/);
-    expect(rule("footer a")).toMatch(/color: var\(--dark-muted\);/);
+    expect(rule("footer h2")).toMatch(/color: var\(--lr-color-text\);/);
+    expect(rule("footer a")).toMatch(/color: var\(--lr-color-text-muted\);/);
     expect(rule("footer a")).toMatch(/text-decoration: none;/);
     expect(rule("footer a")).toMatch(/padding: 10px 0;/);
     expect(css).toMatch(
-      /\nfooter a:hover,\nfooter a:focus-visible \{\s*color: var\(--dark-ink\);\s*text-decoration: underline;/,
+      /\nfooter a:hover,\nfooter a:focus-visible \{\s*color: var\(--lr-color-text\);\s*text-decoration: underline;/,
     );
   });
 });

@@ -88,6 +88,10 @@ class Call:
     body: dict[str, Any] | None = field(default=None, repr=False)
     #: Of a call whose tool ran: the key of ``args``, for the repeat guard.
     args_key: str = field(default="", repr=False)
+    #: The framework's own id for the call, ``None`` when it gave none (``call_id`` is then ours).
+    framework_id: str | None = field(default=None, repr=False)
+    #: ``pause`` marked it: the framework stopped the tool to wait (an approval), nothing was sent.
+    paused: bool = field(default=False, repr=False)
 
 
 class MapError(Exception):
@@ -129,7 +133,7 @@ def args_key(args: Any) -> str:
 
 
 def classify_error(exc: BaseException) -> Outcome:
-    """Why there is no verdict (ADR-033 §2.3). Only the network and spent retries may fail open."""
+    """Why there is no verdict (ADR-033 §2.3). Only an outage may fail open, never a ``429``."""
     if isinstance(exc, (LevyrailNetworkError, ConnectionError, TimeoutError)):
         return Outcome("NOT_CHECKED", reason="levyrail_unavailable")
     if isinstance(exc, LevyrailError) and isinstance(exc.status, int):
@@ -138,15 +142,41 @@ def classify_error(exc: BaseException) -> Outcome:
             return Outcome("NOT_CHECKED", reason="unauthorized", status=exc.status, code=code)
         if exc.status == 429 and exc.code == "quota_exceeded":
             return Outcome("NOT_CHECKED", reason="quota_exceeded", status=429, code=code)
-        if exc.status >= 500 or exc.status in (408, 429):
+        # any other 429 too: the agent's own requests can cause it, so it is no outage
+        if exc.status == 429:
+            return Outcome("NOT_CHECKED", reason="rate_limited", status=429, code=code)
+        if exc.status >= 500 or exc.status == 408:
             return Outcome("NOT_CHECKED", reason="levyrail_unavailable")
-        return Outcome("NOT_CHECKED", reason="rejected", status=exc.status, code=code)
+        return Outcome(
+            "NOT_CHECKED",
+            reason="rejected",
+            status=exc.status,
+            code=code,
+            detail=text.safe_word(exc.detail),
+        )
     # a fault of the caller's own port: it never opens the gate
     return Outcome("NOT_CHECKED", reason="rejected", code="client_error")
 
 
-def outcome_of(answer: object) -> Outcome:
-    """The server's answer as an outcome: one of the five verdicts, or ``READING``."""
+def _about(answer: Mapping[str, Any], expected_type: str | None, call_id: str | None) -> bool:
+    """Whether the answer can be about this write. A field the answer carries must match what was
+    asked: the type of the mapped tool and the call id sent as ``external.action_id`` (R6PY-2).
+    A field it leaves out is not held against it."""
+    if expected_type is not None and answer.get("type", expected_type) != expected_type:
+        return False
+    external = answer.get("external")
+    if external is None:
+        return True
+    if not isinstance(external, Mapping):
+        return False
+    return call_id is None or external.get("action_id", call_id) == call_id
+
+
+def outcome_of(
+    answer: object, *, expected_type: str | None = None, call_id: str | None = None
+) -> Outcome:
+    """The server's answer as an outcome: one of the five verdicts, or ``READING``. With the type
+    and call id that were asked, an answer about another write is not a verdict."""
     bad = Outcome("NOT_CHECKED", reason="rejected", code="invalid_response")
     if not isinstance(answer, Mapping):
         return bad
@@ -156,9 +186,16 @@ def outcome_of(answer: object) -> Outcome:
         if vid is None:
             return bad
         if isinstance(verdict, str) and verdict in text.VERDICTS:
+            # a verdict only from a finished record
+            if answer.get("state") not in (None, "done") or not _about(
+                answer, expected_type, call_id
+            ):
+                return bad
             code, failed = text.safe_code(answer.get("code")), text.safe_code(answer.get("failed"))
             return Outcome(verdict, vid, code=code, failed=failed)
         if verdict is None and answer.get("state") == "reading":
+            if not _about(answer, expected_type, call_id):
+                return bad
             return Outcome("READING", vid)
     except Exception:  # an answer that raises when read is not an answer
         return bad
@@ -218,7 +255,9 @@ class Run:
         self._evaluations = 0
         #: The latest gate result, for ``report`` (the developer shows it).
         self.gate_result: GateResult | None = None
+        self._state = "open"  # "open" | "running" | "ended", for the outer loops of the wrappers
         self._lock = threading.Lock()
+        self._pauses = 0
         self._gate_lock = threading.Lock()
         self.calls: list[Call] = []
         self._attempts: dict[str, int] = {}
@@ -295,6 +334,7 @@ class Run:
         parallel identical calls cannot both pass."""
         key, since = args_key(args), self._since()
         with self._lock:
+            self._drop_paused(tool, key, call_id)
             refusal = self._refusal(tool, key)
             if refusal is not None:
                 return refusal
@@ -307,7 +347,18 @@ class Run:
         ``None`` for a tool that is not mapped. It does not run the guard (see ``start``)."""
         key, since = args_key(args), self._since()
         with self._lock:
+            self._drop_paused(tool, key, call_id)
             return self._record(tool, args, key, since, call_id, trace_id)
+
+    def _drop_paused(self, tool: str, key: str, call_id: object) -> None:
+        """The caller holds the lock. A paused call is replaced by the same call (tool, the
+        framework's id and arguments) when the framework runs the tool again after the pause."""
+        fid = text.call_id_for(call_id) if call_id is not None else None
+        self.calls[:] = [
+            c
+            for c in self.calls
+            if not (c.paused and c.tool == tool and c.args_key == key and c.framework_id == fid)
+        ]
 
     def _since(self) -> str:
         return text.since_string(self._now(), self._margin)
@@ -321,6 +372,7 @@ class Run:
         cid = text.call_id_for(call_id)
         call = Call(tool, args, cid, since, self._take_attempt(cid), text.trace_id_for(trace_id))
         call.args_key = key
+        call.framework_id = cid if call_id is not None else None
         self.calls.append(call)
         return call
 
@@ -331,7 +383,30 @@ class Run:
             if call.started:
                 return False
             call.started = True
+            call.paused = False  # it ran (or failed): it no longer waits, and nothing replaces it
             return True
+
+    def pause(self, call: Call) -> None:
+        """The framework stopped the tool to wait, for an approval (LangGraph's ``interrupt()``):
+        the tool did not fail and nothing was sent. The call stays unresolved, so the gate does not
+        pass while it waits, and the same call replaces it when the tool runs again. The tool must
+        not have written anything before it paused: nothing here can tell, and the replacement
+        runs the whole tool again."""
+        with self._lock:
+            if not call.started:
+                call.paused = True
+                self._pauses += 1
+
+    def _waiting(self) -> bool:
+        """Whether a call is paused: its tool was stopped to wait and has not run again."""
+        with self._lock:
+            return any(c.paused for c in self.calls)
+
+    def _pause_count(self) -> int:
+        """How many times a tool was stopped to wait, over the run: a turn that paused nothing
+        leaves it as it was, whatever an earlier turn left waiting."""
+        with self._lock:
+            return self._pauses
 
     def tool_failed(self, call: Call) -> Outcome:
         """The tool threw: there is no claim to check and no request is sent."""
@@ -386,10 +461,34 @@ class Run:
 
     def finish(self) -> GateResult:
         """The end of a streamed run: one evaluation, and ``LevyrailGateError`` if ``required``
-        did not pass. With ``report`` the result is only returned."""
+        did not pass. With ``report`` the result is only returned. The run has ended after it: a
+        further ``run_with_gate`` on it raises, as it would pass again on the same write."""
+        with self._lock:
+            self._state = "ended"
         result = self.gate(can_continue=False)
         result.raise_if_exhausted()
         return result
+
+    def _claim(self) -> None:
+        """The start of an outer loop (``run_with_gate``): one at a time, and none on a run that has
+        ended, because its gate would pass on the write of the turn before."""
+        with self._lock:
+            if self._state == "ended":
+                raise RuntimeError("this run has ended: make a new run for the next one")
+            if self._state == "running":
+                raise RuntimeError("this run is already running")
+            self._state = "running"
+
+    def _release(self, *, ended: bool) -> None:
+        """The end of an outer loop: ended when a gate result (or its error) closed it; open again
+        when it was paused for an approval or the framework's own error stopped it."""
+        with self._lock:
+            if self._state == "running":  # a finish() inside the loop has ended it already
+                self._state = "ended" if ended else "open"
+
+    def _end(self) -> None:
+        with self._lock:
+            self._state = "ended"
 
     def _read_reading(self) -> None:
         for call in list(self.calls):
@@ -398,7 +497,11 @@ class Run:
                 continue
             answer: Outcome | None
             try:
-                answer = outcome_of(self._port.get(o.verification_id))
+                answer = outcome_of(
+                    self._port.get(o.verification_id),
+                    expected_type=self._tools[call.tool].type,
+                    call_id=call.call_id,
+                )
             except Exception:  # still reading: the next round reads again
                 answer = None
             if (
@@ -529,12 +632,23 @@ class Run:
         assert call.body is not None  # noqa: S101
         key = text.idempotency_key(self.run_id, call.call_id, call.attempt, call.since)
         answer = self._port.create(call.body, idempotency_key=key)
-        return self._set(call, outcome_of(answer))
+        return self._set(
+            call,
+            outcome_of(answer, expected_type=self._tools[call.tool].type, call_id=call.call_id),
+        )
 
 
 def new_run_id(framework_id: object = None) -> str:
-    """The framework's own run or thread id where it has one, else a random UUID."""
-    return text.call_id_for(framework_id) if framework_id is not None else str(uuid.uuid4())
+    """The framework's own run or thread id where it is 1 to 255 printable ASCII (a space
+    included), else a random UUID. It is only hashed into the idempotency key and never sent, so
+    the contract's narrower ``AsciiId`` (no space, finding T11) does not bound it."""
+    if (
+        isinstance(framework_id, str)
+        and 1 <= len(framework_id) <= 255
+        and all(0x20 <= ord(c) <= 0x7E for c in framework_id)
+    ):
+        return framework_id
+    return str(uuid.uuid4())
 
 
 def wall_clock_ms() -> float:

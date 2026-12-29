@@ -13,6 +13,7 @@ import { type FreshPostgres, describePg, freshPostgres } from "../../../../packa
 import { keyedHash, newToken, tokenHash } from "../../src/auth/identity.js";
 import { registerMagicLinkVerify } from "../../src/auth/magic-link-verify.js";
 import { registerSessionRoutes } from "../../src/auth/session.js";
+import { awaitSafeWindow } from "./window-guard.js";
 
 const SECRET = "s".repeat(40);
 const KEY = "k".repeat(32);
@@ -116,6 +117,7 @@ describePg("POST /v1/auth/magic-link/verify on real Postgres", () => {
   it("the per-IP sign-up limit comes through node-postgres as 429 and keeps the token", async () => {
     // A distinct address of its own, so the daily counter of the other tests is not shared.
     const app = build({ signupsPerIpDay: 1, ip: "203.0.113.200" });
+    await awaitSafeWindow();
     expect((await verify(app, (await issue("one")).token)).status).toBe(200);
     const second = await issue("two");
     const refused = await verify(app, second.token);

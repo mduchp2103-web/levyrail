@@ -23,7 +23,7 @@ describe("/integrations: Notion", () => {
   it("has a card with its real scope, and is not Coming soon", () => {
     expect(card).toContain("<h3>Notion</h3>");
     expect(text(card)).toContain(
-      "After an agent updates a Notion page, Levyrail reads the page back with the read-only Notion connection you set up, and records what it found. Page updates only, for now.",
+      "After an agent creates or updates a Notion page, Levyrail reads the page back with the read-only Notion connection you set up, and records what it found.",
     );
     expect(card).not.toMatch(/Coming soon/);
     expect(card).toMatch(/Beta/);

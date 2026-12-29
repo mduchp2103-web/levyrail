@@ -25,28 +25,58 @@ off too, never a crash. `LEVYRAIL_ANCHOR_CHAINS`, the floor and the fee cap stay
 
 ## 2. Before the first transaction (ADR-023a §7; the maintainer, then C13)
 
-1. In the CDP documentation and portal, confirm and write **one line on levyrail-ops #4 per point**: the enclave
-   custody; that signing needs the wallet secret; that rotation does not change the address; the
-   `signEvmTransaction` rules on `evmAddress` and `ethValue`; that `signEvmTransaction` only signs and
-   never submits; **default deny** (an operation with no `accept` rule is refused, and whether an
-   account policy or a project policy is evaluated first); **export** (this account's key cannot be
-   exported, or its policy denies export). If one does not hold, the ADR is reopened.
-2. Create a **new CDP project for anchoring only**, with two-factor sign-in by a **security key** (not
-   SMS). Create one EVM account in it and the **wallet secret** that CDP requires for signing. Put each secret in the password manager as you create it.
-3. **The policy** (ADR-023a §6), attached to that account (or the project, which holds only it):
-   - one `accept` rule for `signEvmTransaction`: `evmAddress` (the destination) in `[the anchor
-address]` and `ethValue` `<=` `0`;
-   - a network restriction to Base (Base Sepolia on staging), where the portal offers one for signing;
-   - **no rule for any other operation**: `sendEvmTransaction`, hash, message and typed-data signing,
-     user operations, EIP-7702 authorizations, export and any transfer must all be refused.
-     If the portal offers a policy simulation or dry run, check against it, before funding, that a transfer of
-     value 1 to another address and a message signature are both refused: that turns default deny from a line in
-     the documentation into an observed fact.
-4. Create the API key. **Say on levyrail-ops #4 whether the portal can make one without the right to manage
-   policies.** If it can, use that one. If not, say so: the "both" row of ADR-023a §5 then reads "assume
-   the key is out", and the float stays at the floor of `anchor-wallets.md` §3 plus a few days.
-5. **Staging first:** a Base Sepolia account in a separate CDP project (or the plain key), a week of
-   anchors with no `signer_mismatch` and no refusal, then production.
+The step-by-step guide for creating the account (project, sign-in, wallet secret, two keys, account,
+policy, simulation) is kept on the private ops tracker and follows this section. What it rests on, from
+CDP's own pages (read 28/12/2026):
+
+1. **Facts that hold** (CDP, "Policy Engine" and "Test and Debug Policies"): an operation that no rule
+   names is **accepted** (`no_rule_for_operation`), and one that a rule names but none matches is
+   rejected (`no_rule_matched`). So "one accept rule and nothing else" is **not** default deny; the policy
+   of point 3 names every EVM operation of an API-key account (the amended ADR-023a §6 says the same).
+   Export exists for API-key accounts, needs the key's **Export** scope and cannot be named in a rule;
+   neither can the EIP-7702 delegation call. Both stay outside any policy and are the residual risk of
+   the "both credentials" row in §5.
+2. Create a **new CDP project for anchoring only**, with a second sign-in factor by a **security key** (not
+   SMS). Generate the **wallet secret** once (the portal shows it once) and create one EVM account in it
+   (`cdp evm accounts create name=levyrail-anchor`). Put each secret in the password manager as you create
+   it.
+3. **The policy** (ADR-023a §6, as amended 28/12 after CDP's own text showed that it does not deny by default): one **project** policy, created in the
+   portal (Non-custodial Wallet, Security, Create project policy), holding every rule, the accept
+   included (CDP stops at the first policy that has a matching rule, so an accept and its rejects are never
+   split). **No account policy is attached** to the anchor account, and the project policy's status is
+   `active` (a paused policy is skipped). Within a policy rejects are evaluated before accepts:
+
+   | Action | Operation              | Criteria                                                      |
+   | ------ | ---------------------- | ------------------------------------------------------------- |
+   | reject | `signEvmTransaction`   | `evmAddress` not in `[the anchor address]`                    |
+   | reject | `signEvmTransaction`   | `ethValue` `>` `0`                                            |
+   | accept | `signEvmTransaction`   | `evmAddress` in `[the anchor address]`, `ethValue` `<=` `0`   |
+   | reject | `sendEvmTransaction`   | `ethValue` `>=` `0`                                           |
+   | reject | `signEvmHash`          | none (the rule takes none)                                    |
+   | reject | `signEvmMessage`       | `evmMessage` matches `(?s).*`                                 |
+   | reject | `signEvmTypedData`     | `evmTypedDataVerifyingContract` not in `[the anchor address]` |
+   | reject | `prepareUserOperation` | `ethValue` `>=` `0`                                           |
+   | reject | `sendUserOperation`    | `ethValue` `>=` `0`                                           |
+
+   There is **no network criterion for `signEvmTransaction`** (only value, address, data and USD change;
+   `evmNetwork` exists for `sendEvmTransaction` only): the chain id is fixed by the worker's own guard.
+   `transfer` is not in the table (it governs custodial transfers). The policy `description` may hold only
+   letters, digits, spaces, commas and dots, 50 at most.
+
+4. **Check against CDP's simulation before funding** (it signs and sends nothing; `POST
+/policy-engine/simulate`). Expected for the anchor account: `signEvmTransaction` to the anchor
+   address with value 0 is `accept` (`rule_accepted`); the same with value 1, and to another address, is
+   `reject` (`rule_rejected`); `sendEvmTransaction`, a hash and a message are `reject` (`rule_rejected`);
+   typed data with the anchor as verifying contract is `reject` (`no_rule_matched`). The simulation stops
+   at the policy whose rule matched, so it cannot show an account policy: read the account too
+   (`cdp evm accounts get <address>`): its `policies` list must hold only the id of the project policy.
+   **An answer `no_rule_for_operation` anywhere means that the policy is
+   incomplete: do not fund.** The two user-operation rules need a smart account and are not simulated.
+5. **Two API keys.** A setup key (with **Manage (modify policies)**, without **Export**) is used to create
+   the account and the policy and to simulate, then deleted. The key that Render gets, `anchor-runtime`,
+   is made with **Manage and Export off** and no IP allowlist (Render's outgoing addresses are not
+   fixed). Whether wallet secret plus a key without Export really cannot export is not tested: ADR-023a
+   §5 stays "assume the key is out".
 6. **Production**, in this order, so Base is never half on:
    1. In Render, `LEVYRAIL_ANCHOR_ADDRESSES` is **the same value on `levyrail-api` and `levyrail-worker`**
       (`anchor-wallets.md` §6). Add the CDP address as one open entry for `eip155:8453`, with a `from`
@@ -55,12 +85,17 @@ address]` and `ethValue` `<=` `0`;
    2. On `levyrail-worker` (Environment, _Save only_), set the five variables of §1 and **remove
       `LEVYRAIL_ANCHOR_KEY_BASE`**. Then _Deploy a specific commit `<SHA>`_ (the release commit).
       Until the address is in the list, Base stays off with the note `address_not_published`.
-   3. Fund the account on **Base mainnet** with a small float only. Post on levyrail-ops #4 only the
-      **address** and "deploy done". C13 then checks the published list and the first anchor transaction.
+   3. Fund the account on **Base mainnet** with a small float only (the floor of `anchor-wallets.md` §4).
+      Post on levyrail-ops #5 only the **address** and "deploy done". There is no staging rehearsal for
+      this account (ADR-023a §7 item 4; the staging week of `anchor-wallets.md` is about measuring
+      cost): the first mainnet transaction is the test. C13 checks it on chain and with both verifier
+      libraries within the hour. **Any `anchor_signer_*` line in the worker log during that hour:** unset
+      `LEVYRAIL_ANCHOR_CHAINS` on the worker and deploy (§4), then tell C13.
 
 ## 3. Rotation (ADR-023a §6)
 
-- **Wallet secret and API key:** rotate in the portal; the address does not change. Update the two
+- **Wallet secret and API key:** rotate in the portal; the address does not change. A new API key is made
+  as in §2 point 5 (Manage and Export off); a default key is wider. Update the two
   variables in Render, then _Deploy a specific commit `<SHA>`_ on the worker. Check on the next anchor
   that neither `anchor_signer_unavailable` (a 401 from a wrong or stale credential) nor `anchor_signer_mismatch` appears.
 - **The address** does not rotate. Leaving it is the move of `anchor-wallets.md` §6.2: a new address
@@ -92,7 +127,6 @@ address]` and `ethValue` `<=` `0`;
 | Coinbase's service itself | **Move to a new address** (`anchor-wallets.md` §6.2), on CDP or a plain key                                                         |
 
 Whether the "both" case is bounded to gas (the key cannot be exported, the API key cannot change
-policies) is what §2 points 1 and 4 establish; **until they are on levyrail-ops #4, assume the key itself is
-out.** A transaction from the anchor address that Levyrail did not record raises `nonce_consumed` at the next
-attempt and stops Base sends until a person clears it (`anchor-wallets.md` §5). Tell C13 on any suspected
+policies) is what §2 point 5 sets up and does not prove: **assume the key itself is out** (ADR-023a §5). A transaction from the anchor address that Levyrail did not record raises
+`nonce_consumed` at the next attempt and stops Base sends until a person clears it (`anchor-wallets.md` §5). Tell C13 on any suspected
 leak.

@@ -1,0 +1,19 @@
+import type { ReceiptSigningKeyRow } from "@levyrail/db";
+
+/** One key as `/.well-known/levyrail-receipt-keys.json` and a pack's `jwks.json` list it (ADR-018 §5). */
+export const publicKeyJwk = (k: ReceiptSigningKeyRow) => ({
+  kty: "OKP" as const,
+  crv: k.crv,
+  alg: k.alg,
+  use: "sig" as const,
+  kid: k.kid,
+  // The raw 32 bytes, base64url without padding (43 characters).
+  x: Buffer.from(k.publicKey).toString("base64url"),
+  status: k.status,
+  created_at: k.createdAt.toISOString(),
+  activated_at: k.activatedAt.toISOString(),
+  retired_at: k.retiredAt?.toISOString() ?? null,
+  revoked_at: k.revokedAt?.toISOString() ?? null,
+  // Set exactly on a revoked key (ADR-023 §4.3).
+  untrusted_from: k.untrustedFrom?.toISOString() ?? null,
+});

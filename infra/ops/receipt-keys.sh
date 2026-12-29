@@ -6,13 +6,17 @@
 #   MIGRATION_DATABASE_URL=<owner url> infra/ops/receipt-keys.sh list
 #   MIGRATION_DATABASE_URL=<owner url> infra/ops/receipt-keys.sh add KID PUBLIC_KEY_HEX ISSUER [ACTIVATED_AT]
 #   MIGRATION_DATABASE_URL=<owner url> infra/ops/receipt-keys.sh retire KID [--yes]
-#   MIGRATION_DATABASE_URL=<owner url> infra/ops/receipt-keys.sh revoke KID compromised|lost|other [--yes]
+#   MIGRATION_DATABASE_URL=<owner url> infra/ops/receipt-keys.sh revoke KID compromised|lost|other [UNTRUSTED_FROM] [--yes]
 #   MIGRATION_DATABASE_URL=<owner url> infra/ops/receipt-keys.sh resign [BATCH]
 #
 # retire and revoke cannot be undone: they print the target and the key's current row, then ask for
 # the kid to be typed again (from a terminal), or take --yes in a script. Put the owner URL in the
 # environment with `read -rs MIGRATION_DATABASE_URL; export MIGRATION_DATABASE_URL`, never inline
 # on the command line (shell history).
+#
+# UNTRUSTED_FROM (ADR-023 §4.3) is the earliest time the private key may have been in other hands, as a UTC
+# time like 2026-12-20T10:00:00Z. It is public and set once. Leave it out when nobody can say: it is then the
+# time the key was added. A lost key takes none: it is untrusted from its revocation.
 #
 # resign queues one re-sign job for every action whose latest receipt version is signed only by a
 # revoked key (ADR-018a §2.7; the worker then signs it again with an active key). Run it after a
@@ -37,7 +41,7 @@ usage() {
   echo 'Usage: receipt-keys.sh list' >&2
   echo '       receipt-keys.sh add KID PUBLIC_KEY_HEX ISSUER [ACTIVATED_AT]' >&2
   echo '       receipt-keys.sh retire KID [--yes]' >&2
-  echo '       receipt-keys.sh revoke KID compromised|lost|other [--yes]' >&2
+  echo '       receipt-keys.sh revoke KID compromised|lost|other [UNTRUSTED_FROM] [--yes]' >&2
   echo '       receipt-keys.sh resign [BATCH]' >&2
   echo '  needs MIGRATION_DATABASE_URL (the owner of the database) in the environment' >&2
   exit 2
@@ -80,9 +84,13 @@ case $action in
     [[ $2 =~ $kid_re ]] || { echo 'KID must look like lr-202612-5664c620.' >&2; exit 2; }
     ;;
   revoke)
-    (( $# == 3 )) || usage
+    (( $# == 3 || $# == 4 )) || usage
     [[ $2 =~ $kid_re ]] || { echo 'KID must look like lr-202612-5664c620.' >&2; exit 2; }
     [[ $3 == compromised || $3 == lost || $3 == other ]] || { echo 'The reason must be compromised, lost or other.' >&2; exit 2; }
+    if (( $# == 4 )); then
+      [[ $3 != lost ]] || { echo 'A lost key takes no time: it is untrusted from its revocation.' >&2; exit 2; }
+      [[ $4 =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || { echo 'UNTRUSTED_FROM must be a UTC time like 2026-12-20T10:00:00Z.' >&2; exit 2; }
+    fi
     ;;
   resign)
     (( $# == 1 || $# == 2 )) || usage
@@ -163,15 +171,18 @@ cols="kid, CASE WHEN revoked_at IS NOT NULL THEN 'revoked' WHEN retired_at IS NO
   to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at,
   to_char(activated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS activated_at,
   coalesce(to_char(retired_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), '-') AS retired_at,
-  coalesce(to_char(revoked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), '-') AS revoked_at"
+  coalesce(to_char(revoked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), '-') AS revoked_at,
+  coalesce(to_char(untrusted_from AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), '-') AS untrusted_from"
 kid=${2:-}
 pub=${3:-}
 iss=${4:-}
 act=${5:-}
 reason=${3:-}
+from=
+if [[ $action == revoke ]]; then from=${4:-}; fi
 sql() {
   psql -X -q -t -A -F ' ' --no-password -v ON_ERROR_STOP=1 \
-    -v "kid=$kid" -v "pub=$pub" -v "iss=$iss" -v "act=$act" -v "reason=$reason" -v "batch=$batch"
+    -v "kid=$kid" -v "pub=$pub" -v "iss=$iss" -v "act=$act" -v "reason=$reason" -v "batch=$batch" -v "from=$from"
 }
 
 if [[ $action == retire || $action == revoke ]]; then
@@ -204,11 +215,18 @@ SQL
 )
     if [[ $state == same ]]; then
       echo "revoke: already revoked; nothing changed."
+      [[ -z $from ]] || echo "revoke: UNTRUSTED_FROM was not used: the first one stays (see list)." >&2
       exit 0
     elif [[ $state == other ]]; then
       echo "revoke: already revoked with another reason; refusing (the first reason stays)." >&2
       exit 1
     fi
+    if [[ $reason == lost ]]; then
+      said='the time of this revocation (a lost key)'
+    else
+      said=${from:-'the time the key was added (none given: nobody can say when it leaked)'}
+    fi
+    echo "untrusted from: $said" >&2
   fi
   if (( ! yes )); then
     read -r -p "$action cannot be undone. Type the kid again to confirm: " typed
@@ -307,7 +325,7 @@ case $action in
     fi
     ;;
   retire) call="SELECT $cols FROM public.retire_receipt_signing_key(:'kid')" ;;
-  revoke) call="SELECT $cols FROM public.revoke_receipt_signing_key(:'kid', :'reason')" ;;
+  revoke) call="SELECT $cols FROM public.revoke_receipt_signing_key(:'kid', :'reason', nullif(:'from', '')::timestamptz)" ;;
 esac
 # One transaction, READ COMMITTED. lock_timeout so a long transaction cannot hold the command.
 out=$(sql <<SQL

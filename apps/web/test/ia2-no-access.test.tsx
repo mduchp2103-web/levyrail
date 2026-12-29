@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { actionTypeWords } from "../src/action-type-words.js";
 import { ActionQueue } from "../src/ActionQueue.js";
 import { Activity } from "../src/Activity.js";
 import { ApiProblem } from "../src/api.js";
@@ -97,10 +98,16 @@ describe.each([
             : Promise.reject(new ApiProblem({ status: 403, code: "insufficient_role" })),
       };
       render(page(api));
-      await screen.findByRole("link", { name: first.type });
+      await screen.findByRole("link", {
+        name: (n) => n === first.type || n === actionTypeWords(first.type),
+      });
       fireEvent.click(screen.getByRole("button", { name: "Load more" }));
       expect(await screen.findByText(NO_ACCESS)).toBeTruthy();
-      expect(screen.queryByRole("link", { name: first.type })).toBeNull();
+      expect(
+        screen.queryByRole("link", {
+          name: (n) => n === first.type || n === actionTypeWords(first.type),
+        }),
+      ).toBeNull();
       expect(screen.queryByRole("table")).toBeNull();
       expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
       expect(screen.queryByText(/could not load more/i)).toBeNull();

@@ -28,7 +28,7 @@
             "rule": "Notion's rule: the marks (the cube is named) may be used to describe accurately how a product relates to Notion, with a line that they belong to Notion; no hint of partnership.",
             "sha256": "483846a85e43e22879445047b83b22033e70fcc25ab34809ebadb7f856507ee0"
           },
-          "checks": "After an agent updates a Notion page, Levyrail reads the page back with the read-only Notion connection you set up, and records what it found. Page updates only, for now."
+          "checks": "After an agent creates or updates a Notion page, Levyrail reads the page back with the read-only Notion connection you set up, and records what it found."
         },
         {
           "name": "WordPress",
@@ -53,49 +53,49 @@
           "label": "Coming soon",
           "evidence": null,
           "logo": null,
-          "checks": "Levyrail checks that the product or page shows the change the agent made."
+          "checks": "Levyrail will check that the product, article or refund shows the change the agent made."
         },
         {
           "name": "WooCommerce",
           "label": "Coming soon",
           "evidence": null,
           "logo": null,
-          "checks": "Levyrail checks that the product or refund is there in the store."
+          "checks": "Levyrail will check that the product or refund is there in the store."
         },
         {
           "name": "Stripe",
           "label": "Coming soon",
           "evidence": null,
           "logo": null,
-          "checks": "Levyrail checks that the refund exists in Stripe."
+          "checks": "Levyrail will check that the refund exists in Stripe."
         },
         {
           "name": "Slack",
           "label": "Coming soon",
           "evidence": null,
           "logo": null,
-          "checks": "Levyrail checks that the message was posted in the channel."
+          "checks": "Levyrail will check that the message was posted in the channel."
         },
         {
           "name": "Gmail",
           "label": "Coming soon",
           "evidence": null,
           "logo": null,
-          "checks": "Levyrail checks that the email is in the sent folder."
+          "checks": "Levyrail will check that the email is in the sent folder."
         },
         {
           "name": "Webflow",
           "label": "Coming soon",
           "evidence": null,
           "logo": null,
-          "checks": "Levyrail checks that the item is published."
+          "checks": "Levyrail will check that the item is published."
         },
         {
           "name": "Mailchimp",
           "label": "Coming soon",
           "evidence": null,
           "logo": null,
-          "checks": "Levyrail checks that the campaign exists."
+          "checks": "Levyrail will check that the campaign exists."
         }
       ]
     },
@@ -162,17 +162,24 @@
         },
         {
           "name": "Make",
-          "label": "Guide",
+          "label": "Coming soon",
           "evidence": null,
           "logo": null,
-          "checks": "A step-by-step guide for its HTTP module. A guide, not an app in its store, and not tested inside Make."
+          "checks": "A step-by-step guide for its HTTP module, on this site at launch. Not an app in its store, and not tested inside Make."
         },
         {
           "name": "Zapier",
-          "label": "Guide",
+          "label": "Coming soon",
           "evidence": null,
-          "logo": null,
-          "checks": "A step-by-step guide for its HTTP module. A guide, not an app in its store, and not tested inside Zapier."
+          "logo": {
+            "file": "zapier-logo.svg",
+            "source": "https://zapier.com/brand",
+            "retrieved": "2026-12-26",
+            "rule": "Zapier trademark notice (https://zapier.com/legal/trademark-notice): the marks may be used to identify Zapier and its products, unaltered. Its brand page has no small symbol, so the wordmark stands in place of the icon and the name.",
+            "sha256": "c6a08123e46c77fd665b59113b0fa3fbf4ef98177866b34ac7b70eb769f6b3e8"
+          },
+          "checks": "A step-by-step guide for its HTTP module, on this site at launch. Not an app in its store, and not tested inside Zapier.",
+          "wordmark": true
         },
         {
           "name": "LangChain",

@@ -34,6 +34,11 @@ export function statusTone(status: string): Tone {
 const LABELS: Readonly<Record<string, string>> = {
   NOT_STARTED: "Not run yet",
   NOT_APPLICABLE: "Does not apply",
+  // C9 (ops #4 8054975809, 8060275903): a bare "Unknown" reads like a missing value (rule 5),
+  // and "Denied" alone does not say the policy refused it, unlike REJECTED, which a person does.
+  DISPATCHING: "Sending",
+  UNKNOWN: "Outcome unknown",
+  DENIED: "Denied by policy",
 };
 
 /** NOT_CHECKED → "Not checked"; a state in LABELS reads as written there. */

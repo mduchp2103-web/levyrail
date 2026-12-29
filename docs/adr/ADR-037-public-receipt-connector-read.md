@@ -3,6 +3,7 @@
 - Status: **Accepted** on 23/12/2026 by the maintainer (levyrail-ops #4, 8000621683): §3, §4 and
   the sentences of §2 as proposed; §7 point 4 changed to "live at the read" (§2). Proposed the same
   day (7998198149).
+- Amended by ADR-032 §3.6a (25/12/2026): the count and withdrawal of §2 include public verification pages on the account.
 - Date: 2026-12-23
 - Ticket: 28/12 list, the connector proof page (levyrail-ops #4, 7998198149) · hard rules 2, 6, 8
   and 10

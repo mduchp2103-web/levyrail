@@ -69,7 +69,7 @@ describe("the action page of a sandbox action", () => {
   it("puts the label in the heading and the meaning under it", async () => {
     render(<ActionDetail api={apiFor(ORG_A, ACTION_A1)} id={ACTION_A1} />);
     const h = await screen.findByRole("heading", { level: 1, name: (name) => name !== "Action" });
-    expect(h.textContent).toBe("http.request · SANDBOX");
+    expect(h.textContent).toBe("HTTP request · SANDBOX");
     expect(screen.getByRole("note").textContent).toBe(NOTE);
   });
 
@@ -81,7 +81,7 @@ describe("the action page of a sandbox action", () => {
   ])("with the flag %s has no label", async (_, other) => {
     render(<ActionDetail api={apiFor(ORG_A, ACTION_A1, other)} id={ACTION_A2} />);
     const h = await screen.findByRole("heading", { level: 1, name: (name) => name !== "Action" });
-    expect(h.textContent).toBe("cms.publish_post");
+    expect(h.textContent).toBe("Publish a WordPress post");
     expect(document.body.textContent).not.toContain("SANDBOX");
   });
 });

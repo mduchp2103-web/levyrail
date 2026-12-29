@@ -1,0 +1,88 @@
+/* The client's link page (C12 #2203 §2): one column, 34rem, one primary. */
+.confirm-page {
+  max-inline-size: 34rem;
+  margin-inline: auto;
+  padding: var(--lr-space-6) var(--lr-space-4);
+}
+.confirm-mark {
+  display: block;
+  margin-block-end: var(--lr-space-3);
+}
+.confirm-lead {
+  margin-block: var(--lr-space-2) var(--lr-space-4);
+}
+.confirm-card {
+  padding: var(--lr-space-4);
+  border: 1px solid var(--lr-color-border);
+  border-radius: var(--lr-radius-md, 8px);
+  background: var(--lr-color-surface);
+}
+.confirm-card dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--lr-space-2) var(--lr-space-4);
+  margin: 0 0 var(--lr-space-4);
+}
+.confirm-card dd {
+  margin: 0;
+}
+/* A real table as wide as the card: the global `table` rule makes every table a fit-content block,
+   so the row lines stopped short of the card's edge (C12 N1). No frame, like the list above. */
+.confirm-checks {
+  display: table;
+  border: 0;
+  background: transparent;
+  margin: 0;
+  border-collapse: collapse;
+  inline-size: 100%;
+}
+.confirm-checks caption {
+  text-align: start;
+  font-weight: var(--lr-weight-semibold);
+  padding-block-end: var(--lr-space-2);
+}
+/* A check name stays whole: `code` breaks anywhere, which split "rest_readback" at 390 px. */
+.confirm-checks td:first-child code {
+  overflow-wrap: normal;
+}
+/* Below 360 px whole names would make the table wider than the card, and 320 px must not scroll
+   sideways (WCAG 1.4.10, C7 S1): there a name may break again. */
+@media (max-width: 22.5em) {
+  .confirm-checks td:first-child code {
+    overflow-wrap: anywhere;
+  }
+}
+.confirm-checks th,
+.confirm-checks td {
+  padding: var(--lr-space-2);
+  text-align: start;
+  border-block-end: 1px solid var(--lr-color-border);
+}
+.confirm-checks th:last-child,
+.confirm-checks td:last-child {
+  text-align: end;
+}
+/* The button and its line: a reserved slot the result replaces, so nothing below moves. */
+.confirm-slot {
+  min-block-size: 8rem;
+  margin-block-start: var(--lr-space-4);
+}
+.confirm-slot:focus {
+  outline: none;
+}
+.confirm-muted,
+.confirm-status {
+  color: var(--lr-color-text-muted);
+}
+.confirm-status {
+  min-block-size: 1.5em;
+}
+/* Neutral, never the error tone: an unusable link must not read as an attack (§3.2). */
+.confirm-note {
+  color: var(--lr-color-text);
+}
+@media (max-width: 640px) {
+  .confirm-slot .lr-btn--primary {
+    inline-size: 100%;
+  }
+}

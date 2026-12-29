@@ -76,6 +76,6 @@ describe("a decision whose answer is not the API's own refusal (hard rule 5)", (
     await decideWith(new ApiProblem({ status: 503, code: "service_unavailable" }), "Reject");
     expect(
       screen.getByText("Authorization", { selector: "dt" }).nextElementSibling?.textContent,
-    ).toBe("PENDING");
+    ).toBe("Pending");
   });
 });

@@ -1,5 +1,5 @@
 // IA v2 point 8, empty states (Render Webhooks pattern): the empty Approvals queue keeps its one
-// sentence and its "New here?" hint, then shows what Levyrail is for in three use-case cards, one
+// sentence and its "New here?" hint, then shows what Levyrail is for in four use-case cards, one
 // primary button and "Read the docs". The cards sit under the empty-state box, not in it.
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -13,24 +13,24 @@ const empty = { listActions: () => Promise.resolve({ data: [], next_cursor: null
 const cases = () => screen.getByRole("region", { name: "What Levyrail does for your agents" });
 
 describe("the empty Approvals queue", () => {
-  it("three use-case cards, each with a heading, a line and one link to its page", async () => {
+  it("four use-case cards, each with a heading, a line and one link to its page", async () => {
     render(<ActionQueue api={empty} />);
     await screen.findByText("No actions.");
     const region = cases();
     const cards = within(region).getAllByRole("listitem");
-    expect(cards).toHaveLength(3);
+    expect(cards).toHaveLength(4);
     const links = cards.map((card) => {
       within(card).getByRole("heading", { level: 3 });
       const [link, ...more] = within(card).getAllByRole("link");
       expect(more).toEqual([]);
       return link?.getAttribute("href");
     });
-    expect(links).toEqual(["/start", "/budgets", "/settings/general"]);
+    expect(links).toEqual(["/connections", "/start", "/budgets", "/settings/general"]);
     // Under the section's own h2, so the cards are not its siblings.
     within(region).getByRole("heading", { level: 2, name: "What Levyrail does for your agents" });
     expect(within(region).getAllByRole("heading", { level: 2 })).toHaveLength(1);
     // What /start does: the agent proposes and reports, a person approves (walk 18, C9 8040924184).
-    within(cards[0] as HTMLElement).getByText(
+    within(cards[1] as HTMLElement).getByText(
       "Your agent proposes an action; a person approves that exact version; your agent reports what happened, and the receipt records it.",
     );
     // Each card's icon is decoration: the heading names the card.
@@ -75,7 +75,7 @@ describe("the empty Approvals queue", () => {
     const fake = createFakeApi(twoOrgs());
     fake.signInAs(org);
     render(<ActionQueue api={fake} />);
-    await screen.findAllByRole("link", { name: "cms.publish_post" });
+    await screen.findAllByRole("link", { name: "Publish a WordPress post" });
     expect(screen.queryByRole("region", { name: "What Levyrail does for your agents" })).toBeNull();
     if (org === ORG_A) screen.getByText(SITE_A, { selector: "td" });
   });

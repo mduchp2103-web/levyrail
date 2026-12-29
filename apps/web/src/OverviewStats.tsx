@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ACTIVITY_PATH, activityOn } from "./activity-path.js";
+import { isDefiniteRefusal } from "./api.js";
 import type { BudgetApi } from "./budget.js";
 import {
   formatBp,
@@ -10,7 +11,9 @@ import {
   type WeekSummary,
 } from "./overview-stats.js";
 import type { PlannedApi } from "./planned.js";
+import { type ReadCache, useReadCache } from "./read-cache.js";
 import { Link } from "./router.js";
+import { BUDGETS_PATH } from "./routes.js";
 import { Sparkline } from "./ui/Sparkline.js";
 import { StatCard } from "./ui/StatCard.js";
 import type { VerifiedRateApi } from "./verified-rate.js";
@@ -41,12 +44,43 @@ const reviewLine = (r: { count: string; one: boolean }) =>
  * The Overview's four KPI cards (redesign spec v1, data plan 7828338696). Each card has its own
  * read, so one that fails leaves the others standing. The org is the session's (hard rule 2).
  */
+/** A closed day's counts barely move: kept for ten minutes (R6-12a: the 7-day line cost 7 reads). */
+const CLOSED_DAY_MS = 10 * 60_000;
+/** Today's window, the budget: kept half a minute, so a return a few seconds later asks nothing. */
+const SHORT_MS = 30_000;
+
+/**
+ * A read through the session cache (one per session: hard rule 2): a kept value younger than
+ * `maxAge` answers without a request. A failed read rejects with its error, as the API call did;
+ * so does a failed refresh of a kept value (C7 S1 on #2625): the cache keeps the old value, but the
+ * card shows "—", never an old figure as the current one, until a refresh succeeds.
+ */
+async function cached<T>(
+  cache: ReadCache,
+  key: string,
+  read: () => Promise<T>,
+  maxAge?: number,
+): Promise<T> {
+  const value = await cache.load(key, read, false, maxAge);
+  const entry = cache.peek(key);
+  if (entry?.kind === "failed") throw entry.error;
+  if (entry?.kind === "ready" && entry.refreshError !== undefined) {
+    const failure: unknown = entry.refreshError; // as the API call threw it
+    throw failure;
+  }
+  return (entry?.kind === "ready" ? entry.value : value) as T;
+}
+
 export function OverviewStats({ api, now }: { api: OverviewStatsApi; now: () => Date }) {
+  const cache = useReadCache();
   const [week, setWeek] = useState<Read<WeekSummary>>(undefined);
   const [waiting, setWaiting] = useState<Read<string>>(undefined);
   // Actions whose outcome is UNKNOWN need a person too (hard rule 5): counted on their own line.
   const [review, setReview] = useState<Read<{ count: string; one: boolean }>>(undefined);
-  const [spend, setSpend] = useState<Read<{ value: string; hint: string } | null>>(undefined);
+  // "none": the workspace has no budget (404); "several": budgets in more than one currency (400).
+  // Both are answers, not faults: the card says so instead of "could not be read" (C7, ops #5).
+  const [spend, setSpend] =
+    useState<Read<{ value: string; hint: string } | null | "none" | "several">>(undefined);
 
   useEffect(() => {
     let live = true;
@@ -55,7 +89,25 @@ export function OverviewStats({ api, now }: { api: OverviewStatsApi; now: () => 
       (v: Read<T>) => {
         if (live) f(v);
       };
-    Promise.all(lastSevenDays(now()).map((w) => api.verifiedRates(w))).then(
+    const days = lastSevenDays(now());
+    Promise.all(
+      days.map((w, i) =>
+        i === days.length - 1
+          ? cached(
+              cache,
+              // Under its own date: across midnight, yesterday's "today" never stands for it.
+              `overview-rates:today:${w.since.toISOString()}`,
+              () => api.verifiedRates(w),
+              SHORT_MS,
+            )
+          : cached(
+              cache,
+              `overview-rates:${w.since.toISOString()}`,
+              () => api.verifiedRates(w),
+              CLOSED_DAY_MS,
+            ),
+      ),
+    ).then(
       (days) => {
         set(setWeek)(summarizeWeek(days));
       },
@@ -63,7 +115,9 @@ export function OverviewStats({ api, now }: { api: OverviewStatsApi; now: () => 
         set(setWeek)("failed");
       },
     );
-    api.listActions({ authorization_status: "PENDING", limit: PAGE }).then(
+    cached(cache, "overview-count:PENDING", () =>
+      api.listActions({ authorization_status: "PENDING", limit: PAGE }),
+    ).then(
       (page) => {
         set(setWaiting)(formatWaiting(page.data.length, page.next_cursor !== null));
       },
@@ -71,7 +125,9 @@ export function OverviewStats({ api, now }: { api: OverviewStatsApi; now: () => 
         set(setWaiting)("failed");
       },
     );
-    api.listActions({ execution_status: "UNKNOWN", limit: PAGE }).then(
+    cached(cache, "overview-count:UNKNOWN", () =>
+      api.listActions({ execution_status: "UNKNOWN", limit: PAGE }),
+    ).then(
       (page) => {
         const more = page.next_cursor !== null;
         set(setReview)({
@@ -83,18 +139,21 @@ export function OverviewStats({ api, now }: { api: OverviewStatsApi; now: () => 
         set(setReview)("failed");
       },
     );
-    api.getBudget().then(
+    cached(cache, "overview-budget", () => api.getBudget(), SHORT_MS).then(
       (b) => {
         set(setSpend)(formatSpend(b));
       },
-      () => {
-        set(setSpend)("failed");
+      (err: unknown) => {
+        if (isDefiniteRefusal(err) && err.problem.code === "not_found") set(setSpend)("none");
+        else if (isDefiniteRefusal(err) && err.problem.code === "validation_failed")
+          set(setSpend)("several");
+        else set(setSpend)("failed");
       },
     );
     return () => {
       live = false;
     };
-  }, [api, now]);
+  }, [api, now, cache]);
 
   const w = week === "failed" ? undefined : week;
   return (
@@ -160,11 +219,25 @@ export function OverviewStats({ api, now }: { api: OverviewStatsApi; now: () => 
           )
         }
       />
-      <StatCard
-        label="Spent"
-        value={spend === "failed" ? "—" : spend === undefined ? undefined : (spend?.value ?? null)}
-        hint={spend === "failed" ? dash : spend?.hint}
-      />
+      {spend === "none" || spend === "several" ? (
+        <StatCard
+          label="Spent"
+          value={spend === "none" ? "No budget set" : "Several budgets"}
+          hint={
+            <Link to={BUDGETS_PATH} className="go">
+              {spend === "none" ? "Set one in Budgets" : "One per currency: see Budgets"}
+            </Link>
+          }
+        />
+      ) : (
+        <StatCard
+          label="Spent"
+          value={
+            spend === "failed" ? "—" : spend === undefined ? undefined : (spend?.value ?? null)
+          }
+          hint={spend === "failed" ? dash : spend?.hint}
+        />
+      )}
     </section>
   );
 }

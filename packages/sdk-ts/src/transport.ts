@@ -1,6 +1,6 @@
 /**
  * One request to the API and what came back (docs/api-spec-v1.md §1.6–§1.8). This file sends a
- * request once: it never sends one again. The loop that does, by `decideRetry`, is the next PR; this
+ * request once: it never sends one again. The loop that does is the client's, by `decideRetry`; this
  * hands it, for each attempt, either the value or the failure and the error to throw.
  *
  * What it keeps from going wrong (hard rule 5): the bearer key goes only to an https address (or
@@ -8,10 +8,11 @@
  * reaches a path, and a request that changes state whose answer is lost or is not the API's own is
  * marked `outcomeUnknown`, never "failed". Nothing here puts the key in an error.
  *
- * `outcomeUnknown` (hard rule 5) is set for a request that changes state when: no answer came; the
- * answer is not the API's own (no `application/problem+json`: a proxy, a gateway); a 2xx cannot be
- * read; or the API answered 5xx with a code that does not say "nothing was written" (spec §1.7,
- * §1.8: only `cms_unavailable` and `kill_switch_busy` do). A 4xx problem is a refusal.
+ * `outcomeUnknown` (hard rule 5) is set for a request that changes state when: no answer came; a
+ * 5xx, a 408 or a 499 is not the API's own (no `application/problem+json`: a proxy, a gateway); a 2xx
+ * cannot be read or is no object; or the API answered 5xx with a code that does not say "nothing was written" (spec
+ * §1.7, §1.8: only `cms_unavailable` and `kill_switch_busy` do). A 4xx problem is a refusal, and so is
+ * any other bare 4xx.
  */
 import { LevyrailError, LevyrailNetworkError, type FieldError } from "./errors.js";
 import { parseRetryAfter, type Failure } from "./retry.js";
@@ -62,6 +63,8 @@ export interface Call {
   readonly options?: CallOptions;
   /** Replaces `{id}` in `path`; it must be a UUID. */
   readonly id?: string;
+  /** The answer is a file of this type (the evidence pack, spec §6.6i): its bytes, never parsed. */
+  readonly file?: "application/zip";
 }
 
 /** A call that has been checked: everything an attempt needs, built once and reused by each. */
@@ -72,6 +75,8 @@ export interface Prepared {
   readonly body: string | undefined;
   /** The key of this call, the same on every attempt: that is what makes a resend safe. */
   readonly idempotencyKey: string | undefined;
+  /** See `Call.file`. */
+  readonly file: Call["file"];
 }
 
 export type Attempt<T> =
@@ -96,6 +101,8 @@ const KEY_PATTERN = /^[\x21-\x7E]+$/;
 const IDEMPOTENCY_KEY_PATTERN = /^[\x20-\x7E]{1,255}$/;
 /** An answer larger than this is not read: an API answer is far smaller (spec §1.9: 512 KiB bodies). */
 const MAX_ANSWER_BYTES = 1_048_576;
+/** A file is read up to the evidence pack's own limit (ADR-034 §4.1: 25 MiB). */
+const MAX_FILE_BYTES = 25 * 1_048_576;
 /** A timer longer than a day is no timer: `setTimeout` fires at once for a delay past 2^31 ms. */
 const MAX_TIMER_MS = 86_400_000;
 /** 5xx problem codes of the spec that say nothing was written (§1.7 `cms_unavailable`, §1.8). */
@@ -152,29 +159,60 @@ export function checkBaseUrl(value: string): string {
   return value.replace(/\/+$/, "");
 }
 
-/** The text of an answer, or `undefined` once it is over the limit (the rest is never read). */
-async function readLimited(res: Response): Promise<string | undefined> {
-  if (res.body === null) return "";
+/**
+ * Is the answer sent as it is, with no `Content-Encoding`? What `fetch` does with an encoded one depends
+ * on the runtime: it may hand over the encoded bytes, or a part of the file, with no error.
+ */
+const isPlain = (res: Response): boolean =>
+  /^(identity)?$/i.test((res.headers.get("Content-Encoding") ?? "").trim());
+
+/** The bytes of an answer, or `undefined` once it is over the limit (the rest is never read). */
+async function readLimited(res: Response, limit: number): Promise<Uint8Array | undefined> {
+  if (res.body === null) return new Uint8Array(0);
   const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let text = "";
-  let bytes = 0;
+  const chunks: Uint8Array[] = [];
+  let size = 0;
   for (;;) {
     const { done, value } = await reader.read();
-    if (done) return text + decoder.decode();
-    bytes += value.byteLength;
-    if (bytes > MAX_ANSWER_BYTES) {
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
       void reader.cancel().catch(() => undefined);
       return undefined;
     }
-    text += decoder.decode(value, { stream: true });
+    chunks.push(value);
   }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) {
+    all.set(c, at);
+    at += c.byteLength;
+  }
+  return all;
 }
 
 /** A path carries an id only if it is a UUID: `..`, `a/b` and `?x=1` never leave it. */
 export function checkId(value: string): string {
   if (!UUID.test(value)) throw new TypeError("an id is a UUID");
   return value;
+}
+
+/**
+ * The body as JSON text, or a `TypeError`: a number that is not finite (`JSON.stringify` writes `null`,
+ * which is another action than the caller's), or nesting past what can be written.
+ */
+function bodyText(body: unknown): string {
+  try {
+    return JSON.stringify(body, (_key, v: unknown) => {
+      if (typeof v === "number" && !Number.isFinite(v))
+        throw new TypeError("a number that is not finite is not JSON");
+      return v;
+    });
+  } catch (e) {
+    if (e instanceof RangeError)
+      throw new TypeError("the body is nested too deeply, or too long", { cause: e });
+    throw e;
+  }
 }
 
 export function createTransport(options: TransportOptions | NoCredentialTransportOptions) {
@@ -211,7 +249,12 @@ export function createTransport(options: TransportOptions | NoCredentialTranspor
       .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
       .join("&");
     // (no `Authorization` here: a `Prepared` is a thing a caller may log, the key must not be in it)
-    const headers: Record<string, string> = { Accept: "application/json" };
+    const headers: Record<string, string> = {
+      Accept:
+        call.file === undefined ? "application/json" : `${call.file}, application/problem+json`,
+    };
+    // (a browser does not let a page set this one and ignores it)
+    if (call.file !== undefined) headers["Accept-Encoding"] = "identity";
     if (call.body !== undefined) headers["Content-Type"] = "application/json";
     // An RFC 9651 string: a quote and a backslash inside are escaped with a backslash.
     if (key !== undefined) headers["Idempotency-Key"] = `"${key.replace(/[\\"]/g, "\\$&")}"`;
@@ -219,8 +262,9 @@ export function createTransport(options: TransportOptions | NoCredentialTranspor
       method: call.method,
       url: `${baseUrl}${path}${query === "" ? "" : `?${query}`}`,
       headers,
-      body: call.body === undefined ? undefined : JSON.stringify(call.body),
+      body: call.body === undefined ? undefined : bodyText(call.body),
       idempotencyKey: key,
+      file: call.file,
     };
   }
 
@@ -242,7 +286,7 @@ export function createTransport(options: TransportOptions | NoCredentialTranspor
       controller.abort();
     }, timeoutMs);
     let res: Response;
-    let text: string | undefined;
+    let bytes: Uint8Array | undefined;
     try {
       res = await doFetch(req.url, {
         method: req.method,
@@ -258,9 +302,10 @@ export function createTransport(options: TransportOptions | NoCredentialTranspor
       });
       if (!isRedirect(res)) {
         // Not read past the limit, whatever the answer declares: a gateway may stream without end.
+        const limit = req.file !== undefined && res.ok ? MAX_FILE_BYTES : MAX_ANSWER_BYTES;
         const declared = Number(res.headers.get("Content-Length") ?? "0");
-        if (declared > MAX_ANSWER_BYTES) void res.body?.cancel();
-        else text = await readLimited(res);
+        if (declared > limit) void res.body?.cancel().catch(() => undefined);
+        else bytes = await readLimited(res, limit);
       }
     } catch {
       // Any request that changes state may have been done, key or not (hard rule 5).
@@ -295,11 +340,13 @@ export function createTransport(options: TransportOptions | NoCredentialTranspor
       });
       return fail({ kind: "http", status: res.status }, false, error);
     }
-    // A gateway's answer that is not the API's: for a request that changes state, it may be done.
-    const gateway5xx = changesState && res.status >= 500;
+    // A gateway's answer that is not the API's, given when it may have handed the request on: a 5xx,
+    // a 408 or a 499. A request that changes state may then be done.
+    const unproven =
+      changesState && (res.status >= 500 || res.status === 408 || res.status === 499);
     // An answer that cannot be read (too big, or a success that is not JSON) leaves nothing to rely
     // on for a request that changes state: replay it with its key, or read the result.
-    const unreadable = changesState && (res.ok || gateway5xx);
+    const unreadable = changesState && (res.ok || unproven);
     const invalid = (): Attempt<T> =>
       fail(
         { kind: "http", status: res.status },
@@ -311,7 +358,16 @@ export function createTransport(options: TransportOptions | NoCredentialTranspor
           ...known(unreadable),
         }),
       );
-    if (text === undefined) return invalid(); // over the limit
+    if (bytes === undefined) return invalid(); // over the limit
+    if (req.file !== undefined && res.ok) {
+      // a whole file of the type asked for, or an error: never a page of a proxy, never a part, never
+      // an encoded answer
+      const type = (res.headers.get("Content-Type") ?? "").split(";")[0]?.trim().toLowerCase();
+      return res.status === 200 && type === req.file && isPlain(res) && bytes.byteLength > 0
+        ? { ok: true, value: bytes as T }
+        : invalid();
+    }
+    const text = new TextDecoder().decode(bytes);
 
     let json: unknown;
     let parsed = true;
@@ -322,9 +378,10 @@ export function createTransport(options: TransportOptions | NoCredentialTranspor
     }
     // A 2xx is the answer, whatever it says: a 202 or an `UNKNOWN` outcome is a value to read, never
     // an error to retry (spec §1.8). One that is not JSON is not an answer to rely on, and an empty
-    // one is only a 204 (a proxy that cut a 200 short leaves nothing to rely on either).
+    // one is only a 204 (a proxy that cut a 200 short leaves nothing to rely on either). Every route
+    // answers an object: a bare list, `null`, number, text or boolean is not an answer.
     if (res.ok)
-      return parsed && (text !== "" || res.status === 204)
+      return parsed && (text === "" ? res.status === 204 : isRecord(json))
         ? { ok: true, value: json as T }
         : invalid();
 
@@ -369,12 +426,12 @@ export function createTransport(options: TransportOptions | NoCredentialTranspor
     }
     return fail(
       { kind: "http", status: res.status, ...after, ...unreadableAfter },
-      gateway5xx,
+      unproven,
       new LevyrailError({
         status: res.status,
         code: "unknown",
         retryable: false,
-        ...known(gateway5xx),
+        ...known(unproven),
         ...after,
       }),
     );

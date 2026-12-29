@@ -1,6 +1,7 @@
 # Prints the cards of /integrations from integrations.json, the file the home page strip also reads.
 # An owner's logo is shown as it is (its rule is in the data file); a "link" makes the logo a link to
-# the owner's home page, the one use that owner's rule allows.
+# the owner's home page, the one use that owner's rule allows. A "wordmark" (Zapier) is the owner's
+# word logo, about 20px high, in the place of the mark and the name; the name stays for screen readers.
 # The page holds the printed HTML between <!-- cards:start --> and <!-- cards:end --> (no script at
 # run time); infra/test/landing-integrations-page.test.ts checks that it still matches.
 import html, json, pathlib, re
@@ -36,6 +37,10 @@ for row in d["rows"]:
         logo = it.get("logo")
         file = logo["file"] if logo else ICONS.get(it["name"], NEUTRAL)
         mark = f'<img src="/{file}" alt="" width="28" height="28" />'
+        if not it.get("wordmark"):
+            # Every mark, ours and the owners', sits on the same tile, so our line drawings do not
+            # read as gaps beside the owners' solid logos (C12, ops #5 8093137025).
+            mark = f'<span class="ints-tile">{mark}</span>'
         link = it.get("link")
         if logo and link:
             # The owner's rule allows its mark only as a link to its project's home page (MCP).
@@ -51,7 +56,7 @@ for row in d["rows"]:
         )
         cards.append(
             f'<li class="card ints-card" data-label="{slug(it["label"])}">'
-            f'<div class="ints-head">{mark}<h3>{name}</h3>'
+            f'<div class="ints-head{" ints-word" if it.get("wordmark") else ""}">{mark}<h3>{name}</h3>'
             f'<span class="tag ints-tag">{it["label"]}</span></div>'
             f'<p>{html.escape(it["checks"])}</p>{guide}</li>'
         )

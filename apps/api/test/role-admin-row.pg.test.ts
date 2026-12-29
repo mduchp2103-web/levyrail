@@ -57,6 +57,11 @@ const PROBES: Record<string, Probe> = {
     path: (f) => `/v1/actions/${f.id}/publication`,
     body: {},
   },
+  "POST /v1/verifications/:id/publication": {
+    method: "POST",
+    path: (f) => `/v1/verifications/${f.id}/publication`,
+    body: {},
+  },
   "PUT /v1/wallets/limits": { method: "PUT", path: () => "/v1/wallets/limits", body: {} },
   "POST /v1/connectors/accounts": {
     method: "POST",

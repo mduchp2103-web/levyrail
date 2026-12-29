@@ -1,0 +1,57 @@
+{
+  "name": "@levyrail/langchain",
+  "version": "0.1.0",
+  "description": "Levyrail for LangChain and LangGraph: after each mapped write tool, Levyrail checks the result at its source, and a run does not end as done unless the check says VERIFIED.",
+  "keywords": [
+    "levyrail",
+    "langchain",
+    "langgraph",
+    "ai-agents",
+    "verification"
+  ],
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mduchp2103-web/levyrail.git",
+    "directory": "packages/langchain"
+  },
+  "homepage": "https://github.com/mduchp2103-web/levyrail/tree/main/packages/langchain#readme",
+  "bugs": "https://github.com/mduchp2103-web/levyrail/issues",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --coverage",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "prepack": "node -e \"if(!/^pnpm\\//.test(process.env.npm_config_user_agent??'')){console.error('Pack and publish with pnpm only: it applies publishConfig (the dist exports) and rewrites workspace versions.');process.exit(1)}\" && pnpm run build"
+  },
+  "dependencies": {
+    "@levyrail/sdk": "workspace:*"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      }
+    }
+  },
+  "peerDependencies": {
+    "@langchain/core": "^1.5.7"
+  },
+  "devDependencies": {
+    "@langchain/core": "1.5.7",
+    "@langchain/langgraph": "1.8.2",
+    "zod": "^4.6.7"
+  }
+}

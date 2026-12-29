@@ -2,6 +2,13 @@
 
 - Status: **Accepted** on 23/12/2026 (levyrail-ops #4, 7987562826); §8 records the maintainer's
   decisions. Proposed on 23/12/2026. This is pre-debut must-have 2 (levyrail-ops #4, 7886360251).
+- Amended 25/12/2026: §2.4, a framework pause (LangGraph's `interrupt()`) is not a failure
+  (levyrail-ops #4, C16 8053621536, C14 8053667378, C11 8053388405).
+- Amended 28/12/2026: §2.3 and §2.5, a refused check also says what is wrong, when the API names it by a code
+- Amended 28/12/2026 (accepted, levyrail-ops #5, 8146392239): §2.3, a spent quota fails the gate in
+  both modes of `onNoVerdict`; §2.4, `minVerified` counts verified calls, not objects.
+- Amended 28/12/2026 (accepted, levyrail-ops #5, 8150709470): §2.3 and §2.4, every `429` fails the
+  gate in both modes, not only a spent quota; the reason `rate_limited`.
 - Date: 2026-12-23
 - Ticket: pre-Product-Hunt item 2, framework wrappers · hard rules 2, 5, 6, 8, 10 and 16
 - Depends on: **ADR-032** (verify only, #1845). Every wrapper calls only `POST /v1/verifications`
@@ -117,7 +124,8 @@ const verify = createVerifyAfter({
 `verify.run({ runId?, apiKey?, context? })` opens a **run handle**. The handle owns the ledger of
 that run's calls, so two runs, two keys or two orgs never share state.
 
-- **`runId`:** the framework's own run or thread id where it has one; otherwise a random UUID.
+- **`runId`:** the framework's own run or thread id where it is 1–255 printable ASCII (a space
+  allowed: it is only hashed, never sent); otherwise a random UUID.
 - **Parallel calls:** the ledger is safe for parallel tool calls in one run. Each entry is keyed by
   the call's id.
 - **Subagents:** a subagent is its own run with its own handle. Its calls do not count in the
@@ -128,7 +136,7 @@ Each mapped call goes through three steps.
 1. **`before(call)`**, just before the tool runs:
    - records `since` = now − `sinceMarginMs` (default 60 000 ms), in RFC 3339 UTC with three
      fraction digits;
-   - records the call's id: the framework's tool-call id when it is 1–255 printable ASCII,
+   - records the call's id: the framework's tool-call id when it is 1–255 printable ASCII characters with no space (`!` to `~`),
      otherwise a random UUID;
    - makes no network call.
 
@@ -160,15 +168,16 @@ Each mapped call goes through three steps.
 
 **The call's states, on the run handle:**
 
-| State         | Set when                                                                                                                                                                                                                            |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| a verdict     | the server answered with one of ADR-032's five verdicts                                                                                                                                                                             |
-| `READING`     | the server answered `202`, or the wait ran out; the verification id is kept                                                                                                                                                         |
-| `NOT_CHECKED` | no verdict could be had, with a reason: `tool_failed`, `map_error`, `levyrail_unavailable` (network, or retries spent), `unauthorized` (`401`, `403`), `rejected` (a `422`, with its code), `quota_exceeded` (`429 quota_exceeded`) |
+| State         | Set when                                                                                                                                                                                                                                                                           |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| a verdict     | the server answered with one of ADR-032's five verdicts                                                                                                                                                                                                                            |
+| `READING`     | the server answered `202`, or the wait ran out; the verification id is kept, or a framework pause, which has no verification id (§2.4); the gate does not read it                                                                                                                  |
+| `NOT_CHECKED` | no verdict could be had, with a reason: `tool_failed`, `map_error`, `levyrail_unavailable` (network, or retries spent on an outage), `unauthorized` (`401`, `403`), `rejected` (a `422`, with its code), `quota_exceeded` (`429 quota_exceeded`), `rate_limited` (any other `429`) |
 
 **The table is closed.** Any answer that is not one of ADR-032's verdicts and not named above
 (`400 validation_failed`, `404` for an unknown or foreign `account`, `409 idempotency_key_mismatch`,
-any other status) is `NOT_CHECKED` with reason `rejected`, carrying its status and code. A
+any other status) is `NOT_CHECKED` with reason `rejected`, carrying its status and code, and the problem's `detail`
+when it is a code too, such as `invalid_parent` (amended 28/12/2026). A
 `NOT_CHECKED` call never passes the gate except as §2.3's `onNoVerdict: open` allows, and `rejected`
 never does.
 
@@ -182,11 +191,19 @@ shown as a server verdict.
 
 **When Levyrail cannot answer (`onNoVerdict`):**
 
-- `closed`: a `NOT_CHECKED` call fails the gate. A Levyrail outage or a spent quota stops runs that
-  need the gate.
-- `open`: a `NOT_CHECKED` call with reason `levyrail_unavailable` or `quota_exceeded` does not fail
-  the gate. The gate's result still lists it, and the run's output carries "not checked". Every
-  other reason fails the gate in both modes.
+- `closed`: a `NOT_CHECKED` call fails the gate. A Levyrail outage or a `429` stops runs that need
+  the gate.
+- `open`: a `NOT_CHECKED` call with reason `levyrail_unavailable` (Levyrail could not be reached, or
+  gave no answer after the retries) does not fail the gate. The gate's result
+  still lists it, and the run's output carries "not checked". Every other reason fails the gate in
+  both modes.
+- **Every `429` fails the gate in both modes: an agent can cause one.** An agent, or
+  another agent of the same org, can use up the day's verifications itself, and would then finish
+  unchecked. So a customer who chose `open` is also stopped once their quota is used up, until it
+  resets. The same holds for the request limit (`rate_limited`), which many requests in a short time
+  use up; its window is short, so the gate's next round attempts the call again (§2.4). The last
+  answer decides: a call that then finds Levyrail not reachable is `levyrail_unavailable`, and one
+  that found it so and then gets a `429` no longer passes.
 
 **Rule 5: the wrapper never runs a tool again.**
 
@@ -199,7 +216,7 @@ shown as a server verdict.
 
 ### 2.4 The completion gate
 
-`gate()` runs when the agent is about to finish. It first reads each `READING` call once with
+`gate()` runs when the agent is about to finish. It first reads each `READING` call that has a verification id once with
 `GET /v1/verifications/{id}`; an answer counts only if it is a verdict and its `verification_id` is
 the one asked for. A `GET` that fails, or answers about another id, leaves the call `READING`, which
 does not pass; a `READING` call is only read again, never attempted again.
@@ -226,6 +243,26 @@ Then, for each mapped call of the run, the **latest attempt** decides (below).
 In that mode `required` can only end the stream with `LevyrailGateError` after the text. Each
 README says so, and recommends buffered output where "never shown as done" matters (rule 10).
 
+**A framework pause** (amended 25/12/2026). A pause raised inside a mapped tool by the framework
+itself (LangGraph's `interrupt()`, recognized by the framework's own error name: `GraphInterrupt`,
+`NodeInterrupt`, `GraphDrained`; any other exception stays `tool_failed`) is not a failure:
+
+- **The entry stays without an outcome.** The run handle shows it as `READING` with no
+  `verification_id`, the state of a call still running, and the gate does not pass while it is
+  there. A run that ends paused, or whose pause is cancelled, ends with that entry; the gate's
+  result lists it as `READING`, as it lists every call with its state.
+- **Only the identical call takes its place:** the same tool, call id and exact arguments, compared
+  as the repeat guard compares them (below). That call replaces the entry and the repeat guard does
+  not refuse it; any other call meets the repeat guard as before. A resume with edited arguments
+  is another call, so the paused entry stays and the gate keeps failing for that run.
+- **A write before the pause happens twice.** On resume LangGraph runs the tool again from its
+  start, so a write the tool made before `interrupt()` runs a second time, and the wrapper cannot
+  tell. Rule 5 concerns Levyrail's own resends, but the risk is the same, so each README says:
+  call `interrupt()` before any write in the tool.
+
+A name alone can be copied: the paused entry still never passes the gate, but the identical call
+may run again.
+
 **Fixing a `MISMATCH`, and later attempts.** A verification's verdict is written once (ADR-032
 §3.3), so the same attempt can never change. When the gate does not pass, it verifies each
 non-`VERIFIED` call **once more per round**, with `attempt + 1` (a new key):
@@ -241,9 +278,12 @@ non-`VERIFIED` call **once more per round**, with `attempt + 1` (a new key):
   not supersede the most recent earlier verdict from the server: that verdict stays the deciding
   outcome, and the failed attempt is kept in the call's history. So `onNoVerdict: open` can never
   turn a stored `NOT_FOUND` or `MISMATCH` into a pass. A call whose last attempt ended
-  `NOT_CHECKED` with a reason other than `levyrail_unavailable` (for example `quota_exceeded`,
+  `NOT_CHECKED` with a reason other than `levyrail_unavailable` and `rate_limited` (for example `quota_exceeded`,
   `rejected`, `tool_failed` or `map_error`) is not attempted again; this narrows "once more per
   round" above.
+- **`minVerified` counts verified calls, not objects.** Creating a page and then updating it are two
+  writes on one object: two verified calls count as two, also when the server marks the second as a
+  duplicate (`duplicate_of`, ADR-032). `minVerified: 2` therefore does not prove that two objects exist.
 - **Evidence counts once toward `minVerified`.** The same write replayed (same call id, same tool,
   and arguments with equal RFC 8785 canonical JSON), or two entries that share one verification id,
   count once, under the first entry's verification id; two different writes behind a reused call
@@ -290,6 +330,10 @@ After each mapped call the wrapper adds one line to the tool's result:
   holds through ADR-032), and does not wait for the signature. The developer reads the signed
   receipt later with `getVerification()`.
 - **No URL:** ADR-032's answer carries no page URL, so the line carries only the id.
+- **A refusal says what is wrong** (amended 28/12/2026), for example
+  `Levyrail refused the check (422 invalid_payload: invalid_parent)`. The first word is shown only when
+  it has the shape of a code (`[a-z][a-z0-9_]{0,63}`), the second only when it is up to six words of
+  letters joined by underscores, so no key and no sentence fits.
 - **No customer content:** only the type, the verdict, the phrase and the id. Every line that is
   not `VERIFIED` ends with the gate's sentence for its state (§2.4).
 
@@ -333,13 +377,13 @@ framework package then runs the same cases through its wrapping.
    the gate.
 6. **`READING`:** a `202` leaves the call `READING`, and the gate's `GET` then gives the verdict.
 7. **A failed send:** a network failure is retried with the same key, and the tool runs once.
-   Retries spent give `NOT_CHECKED` / `levyrail_unavailable`, and both `onNoVerdict` modes behave as
+   Retries spent on an outage give `NOT_CHECKED` / `levyrail_unavailable`, and both `onNoVerdict` modes behave as
    §2.3 says.
 8. **No verdict:** each of `400 validation_failed`, `401`, `403 forbidden_scope`, `404` (a wrong
    `account` from the run context), `409 idempotency_key_mismatch`, `422` (`invalid_since`,
-   `object_required`, `sandbox_not_verifiable`), `429 quota_exceeded` and an unlisted status gives
-   `NOT_CHECKED` with its reason, and `rejected` never passes the gate. A reused `runId` in a new
-   process sends a new key. `after()` never throws into the tool.
+   `object_required`, `sandbox_not_verifiable`), `429 quota_exceeded`, `429 rate_limited` and an unlisted status gives
+   `NOT_CHECKED` with its reason, and `rejected`, `quota_exceeded` and `rate_limited` never pass the gate. A reused
+   `runId` in a new process sends a new key. `after()` never throws into the tool.
 9. **The map:** a throwing `expected` gives `map_error` and no `POST`. A tool that threw gives no
    `POST` and `tool_failed`.
 10. **`unmapped: "block"`:** an unmapped tool is refused before it runs; a `readOnly` tool runs.
@@ -351,13 +395,13 @@ framework package then runs the same cases through its wrapping.
 14. **`since` and the key:** `since` is `before`'s time minus `sinceMarginMs`, with three fraction
     digits in UTC. The key is `lr-va-` plus 64 hex characters, and a new attempt changes it.
 15. **The fields:** `external.source` matches the package. `external.action_id` is the framework's
-    tool-call id, or a UUID when that id is not 1–255 printable ASCII.
+    tool-call id, or a UUID when that id is not 1–255 printable ASCII characters with no space (`!` to `~`).
 16. **No content:** the model's line holds no tool argument or result content (a canary title never
     appears). No request carries an org, client or agent id.
 17. **Streaming:** with streamed output, `required` ends with `LevyrailGateError` after the text.
 18. **A failed attempt keeps the verdict:** a stored `NOT_FOUND`, `MISMATCH`, `PENDING` or
-    `UNVERIFIABLE` whose next attempt ends `NOT_CHECKED` (`levyrail_unavailable` or
-    `quota_exceeded`) still fails the gate under `onNoVerdict: open`.
+    `UNVERIFIABLE` whose next attempt ends `NOT_CHECKED` (`levyrail_unavailable`,
+    `quota_exceeded` or `rate_limited`) still fails the gate under `onNoVerdict: open`.
 19. **Evidence once:** the same write replayed counts once toward `minVerified`; two entries with one
     verification id count once; two different writes behind a reused call id count twice. A `GET`
     answer with another `verification_id` than the one asked for is ignored, and the call stays
@@ -406,7 +450,8 @@ put:
 2. **`minVerified`'s default:** `1` (proposed: "no done without a verified write"), or `0`, which
    lets a run with no mapped write pass.
 3. **`onNoVerdict`'s default:** `closed` (proposed: no verdict, no done), or `open`, so a Levyrail
-   outage or a spent quota never stops a customer's run.
+   outage or a spent quota never stops a customer's run (every `429` was taken out of `open` on
+   28/12/2026, §2.3).
 4. **Python's packaging:** extras of the one `levyrail` package (proposed), or separate PyPI
    packages.
 5. **Who builds the Python packages:** C3, or the owner the coordinator names (7886360251 says

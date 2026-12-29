@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { actionTypeWords, hasTypeWords } from "./action-type-words.js";
 import type { ActionStatus } from "./levyrail-api.js";
 import type { PlannedApi } from "./planned.js";
 import { Link } from "./router.js";
@@ -64,6 +65,16 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
   const [load, setLoad] = useState<Load>("loading");
   // Only the latest request may write: an answer to an earlier filter is dropped.
   const latest = useRef(0);
+  // "Show all states" sends the focus to the State filter it changed, before the button unmounts.
+  const stateFilter = useRef<HTMLSelectElement>(null);
+  // An answer that lands after the page has gone is dropped: setting state then reaches for a
+  // window that may be gone (as ApiKeys, C11 run 51778758381).
+  useEffect(
+    () => () => {
+      latest.current++;
+    },
+    [],
+  );
 
   const fetchPage = useCallback(
     (authorization: string, from: string | null) => {
@@ -144,6 +155,7 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
         <label>
           State
           <select
+            ref={stateFilter}
             value={state}
             onChange={(e) => {
               setState(e.target.value);
@@ -184,7 +196,7 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
         // `lr-scroll-cue`: wider than its card (a 768px tablet), an edge shadow says it scrolls.
         <table
           role="table"
-          className="cards lr-scroll-cue"
+          className="cards lr-scroll-cue action-queue"
           tabIndex={0}
           aria-labelledby="approvals-title"
         >
@@ -209,9 +221,17 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
               <tr role="row" key={a.action_id}>
                 <td role="cell" data-label="Action">
                   <Link className="go" rowLink to={`/actions/${encodeURIComponent(a.action_id)}`}>
-                    {a.type}
+                    {actionTypeWords(a.type)}
                   </Link>
-                  {isSandbox(a) && ` · ${SANDBOX}`}
+                  {hasTypeWords(a.type) ? (
+                    // The exact type on its own line, the sandbox mark with it (C12 8064769961).
+                    <span className="row-type-raw">
+                      {a.type}
+                      {isSandbox(a) && ` · ${SANDBOX}`}
+                    </span>
+                  ) : (
+                    isSandbox(a) && ` · ${SANDBOX}`
+                  )}
                 </td>
                 <td role="cell" data-label="Site">
                   {a.site_id ?? "none"}
@@ -287,6 +307,23 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           <p>
             {cursor === null ? "No actions." : "No matching actions among those loaded so far."}
           </p>
+          {cursor === null && state !== "" && !firstRun && (
+            // One state chosen and nothing in it: say which, and offer the way out (C12 nit 3).
+            <p>
+              No action is “{statusLabel(state)}”.{" "}
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setState("");
+                  keepState("");
+                  stateFilter.current?.focus();
+                }}
+              >
+                Show all states
+              </Button>
+            </p>
+          )}
           {firstRun && (
             // Nothing waiting (or nothing at all) points to the way in. The page opens on PENDING,
             // so an empty list does not say the workspace is new, and the API does not say whether

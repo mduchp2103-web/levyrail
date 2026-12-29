@@ -1,7 +1,8 @@
 import { type Context, Hono } from "hono";
 import { connectorKeyFromEnv } from "@levyrail/db";
-import type { Env } from "./auth.js";
+import { type Env, credentialLimit } from "./auth.js";
 import { ipRateLimit } from "./auth/rate-limit.js";
+import { inFlightLimit } from "./in-flight-limit.js";
 import { registerE2eOutboxRoute } from "./auth/e2e-outbox.js";
 import {
   providersOn,
@@ -16,12 +17,20 @@ import {
 import { registerSessionRoutes, sessionTagOnAnswers } from "./auth/session.js";
 import { registerMagicLinkRequest, registerSignInDisabled } from "./auth/magic-link.js";
 import { registerMagicLinkVerify } from "./auth/magic-link-verify.js";
+import { registerSignInCodeVerify } from "./auth/sign-in-code-verify.js";
 import { type ApiDeps, killSwitchBudgetMs } from "./deps.js";
 import { problemResponse } from "./problems.js";
 import { ERRORS_HEADER, ErrorCounter } from "./error-counter.js";
+import { SIGNIN_CODE_HEADER, SignInCodeCounter } from "./signin-code-counter.js";
+import { noStoreUnderV1 } from "./no-store.js";
+import { withSecurityHeaders } from "./security-headers.js";
 import { registerReadyRoute } from "./ready.js";
 import { registerActionWriteRoutes } from "./routes/actions.js";
 import { registerActionReadRoutes } from "./routes/actions-read.js";
+import { registerConfirmationRequestRoutes } from "./routes/confirmation-requests.js";
+import { registerConfirmationRoutes } from "./routes/confirmations.js";
+import { registerConfirmationEmailRoutes } from "./routes/confirmation-email.js";
+import { registerEvidencePackRoutes } from "./routes/evidence-pack.js";
 import { registerUndoRoute } from "./routes/undo.js";
 import { registerVerificationRoutes, verifySyncBudgetMs } from "./routes/verifications.js";
 import { registerExecutionResultRoute } from "./routes/execution-result.js";
@@ -34,6 +43,7 @@ import { registerKillSwitchRoutes } from "./routes/kill-switch.js";
 import { registerAnomalyRoutes } from "./routes/anomaly.js";
 import { boundedKeyCheckGet, registerConnectorRoutes } from "./routes/connectors.js";
 import { registerPublicationRoute } from "./routes/publication.js";
+import { registerVerificationPublicationRoute } from "./routes/verification-publication.js";
 import { registerConnectOAuthRoutes } from "./routes/connect-oauth.js";
 import { registerWalletRoutes } from "./routes/wallets.js";
 import { registerChatRoutes } from "./routes/chat.js";
@@ -44,6 +54,7 @@ import { registerEmailCheckRoutes } from "./routes/email-checks.js";
 import { registerNotificationSettingsRoutes } from "./routes/notification-settings.js";
 import { registerPolicyPreviewRoutes } from "./routes/policy-preview.js";
 import { registerOnboardingRoutes } from "./routes/onboarding.js";
+import { registerOwnerRoutes } from "./routes/owner.js";
 import { registerAgentVerifiedRateRoutes } from "./routes/agents-verified-rate.js";
 import { registerReportBrandingRoutes } from "./routes/report-branding.js";
 import { registerWebhookDeliveryRoutes } from "./routes/webhook-deliveries.js";
@@ -52,8 +63,12 @@ import { registerReportExportRoutes } from "./routes/report-export.js";
 import { registerClientRoutes } from "./routes/clients.js";
 import { registerReportRoutes } from "./routes/report.js";
 import { registerPlanReservationRoute } from "./routes/plan-reservations.js";
+import { publicCheckBudgetMs, registerPublicCheckRoutes } from "./routes/public-checks.js";
+import { registerConfirmationLinkRoutes } from "./routes/confirmation-link.js";
 import { registerPublicReceiptRoute } from "./routes/public-receipt.js";
+import { registerPublicVerificationRoute } from "./routes/public-verification.js";
 import { registerAnchorAddressesRoute } from "./routes/anchor-addresses.js";
+import { registerPublicAnchorsRoutes } from "./routes/public-anchors.js";
 import { registerPublicOpenApiRoute } from "./routes/openapi-public.js";
 import { registerReceiptKeysRoute } from "./routes/receipt-keys.js";
 import { registerMailchimpConnectRoute } from "./mailchimp-connect/routes.js";
@@ -66,6 +81,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   const app = new Hono<Env>();
   const timeoutMs = deps.timeoutMs ?? 10_000;
   const errorCounter = deps.errorCounter ?? new ErrorCounter();
+  const signInCodeCounter = deps.signInCodeCounter ?? new SignInCodeCounter();
 
   // Outermost, so it sees the answer that leaves: unexpected server errors of the last five
   // minutes, shown on /ready for the probe (issue #302). A 503 is not counted here: routes send it
@@ -74,9 +90,46 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   // counted where it is made, below.
   app.use("*", async (c: Context<Env>, next) => {
     await next();
-    if (c.req.path === "/ready") c.res.headers.set(ERRORS_HEADER, String(errorCounter.count()));
-    else if (c.res.status >= 500 && c.res.status !== 503) errorCounter.record();
+    if (c.req.path === "/ready") {
+      c.res.headers.set(ERRORS_HEADER, String(errorCounter.count()));
+      c.res.headers.set(SIGNIN_CODE_HEADER, String(signInCodeCounter.count()));
+    } else if (c.res.status >= 500 && c.res.status !== 503) errorCounter.record();
   });
+
+  // The security headers on every answer that does not set its own (finding X3). Inside the
+  // counter above and outside every other middleware, so the 503 of the time budget and of the
+  // closed gate carry them too.
+  app.use("*", async (c: Context<Env>, next) => {
+    await next();
+    // Assigned only when a copy was made: under `serve()` the lightweight `Response` loses the headers
+    // set in place before (RateLimit-*, Levyrail-Session) when `c.res` is assigned (review of #2271).
+    const out = withSecurityHeaders(c.res);
+    if (out !== c.res) c.res = out;
+  });
+
+  // ADR-005 §17: nothing under /v1 is stored by a cache unless its route says so. Same layer as the
+  // security headers, so the refusals and the 503s of the layers below carry it too.
+  app.use("*", noStoreUnderV1());
+
+  // ADR-005 §16 (L2-1): a ceiling on requests in flight, outside the time budget and every limiter,
+  // so that a refusal for load costs no database call and no counter write; a body is received first (point 6).
+  if (deps.maxInFlight !== undefined) {
+    const logger = deps.logger;
+    app.use(
+      "*",
+      inFlightLimit({
+        max: deps.maxInFlight,
+        ...(deps.bodyDeadlineMs === undefined ? {} : { bodyDeadlineMs: deps.bodyDeadlineMs }),
+        ...(logger === undefined
+          ? {}
+          : {
+              log: (m: string) => {
+                logger.error(m);
+              },
+            }),
+      }),
+    );
+  }
 
   // An answer to a live session names that session (`Levyrail-Session`, ADR-005 §9), whatever its
   // status: outside the time budget below, so the 503 of a request that ran out of time carries
@@ -95,7 +148,14 @@ export function createApp(deps: ApiDeps): Hono<Env> {
         ? setterBudgetMs
         : c.req.method === "POST" && c.req.path === "/v1/verifications"
           ? verifySyncBudgetMs(deps, timeoutMs)
-          : timeoutMs;
+          : c.req.method === "POST" && c.req.path === "/public/checks"
+            ? publicCheckBudgetMs(deps, timeoutMs)
+            : timeoutMs;
+    // The start of the request, for the steps that use part of the budget (ADR-005 §19).
+    (c as unknown as { set(key: string, ms: unknown): void }).set(
+      "requestStartedAt",
+      performance.now(),
+    );
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<"late">((resolve) => {
       timer = setTimeout(() => {
@@ -169,7 +229,17 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   if (deps.auth !== undefined) {
     if ("disabled" in deps.auth) registerSignInDisabled(app as unknown as Hono);
     else {
-      registerMagicLinkRequest(app as unknown as Hono, deps.auth);
+      // The key of the sign-in code is derived from the session secret (ADR-005b §2.1). Only where
+      // the code is switched on (LEVYRAIL_SIGNIN_CODE_ENABLED, default off) and its verify route
+      // exists too: a code that no route accepts is never sent, whatever the caller passed in.
+      const requestDeps = { ...deps.auth };
+      Reflect.deleteProperty(requestDeps, "signInCodeSecret");
+      registerMagicLinkRequest(app as unknown as Hono, {
+        ...requestDeps,
+        ...(deps.session === undefined || deps.auth.verify?.signInCode !== true
+          ? {}
+          : { signInCodeSecret: deps.session.sessionSecret }),
+      });
       const verify = deps.auth.verify;
       if (verify !== undefined) {
         // The session secret signs the cookie the route sets: no secret, no route (ADR-005 §2.3).
@@ -177,7 +247,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
           throw new RangeError(
             "the verify route needs the session secret (LEVYRAIL_SESSION_SECRET)",
           );
-        registerMagicLinkVerify(app as unknown as Hono, {
+        const verifyDeps = {
           authDb: deps.auth.authDb,
           db: deps.db,
           sessionSecret: deps.session.sessionSecret,
@@ -185,6 +255,9 @@ export function createApp(deps: ApiDeps): Hono<Env> {
           ...(deps.auth.trustedProxyHops === undefined
             ? {}
             : { trustedProxyHops: deps.auth.trustedProxyHops }),
+          ...(deps.auth.clientAddress === undefined
+            ? {}
+            : { clientAddress: deps.auth.clientAddress }),
           ...(verify.verifyIpPerHour === undefined
             ? {}
             : { verifyIpPerHour: verify.verifyIpPerHour }),
@@ -196,7 +269,12 @@ export function createApp(deps: ApiDeps): Hono<Env> {
           ...(deps.auth.socketAddress === undefined
             ? {}
             : { socketAddress: deps.auth.socketAddress }),
-        });
+        };
+        registerMagicLinkVerify(app as unknown as Hono, verifyDeps);
+        // The six-digit code of the same e-mail (ADR-005b): the same settings, the same IP bucket,
+        // and only while it is switched on, together with the e-mail text above.
+        if (verify.signInCode === true)
+          registerSignInCodeVerify(app as unknown as Hono, verifyDeps, signInCodeCounter);
       }
     }
   }
@@ -213,6 +291,8 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   // ADR-022 §4: one route, own gate (the human check); it answers 503 until that check is configured.
   if (deps.planReservations !== undefined)
     registerPlanReservationRoute(app as unknown as Hono, deps.planReservations);
+  // ADR-038: the check of a public page without an account; dark unless LEVYRAIL_PUBLIC_CHECK is `on`.
+  if (deps.publicChecks !== undefined) registerPublicCheckRoutes(app, deps.publicChecks);
   if (deps.e2eOutbox !== undefined) registerE2eOutboxRoute(app, deps.e2eOutbox);
   // The same secret and the same gate as the outbox; it also needs the per-IP settings it reports on.
   if (deps.e2eOutbox !== undefined && deps.rateLimit !== undefined)
@@ -220,6 +300,9 @@ export function createApp(deps: ApiDeps): Hono<Env> {
       secret: deps.e2eOutbox.secret,
       ipHashKey: deps.rateLimit.ipHashKey,
       trustedProxyHops: deps.rateLimit.trustedProxyHops ?? 0,
+      ...(deps.rateLimit.clientAddress === undefined
+        ? {}
+        : { clientAddress: deps.rateLimit.clientAddress }),
       ...(deps.rateLimit.socketAddress === undefined
         ? {}
         : { socketAddress: deps.rateLimit.socketAddress }),
@@ -230,6 +313,9 @@ export function createApp(deps: ApiDeps): Hono<Env> {
       secret: deps.clientAddressDiag.secret,
       ipHashKey: deps.rateLimit.ipHashKey,
       trustedProxyHops: deps.rateLimit.trustedProxyHops ?? 0,
+      ...(deps.rateLimit.clientAddress === undefined
+        ? {}
+        : { clientAddress: deps.rateLimit.clientAddress }),
       ...(deps.rateLimit.socketAddress === undefined
         ? {}
         : { socketAddress: deps.rateLimit.socketAddress }),
@@ -238,6 +324,9 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerActionReadRoutes(app, deps);
   registerUndoRoute(app, deps);
   registerVerificationRoutes(app, deps);
+  registerEvidencePackRoutes(app, deps);
+  registerConfirmationRequestRoutes(app, deps);
+  registerConfirmationRoutes(app, deps);
   registerExecutionTokenRoute(app, deps);
   registerExecutionResultRoute(app, deps);
   registerResolutionRoute(app, deps);
@@ -248,6 +337,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerAnomalyRoutes(app, deps);
   registerConnectorRoutes(app, deps);
   registerPublicationRoute(app, deps);
+  registerVerificationPublicationRoute(app, deps);
   // The connect buttons (ADR-011 §2.5): the session gate, sealing key and reader of the connector
   // routes (their defaults when `connectors` is not passed).
   if (deps.connectOAuth !== undefined) {
@@ -313,10 +403,14 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerPolicyPreviewRoutes(app, deps);
   registerReportRoutes(app, deps);
   registerOnboardingRoutes(app, deps);
+  if (deps.owner !== undefined) registerOwnerRoutes(app, deps, deps.owner);
   registerAgentVerifiedRateRoutes(app, deps);
   registerPublicReceiptRoute(app, deps);
+  registerPublicVerificationRoute(app, deps);
+  registerConfirmationLinkRoutes(app, deps);
   registerReceiptKeysRoute(app, deps);
   registerAnchorAddressesRoute(app, deps);
+  registerPublicAnchorsRoutes(app, deps);
   registerPublicOpenApiRoute(app);
   if (deps.branding !== undefined) registerReportBrandingRoutes(app, deps, deps.branding);
   // The audit export reads and records through its store only (ADR-027 §2.7).
@@ -329,6 +423,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   if (deps.clients !== undefined) registerClientRoutes(app, deps, deps.clients);
   // E-mail checks send mail: they exist only with a sender and the dashboard origin (§4.15).
   if (deps.emailChecks !== undefined) registerEmailCheckRoutes(app, deps, deps.emailChecks);
+  registerConfirmationEmailRoutes(app, deps, deps.confirmationEmail);
   // Self-service API keys are session only (ADR-005 §2.9): they exist with the session routes.
   if (deps.session !== undefined)
     registerApiKeyRoutes(app as unknown as Hono, {
@@ -336,6 +431,17 @@ export function createApp(deps: ApiDeps): Hono<Env> {
       sessionSecret: deps.session.sessionSecret,
       ...(deps.apiKey === undefined ? {} : { apiKey: deps.apiKey }),
       ...(deps.maxLiveKeys === undefined ? {} : { maxLiveKeys: deps.maxLiveKeys }),
+      credentialLimit: (bucket) => credentialLimit(deps, bucket),
+      ...(deps.timeoutMs === undefined ? {} : { timeoutMs: deps.timeoutMs }),
+      ...(deps.logger?.info === undefined
+        ? {}
+        : {
+            logger: {
+              info: (message: string) => {
+                deps.logger?.info?.(message);
+              },
+            },
+          }),
     });
 
   app.notFound((c) => problemResponse(c, "not_found"));

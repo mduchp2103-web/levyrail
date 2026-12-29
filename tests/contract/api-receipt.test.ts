@@ -3074,7 +3074,9 @@ describe("review 5: the plan of a generic action is what its snapshot declares (
     expect(planned([], plainSnapshot)).toBe(true);
     expect(planned(["http_check"], checkedSnapshot)).toBe(true);
     expect(planned(["http_check"], { ...plainSnapshot })).toBe(false);
-    expect(planned([], checkedSnapshot)).toBe(false);
+    // an eligible check (ADR-006 §7.2 item 1: the action's own host name, named content)
+    const onTarget = { ...declaredCheck, url: "https://api.example.com/orders/1234" };
+    expect(planned([], snapshotOf({ ...request, verification: onTarget }))).toBe(false);
     expect(planned(["rest_readback"], plainSnapshot)).toBe(false);
   });
 

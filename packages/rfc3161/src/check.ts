@@ -25,6 +25,12 @@ export type CheckTimestampResult =
       /** The `TimeStampToken` DER (a CMS `ContentInfo`), at most 16 KiB, exactly as sent. */
       token: Uint8Array;
       genTime: Date;
+      /**
+       * `genTime` exactly as the token writes it, `YYYYMMDDHHMMSS[.f]Z` (DER GeneralizedTime): `genTime`
+       * is cut to milliseconds, this text keeps every fraction digit. It is not normalised (trailing zeros,
+       * up to nine digits, as the parse accepts): a caller that stores it refuses what it cannot hold.
+       */
+      genTimeText: string;
       /** The signer certificate's subject, RFC 4514, printable ASCII (`\XX` escapes), at most 256 characters. */
       tsa: string;
     }
@@ -39,6 +45,28 @@ function parseAnchors(pem: string) {
     ders.push(new Uint8Array(Buffer.from((match[1] ?? "").replace(/\s+/g, ""), "base64")));
   }
   return loadCertificates(ders);
+}
+
+/**
+ * True when `pem` holds at least one certificate block, every `-----BEGIN`/`-----END` marker belongs to one, and
+ * every block is a certificate the check reads
+ * (the same parse as an answer's anchors). For a caller's set-up: an anchor it cannot read would make
+ * every answer `untrusted_tsa`, each a paid attempt.
+ */
+export function trustAnchorsReadable(pem: string): boolean {
+  const blocks = [...pem.matchAll(PEM_BLOCK)];
+  // a marker outside a matched block is a block the check would skip: cut, empty or not base64
+  const rest = pem.replace(PEM_BLOCK, "");
+  return (
+    blocks.length > 0 &&
+    !rest.includes("-----BEGIN") &&
+    !rest.includes("-----END") &&
+    blocks.every(
+      (m) =>
+        loadCertificate(new Uint8Array(Buffer.from((m[1] ?? "").replace(/\s+/g, ""), "base64"))) !==
+        undefined,
+    )
+  );
 }
 
 /**
@@ -73,7 +101,7 @@ function check(response: Uint8Array, expect: CheckTimestampExpectation): CheckTi
     // ADR-035 §3.4: the subject of the signer certificate, or no stamp is recorded
     const tsa = subjectText(signer.der);
     if (tsa === undefined) return { ok: false, reason: "malformed_token" };
-    return { ok: true, token: answer.token, genTime: answer.genTime, tsa };
+    return { ok: true, token: answer.token, genTime: answer.genTime, genTimeText: answer.genTimeText, tsa }; // prettier-ignore
   } catch {
     // a structure the libraries cannot read after the walk of checks 1–6 accepted it
     return { ok: false, reason: "malformed_token" };

@@ -129,6 +129,43 @@ const sortedChains = (chains: readonly { chain: string }[]): boolean =>
 /** The length of an RFC 9162 inclusion path in a tree whose size is a power of two. */
 const pathLength = (treeSize: number): number => Math.log2(treeSize);
 
+/** The keys every anchor entry schema shares after its labels (ADR-023 §4.1). */
+const entryShape = {
+  period: Period,
+  tree_size: z.number().int().min(MIN_ANCHOR_TREE_SIZE).max(MAX_ANCHOR_TREE_SIZE),
+  leaf_index: z
+    .number()
+    .int()
+    .min(0)
+    .max(MAX_ANCHOR_TREE_SIZE - 1),
+  /** The leaf's secret 32-byte salt (§2.1), served only in its own receipt's or confirmation's entry. */
+  salt: Hex32,
+  path: z.array(Hex32).max(20),
+  root: Hex32,
+  /** Sorted by `chain`, byte by byte; one entry per chain. */
+  chains: z.array(AnchorChainEntry).min(1).max(ANCHOR_CHAINS.length),
+  /** The day's timestamp (ADR-035 §3.4); absent while the authority is off. */
+  timestamp: AnchorTimestamp.optional(),
+};
+
+type AnchorEntryFields = z.infer<z.ZodObject<typeof entryShape>>;
+
+/** The checks every anchor entry schema shares (ADR-023 §2.2, §4.1). */
+const checkEntry = (a: AnchorEntryFields, ctx: z.RefinementCtx): void => {
+  const fail = (path: string, message: string) => {
+    ctx.addIssue({ code: "custom", message, path: [path] });
+  };
+  if ((a.tree_size & (a.tree_size - 1)) !== 0)
+    fail("tree_size", "tree_size is a power of two (ADR-023 §2.2)");
+  else if (a.path.length !== pathLength(a.tree_size))
+    fail("path", "the path has the RFC 9162 length for this tree size");
+  if (a.leaf_index >= a.tree_size) fail("leaf_index", "leaf_index is below tree_size");
+  if (!sortedChains(a.chains)) fail("chains", "chains are sorted by chain, one entry each");
+  if (!oneKind(a.chains.map((c) => c.chain)))
+    fail("chains", "test networks only or mainnets only, never both");
+  if (!realDate(a.period)) fail("period", "a date that exists");
+};
+
 /**
  * One signature's place in a batch (ADR-023 §4.1), `levyrail.receipt_anchor.v1`. `receipt_version`
  * and `kid` are labels that point at the matching entry of `signatures[]`; a verifier refuses an
@@ -140,38 +177,29 @@ export const ReceiptAnchor = z
     schema: z.literal("levyrail.receipt_anchor.v1"),
     receipt_version: z.number().int().min(1),
     kid: ReceiptKid,
-    period: Period,
-    tree_size: z.number().int().min(MIN_ANCHOR_TREE_SIZE).max(MAX_ANCHOR_TREE_SIZE),
-    leaf_index: z
-      .number()
-      .int()
-      .min(0)
-      .max(MAX_ANCHOR_TREE_SIZE - 1),
-    /** The leaf's secret 32-byte salt (§2.1), served only in this receipt's own entry. */
-    salt: Hex32,
-    path: z.array(Hex32).max(20),
-    root: Hex32,
-    /** Sorted by `chain`, byte by byte; one entry per chain. */
-    chains: z.array(AnchorChainEntry).min(1).max(ANCHOR_CHAINS.length),
-    /** The day's timestamp (ADR-035 §3.4); absent while the authority is off. */
-    timestamp: AnchorTimestamp.optional(),
+    ...entryShape,
   })
   .strict()
-  .superRefine((a, ctx) => {
-    const fail = (path: string, message: string) => {
-      ctx.addIssue({ code: "custom", message, path: [path] });
-    };
-    if ((a.tree_size & (a.tree_size - 1)) !== 0)
-      fail("tree_size", "tree_size is a power of two (ADR-023 §2.2)");
-    else if (a.path.length !== pathLength(a.tree_size))
-      fail("path", "the path has the RFC 9162 length for this tree size");
-    if (a.leaf_index >= a.tree_size) fail("leaf_index", "leaf_index is below tree_size");
-    if (!sortedChains(a.chains)) fail("chains", "chains are sorted by chain, one entry each");
-    if (!oneKind(a.chains.map((c) => c.chain)))
-      fail("chains", "test networks only or mainnets only, never both");
-    if (!realDate(a.period)) fail("period", "a date that exists");
-  });
+  .superRefine(checkEntry);
 export type ReceiptAnchor = z.infer<typeof ReceiptAnchor>;
+
+/**
+ * A confirmation's anchor entry, `levyrail.confirmation_anchor.v1` (ADR-023 §4.1 as amended by
+ * ADR-034's signing amendment): its labels are `confirmation_id` and `kid`. `[]` until confirmation
+ * leaves enter the daily batch.
+ */
+export const ConfirmationAnchor = z
+  .object({
+    schema: z.literal("levyrail.confirmation_anchor.v1"),
+    confirmation_id: z
+      .string()
+      .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
+    kid: ReceiptKid,
+    ...entryShape,
+  })
+  .strict()
+  .superRefine(checkEntry);
+export type ConfirmationAnchor = z.infer<typeof ConfirmationAnchor>;
 
 /**
  * Only the action's own anchor entries, in the order of `signatures[]` (ADR-023 §4.1). `[]` means
