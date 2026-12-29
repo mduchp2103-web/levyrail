@@ -130,6 +130,12 @@ function UtcTime({ at }: { at: string }) {
   return <time dateTime={at}>{absoluteUtc(at)}</time>;
 }
 
+/** The UTC date of an instant only ("29 Dec 2026"): ADR-020 §13 item 2 shows no time of an undo. */
+function UtcDate({ at }: { at: string }) {
+  const text = absoluteUtc(at);
+  return <time dateTime={at}>{text.slice(0, text.indexOf(","))}</time>;
+}
+
 type State =
   | { readonly kind: "loading" }
   | { readonly kind: "missing" }
@@ -296,7 +302,7 @@ export function PublicReceiptPage({
           what was done. Unsigned, so it names only the date of the verified undo. */}
       {undoneAt !== null && (
         <p className="public-receipt-undone">
-          Undone on <UtcTime at={undoneAt} />; Levyrail verified the undo. This receipt shows what
+          Undone on <UtcDate at={undoneAt} />; Levyrail verified the undo. This receipt shows what
           was done and checked before it.
         </p>
       )}
