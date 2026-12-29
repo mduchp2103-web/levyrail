@@ -3495,7 +3495,8 @@ an unknown one and a malformed id are the generic `404`.
 
 **Eligible** (read again at every public read): `done`, verdict `VERIFIED`, not a re-check
 (`rechecks_of` is `null`), signed by a key that is not revoked (with every key revoked the page is the `404`, and the same
-`public_id` answers again once the verification is signed again), and the org's content not erased.
+`public_id` answers again once the verification is signed again), and the org's content not erased;
+for `web.page_contains` also: its retention time has not passed (ADR-038 §2.6).
 Otherwise `"public": true` is `409 not_publishable`, a signature still `"pending"` included. When the database is busy (a lock or statement timeout, a serialisation failure or a
 deadlock), the answer is the retryable `503 service_unavailable` with `Retry-After: 1`, and
 nothing was written. A later
@@ -3521,8 +3522,10 @@ another tenant's: the **same generic `404`**. The body `PublicVerificationV1` is
 | `published_at`                                         | The `occurred_at` of the publishing row that stands (never `since`)                                                          |
 | `host`                                                 | Only for `web.page_contains`, and **not signed** (below)                                                                     |
 
-`host` (ADR-038 §2.5): the host of the checked address, lower case, an IDN in its `xn--` form,
-absent once the address is cleared. The signature covers a hash of the full address, not the host.
+For `web.page_contains`, `object_sha256` is the sha256 of `web:<url>` (ADR-038 §2.5), not of
+`<provider>:<id>`. `host` (ADR-038 §2.5): the host of the checked address, lower case, an IDN in
+its `xn--` form, absent once the address is cleared. The signature covers a hash of the full
+address, not the host.
 
 Never: `external`, `expected`, the object's id or URL (a page check's `host` is the one exception), the account, or any tenant, client, user,
 agent, key or site id. Not in this version: `anchors` (none while anchoring is off, until January
