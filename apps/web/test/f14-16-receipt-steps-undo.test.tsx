@@ -18,7 +18,7 @@ async function page(
   org: string,
   id: string,
   undoes: string | null,
-  statusFails = false,
+  status: "ok" | "fails" | "hangs" = "ok",
 ) {
   const orgs = twoOrgs();
   const a = orgs[index]?.actions[0];
@@ -29,12 +29,14 @@ async function page(
   });
   const fake = createFakeApi(orgs);
   fake.signInAs(org);
-  const api = statusFails
-    ? { ...fake, getAction: () => Promise.reject(new Error("status down")) }
-    : fake;
+  const api =
+    status === "fails"
+      ? { ...fake, getAction: () => Promise.reject(new Error("status down")) }
+      : status === "hangs"
+        ? { ...fake, getAction: () => new Promise<never>(() => undefined) }
+        : fake;
   render(<ReceiptPage api={api} id={id} />);
-  await screen.findByRole("heading", { level: 1 });
-  await screen.findByText("Approval");
+  await screen.findByText("Approval", {}, { timeout: 4000 });
 }
 
 describe.each([
@@ -52,7 +54,11 @@ describe.each([
     expect(screen.queryByText(UNDO_STEP)).toBeNull();
   });
   it("a status that fails to load leaves the receipt as it was", async () => {
-    await page(index, org, id, ORIGINAL, true);
+    await page(index, org, id, ORIGINAL, "fails");
     expect(await screen.findByText("Allowed by policy")).toBeTruthy();
   });
+  it("a status that never answers still lets the receipt show", async () => {
+    await page(index, org, id, ORIGINAL, "hangs");
+    expect(await screen.findByText("Allowed by policy")).toBeTruthy();
+  }, 8000);
 });
