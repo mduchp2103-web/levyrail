@@ -1,10 +1,10 @@
--- R7-9: the orgs take turns in the three mail and chat queues (amends 0102, 0103 and 0172). They were first
+-- R7-9: the orgs take turns in the three mail and chat queues (amends 0200, 0103 and 0172). They were first
 -- in, first out over all orgs, so one org's many alerts held back the one approval another org waits for,
 -- which may expire meanwhile. Now a pass takes the oldest of each org, then the second of each, and so on.
 -- The order of the orgs is drawn anew at each claim: by age, with more waiting orgs than a pass has places,
 -- the oldest queues would take every pass. A client's confirmation mail is claimed one at a time: it is the
--- oldest of the org whose last mail was taken longest ago, an org with none first; a mail that was provably
--- not sent and waits again is not counted as taken. Within an org the oldest is first, as before. What is done with a row, the locks and the grants are those of before (REPLACE).
+-- oldest of the org whose last mail was taken, or ended unsent, longest ago, an org with none first; a mail
+-- that was provably not sent and waits again is not counted. Within an org the oldest is first, as before. What is done with a row, the locks and the grants are those of before (REPLACE).
 CREATE OR REPLACE FUNCTION claim_chat_deliveries(p_limit integer)
 RETURNS TABLE (delivery_id uuid, org_id uuid, kind text, channel text, destination text,
                source_id uuid, prompt_id uuid, action_id uuid, with_buttons boolean, attempt integer)
@@ -64,6 +64,10 @@ BEGIN
                        WHERE n.org_id = d.org_id AND n.channel = d.channel
                          AND n.destination = d.destination AND n.enabled
                          AND d.kind = ANY (n.events)) THEN
+      why := 'destination_gone';
+    ELSIF (SELECT NOT coalesce(bool_or(i.state = 'live'), true) FROM public.chat_identities i
+            WHERE i.org_id = d.org_id AND i.provider = d.channel AND i.destination = d.destination) THEN
+      -- F13-14: this chat was linked to the org, and no link of it is live now.
       why := 'destination_gone';
     END IF;
     IF why IS NOT NULL THEN
@@ -158,13 +162,15 @@ BEGIN
     RAISE EXCEPTION 'claim_confirmation_mail: the SHA-256 of a token' USING ERRCODE = 'check_violation';
   END IF;
   t := pg_catalog.clock_timestamp();
-  SELECT x.* INTO m FROM public.confirmation_request_mails x
-    JOIN (SELECT o.org, (SELECT max(z.claimed_at) FROM public.confirmation_request_mails z
-                          WHERE z.org_id = o.org AND z.status <> 'retry') AS last
-            FROM (SELECT DISTINCT y.org_id AS org FROM public.confirmation_request_mails y
-                   WHERE y.status IN ('pending', 'retry') AND y.next_attempt_at <= t) o) q ON q.org = x.org_id
+  -- MATERIALIZED: once for each org that waits; inlined, it would run again for each of its due mails.
+  WITH w AS MATERIALIZED (
+    SELECT o.org, (SELECT max(greatest(z.claimed_at, z.finished_at)) FROM public.confirmation_request_mails z
+                    WHERE z.org_id = o.org AND z.status <> 'retry') AS last
+      FROM (SELECT DISTINCT y.org_id AS org FROM public.confirmation_request_mails y
+             WHERE y.status IN ('pending', 'retry') AND y.next_attempt_at <= t) o)
+  SELECT x.* INTO m FROM public.confirmation_request_mails x JOIN w ON w.org = x.org_id
    WHERE x.status IN ('pending', 'retry') AND x.next_attempt_at <= t
-   ORDER BY q.last NULLS FIRST, x.next_attempt_at, x.request_id LIMIT 1 FOR UPDATE OF x SKIP LOCKED;
+   ORDER BY w.last NULLS FIRST, x.next_attempt_at, x.request_id LIMIT 1 FOR UPDATE OF x SKIP LOCKED;
   IF NOT FOUND THEN
     RETURN;
   END IF;

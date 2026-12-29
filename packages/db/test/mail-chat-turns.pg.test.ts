@@ -99,13 +99,17 @@ describePg("the turns of the orgs in the mail and chat queues (R7-9, real Postgr
                now() - make_interval(secs => ${ago} - i), now() + interval '1 day', now()
           from generate_series(0, ${n - 1}) i returning id, org_id, created_at)
       insert into confirmation_request_mails (request_id, org_id, next_attempt_at) select id, org_id, created_at from r`); // prettier-ignore
-  /** What the next claim would take, marked as sent now. */
+  /** The org whose mail the next claim takes. It ends that mail: its request is closed. */
   const nextMail = async () => {
+    const before = sql`select request_id from confirmation_request_mails where status = 'failed'`;
+    const seen = (await queryRows<{ request_id: string }>(pgx.admin, before)).map(
+      (r) => r.request_id,
+    );
     await queryRows(pgx.worker, sql`select * from claim_confirmation_mail(${"a".repeat(64)})`);
-    const [m] = await queryRows<{ org: string }>(pgx.admin, sql`select org_id as org from confirmation_request_mails where status = 'failed' and attempt = 0`); // prettier-ignore
-    await raw(sql`update confirmation_request_mails set status = 'sent', attempt = 1, claimed_at = clock_timestamp()
-      where status = 'failed' and attempt = 0`); // prettier-ignore
-    return orgs.indexOf(m?.org ?? "");
+    const got = await queryRows<{ org: string }>(pgx.admin, sql`select org_id as org from confirmation_request_mails
+      where status = 'failed' and not (request_id = any(${`{${seen.join(",")}}`}::uuid[]))`); // prettier-ignore
+    expect(got.length).toBeLessThan(2);
+    return orgs.indexOf(got[0]?.org ?? "");
   };
 
   it("confirmation mails: the orgs come round one after another, whoever is oldest", async () => {
@@ -115,6 +119,14 @@ describePg("the turns of the orgs in the mail and chat queues (R7-9, real Postgr
     const got: number[] = [];
     for (let i = 0; i < 7; i++) got.push(await nextMail());
     expect(got).toEqual([0, 1, 2, 0, 1, 0, 1]);
+  });
+
+  it("confirmation mails: a claim beside 20,000 that wait takes no time of each of them", async () => {
+    await mails(0, 20_000, 30_000);
+    await mails(1, 1, 1);
+    const start = performance.now();
+    expect([await nextMail(), await nextMail()]).toEqual([0, 1]);
+    expect(performance.now() - start).toBeLessThan(5_000); // was minutes: the turn was read again for each mail
   });
 
   it("confirmation mails: one that waits for another try does not count as taken", async () => {
