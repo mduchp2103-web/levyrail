@@ -36,27 +36,34 @@ export const publicCheckInput = z
       .string()
       .min(20)
       .max(2000)
-      .describe("20 to 500 characters of text that a visitor should see on that page"),
+      .describe(
+        "Text that a visitor should see on that page: 20 to 500 characters once runs of white space count as one",
+      ),
   })
   .strict();
 
 const UUID = z.string().regex(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i);
-const Reply = z.object({
-  verification_id: UUID,
-  public_id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
-  state: z.enum(["reading", "done"]),
-  verdict: z.enum(["VERIFIED", "MISMATCH", "NOT_FOUND", "UNVERIFIABLE"]).nullable(),
-  code: z
-    .string()
-    .regex(/^[a-z0-9_]{1,64}$/)
-    .nullable(),
-  retention_until: z.string().regex(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/),
-  page_url: z
-    .string()
-    .max(300)
-    .regex(/^https?:\/\/[A-Za-z0-9.:-]+\/[A-Za-z0-9/_-]*$/)
-    .nullable(),
-});
+const Reply = z
+  .object({
+    verification_id: UUID,
+    public_id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+    state: z.enum(["reading", "done"]),
+    verdict: z.enum(["VERIFIED", "MISMATCH", "NOT_FOUND", "UNVERIFIABLE"]).nullable(),
+    code: z
+      .string()
+      .regex(/^[a-z0-9_]{1,64}$/)
+      .nullable(),
+    retention_until: z.string().regex(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/),
+    page_url: z
+      .string()
+      .max(300)
+      .regex(/^https:\/\/[A-Za-z0-9.-]+\/[A-Za-z0-9/_-]*$/)
+      .nullable(),
+  })
+  // the JSON must not say what the line does not: a verdict only when done, a page only when VERIFIED
+  .refine((r) => (r.state === "done") === (r.verdict !== null))
+  .refine((r) => (r.code !== null) === (r.verdict !== null && r.verdict !== "VERIFIED"))
+  .refine((r) => r.page_url === null || r.verdict === "VERIFIED");
 type Reply = z.infer<typeof Reply>;
 
 export interface PublicCheckAnswer {
@@ -69,6 +76,8 @@ const SAY = "Not confirmed.";
 const UNKNOWN =
   `[levyrail] The answer to the page check was lost. ${SAY} A check may have been made, and its page ` +
   "may be public: do not call this again for the same page; tell the user.";
+/** A refusal that does not say whether the first call was stored. */
+const AMBIGUOUS: ReadonlySet<number> = new Set([408, 409, 425]);
 const refused = (status: number, code: string | null): PublicCheckAnswer => {
   const why =
     status === 404
@@ -146,7 +155,12 @@ export async function checkPublicPage(
     );
     const body = await json(res);
     // a 5xx may come after the check was stored, a 503 too (the route's own rule)
-    if (res.status >= 500) return { line: UNKNOWN, isError: true };
+    if (
+      res.status >= 500 ||
+      AMBIGUOUS.has(res.status) ||
+      (res.ok && res.status !== 201 && res.status !== 202)
+    )
+      return { line: UNKNOWN, isError: true };
     if (res.status !== 201 && res.status !== 202) return refused(res.status, codeOf(body));
     const parsed = Reply.safeParse(body);
     if (!parsed.success) return { line: UNKNOWN, isError: true };

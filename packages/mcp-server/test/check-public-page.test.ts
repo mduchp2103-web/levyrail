@@ -31,7 +31,14 @@ async function run(
   key: string = KEYS[0],
   url: string = SITES[0],
 ) {
-  const sent: { url: string; method: string; auth: string | null; body: unknown }[] = [];
+  const sent: {
+    url: string;
+    method: string;
+    auth: string | null;
+    body: unknown;
+    limited: boolean;
+    redirect: string;
+  }[] = [];
   let clock = 0;
   const server = createServer(createClient({ apiKey: key, baseUrl: BASE }), {
     apiKey: key,
@@ -49,6 +56,8 @@ async function run(
           method: req.method,
           auth: req.headers.get("authorization"),
           body: typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : null,
+          limited: init?.signal instanceof AbortSignal,
+          redirect: req.redirect,
         });
         const next = answers.length > 1 ? answers.shift() : answers[0];
         return next === undefined ? Promise.reject(new Error("none")) : next();
@@ -106,6 +115,8 @@ describe("check_public_page", () => {
         method: "POST",
         auth: `Bearer ${KEYS[n]}`,
         body: { url: SITES[n], contains: TEXT },
+        limited: true,
+        redirect: "error",
       },
     ]);
     expect(r.isError).toBe(false);
@@ -130,8 +141,15 @@ describe("check_public_page", () => {
     expect(r.sent.length).toBeLessThan(16);
     expect(r.text[0]).toContain("Not confirmed");
     // another check's answer is not this one's
-    const other = await run([reply(202, reading), reply(200, { ...base, public_id: "pub_2" })]);
-    expect(other.text[0]).not.toContain("VERIFIED");
+    const others = [
+      reply(200, { ...base, public_id: "pub_2" }),
+      reply(200, { ...base, verification_id: "4f2c9d1e-5b7a-4c80-9a21-0d4e6f8a1b2c" }),
+      reply(404, base),
+    ];
+    for (const other of others)
+      expect((await run([reply(202, reading), other])).text.join()).not.toContain("VERIFIED");
+    // every call has a time limit and follows no redirect with the key
+    expect(r.sent.every((s) => s.limited && s.redirect === "error")).toBe(true);
   });
 
   it.each([
@@ -140,11 +158,19 @@ describe("check_public_page", () => {
     ["a 503", reply(503, {})],
     ["a 504", reply(504, {})],
     ["a 201 of another shape", reply(201, { ok: true })],
+    ["a 200", reply(200, base)],
+    ["a 204", () => Promise.resolve(new Response(null, { status: 204 }))],
+    ["a 409", reply(409, {})],
+    ["VERIFIED with a code", reply(201, { ...base, code: "text" })],
+    ["reading with a verdict", reply(202, { ...base, state: "reading" })],
+    ["a page beside a MISMATCH", reply(201, { ...base, verdict: "MISMATCH", code: "text" })],
+    ["a page that is not https", reply(201, { ...base, page_url: "http://evil.example:80/x" })],
   ])("a lost answer is unknown and the POST is not sent again: %s", async (_n, answer) => {
     const r = await run([answer]);
     expect(r.sent).toHaveLength(1);
     expect(r.isError).toBe(true);
     expect(r.text[0]).toMatch(/may have been made.*do not call this again/);
+    expect(r.text.join()).not.toContain("VERIFIED");
   });
 
   it.each([
