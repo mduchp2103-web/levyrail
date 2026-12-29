@@ -710,6 +710,21 @@ C1's migration, with RLS on each table (rule 2) and a two-tenant test:
 - **Erasure:** an org's erasure removes `payload`, `external` and any snapshot. The hashes, verdicts and
   signatures stay, as for actions.
 
+### 3.10 The order of the verification queue (C-6, proposed 29/12/2026, needs maintainer approval)
+
+- **The rule:** due `verify_only` jobs are claimed **by organisation in turn**, not strictly by
+  `run_after`. Each claim serves first the organisations whose last claimed job is oldest (an
+  organisation never served first), one job each per round, that organisation's oldest due job
+  first; rounds repeat until the claim's limit. One organisation's backlog, or checks that never
+  answer, can then delay every other organisation by at most one job per round.
+- **What is stored:** the time of each organisation's last claim, per queue (`org_claim_turns`,
+  lane `verification`), written by the claim in its own transaction. It is not content: it holds
+  no id of a verification and is kept on erasure as the org row is.
+- **Unchanged:** the lease, the give-up after five claims, the public checks' own lane (ADR-038
+  §2.7), and the order of one organisation's own jobs.
+- **Later:** the chat, signing, anchor and mail queues (R7-9) may use the same table with a lane
+  of their own, each by its own ADR line.
+
 ## 4. Hard rules
 
 - **Rule 1:** no money moves. The quota counts calls, never amounts.
