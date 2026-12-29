@@ -58,7 +58,7 @@ ALTER TABLE "person_recovery_codes" ADD CONSTRAINT "person_recovery_codes_totp_s
 ALTER TABLE "person_totp" ADD CONSTRAINT "person_totp_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "two_step_pending" ADD CONSTRAINT "two_step_pending_org_id_organizations_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "two_step_pending" ADD CONSTRAINT "two_step_pending_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "two_step_pending" ADD CONSTRAINT "two_step_pending_session_id_sessions_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."sessions"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "two_step_pending" ADD CONSTRAINT "two_step_pending_session_id_sessions_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."sessions"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "two_step_pending" ADD CONSTRAINT "two_step_pending_user_same_org" FOREIGN KEY ("user_id","org_id") REFERENCES "public"."users"("id","org_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "person_recovery_codes_totp_idx" ON "person_recovery_codes" USING btree ("totp_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "person_totp_one_live" ON "person_totp" USING btree ("person_id") WHERE "person_totp"."removed_at" IS NULL;--> statement-breakpoint
@@ -78,12 +78,17 @@ CREATE INDEX "two_step_pending_expires_idx" ON "two_step_pending" USING btree ("
 -- * Recovery codes: the API makes them and shows them once; here only their SHA-256 hashes, each
 --   used once, only while its TOTP row is live.
 -- * The pending sign-in: right after a first step, in its transaction, the API calls
---   two_step_hold. When the person has a live second step (or the account requires one), the new
---   session is revoked and a pending row is made; only two_step_finish makes the session. Five
---   tries per pending row; a try with no step and no recovery hash is a wrong code, counted.
+--   two_step_hold. When the person has a live second step, the new session is revoked and a
+--   pending row is made; only two_step_finish makes the session. Five tries per pending row; a
+--   try with no step and no recovery hash is a wrong code, counted. A person is held for their own
+--   second step only, never for an account's rule: holding a person who has none would lock them
+--   out (they could not set one up without a session), and a hold keyed by the account would be
+--   passed by a client switch. The account rule is read with two_step_required; how a person
+--   without a second step is brought to set one up is the ADR's (C2).
 -- * Not here yet (needs the ADR): tries per person across pending rows (the rate-limit table, as
---   the owner's code, ADR-005 §18), setting up the app while the account requires it and the
---   person has none, and what a lost phone means.
+--   the owner's code, ADR-005 §18; until then the API must not wire the hold), audit events,
+--   the erasure of these rows (erasure_apply), a fresh step to remove the app, and what a lost
+--   phone means.
 REVOKE ALL ON "person_totp" FROM PUBLIC;
 --> statement-breakpoint
 REVOKE ALL ON "person_recovery_codes" FROM PUBLIC;
@@ -134,7 +139,7 @@ BEGIN
     RAISE EXCEPTION 'two_step: already set up' USING ERRCODE = 'unique_violation';
   END IF;
   UPDATE public.person_totp SET removed_at = clock_timestamp()
-   WHERE person_id = who.person_id AND removed_at IS NULL;
+   WHERE person_id = who.person_id AND removed_at IS NULL AND confirmed_at IS NULL;
   INSERT INTO public.person_totp (id, person_id, secret_sealed, secret_nonce, kek_id)
   VALUES (gen_random_uuid(), who.person_id, p_sealed, p_nonce, p_kek_id)
   RETURNING id INTO new_id;
@@ -163,6 +168,7 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'two_step: no live session' USING ERRCODE = 'insufficient_privilege';
   END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('two_step:' || who.person_id::text, 0));
   UPDATE public.person_totp
      SET confirmed_at = clock_timestamp(), last_step = p_step
    WHERE id = p_totp AND person_id = who.person_id AND removed_at IS NULL AND confirmed_at IS NULL;
@@ -303,8 +309,7 @@ REVOKE ALL ON FUNCTION two_step_required(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION two_step_required(uuid) TO levyrail_auth;
 
 --> statement-breakpoint
--- Right after a first step: hold the new session when its person has a live second step, or its
--- account requires one. The session is revoked and a pending row made (ten minutes); its id is
+-- Right after a first step: hold the new session when its person has a live second step. The session is revoked and a pending row made (ten minutes); its id is
 -- returned. Null: no second step is needed and the session stands.
 CREATE FUNCTION two_step_hold(p_session uuid, p_pending_secret_hash text)
 RETURNS uuid
@@ -322,8 +327,7 @@ BEGIN
     RAISE EXCEPTION 'two_step: no live session' USING ERRCODE = 'insufficient_privilege';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM public.person_totp x
-                  WHERE x.person_id = who.person_id AND x.removed_at IS NULL AND x.confirmed_at IS NOT NULL)
-     AND NOT public.two_step_required(who.org_id) THEN
+                  WHERE x.person_id = who.person_id AND x.removed_at IS NULL AND x.confirmed_at IS NOT NULL) THEN
     RETURN NULL;
   END IF;
   UPDATE public.sessions SET revoked_at = t WHERE id = p_session AND revoked_at IS NULL;

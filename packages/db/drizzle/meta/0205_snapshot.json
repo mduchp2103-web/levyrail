@@ -1,5 +1,5 @@
 {
-  "id": "9608293f-2737-4fdf-b80a-daec8d646014",
+  "id": "41d3f824-d198-43a5-a3cc-d650400d057f",
   "prevId": "00c5c715-bcd2-4b68-8b54-afa664894e89",
   "version": "7",
   "dialect": "postgresql",
@@ -17860,7 +17860,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "two_step_pending_user_same_org": {

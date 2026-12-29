@@ -6343,8 +6343,8 @@ export const orgTwoStepPolicy = pgTable(
 );
 
 /**
- * A sign-in that passed its first step (link, code or Google) for a person who has a second step,
- * or whose account requires it: no session yet. The first step's session is revoked in the same
+ * A sign-in that passed its first step (link, code or Google) for a person who has a live second
+ * step: no session yet. The first step's session is revoked in the same
  * transaction; a session is made only by `two_step_finish` with a right code or a recovery code.
  * Ten minutes, five tries, used once. The cookie's secret is stored only as a SHA-256 hash.
  */
@@ -6364,7 +6364,8 @@ export const twoStepPending = pgTable(
     expiresAt: tstz("expires_at").notNull(),
     tries: smallint("tries").notNull().default(0),
     doneAt: tstz("done_at"),
-    sessionId: uuid("session_id").references(() => sessions.id),
+    // Cascade: the housekeeping and the erasure delete ended sessions; the pending row goes too.
+    sessionId: uuid("session_id").references(() => sessions.id, { onDelete: "cascade" }),
   },
   (t) => [
     foreignKey({

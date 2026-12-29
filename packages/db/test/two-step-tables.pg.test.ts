@@ -99,7 +99,12 @@ describePg("customers' second sign-in step: tables and functions (real Postgres)
   });
 
   it("no runtime role reads or writes the tables directly", async () => {
-    for (const table of ["person_totp", "person_recovery_codes", "org_two_step_policy"]) {
+    for (const table of [
+      "person_totp",
+      "person_recovery_codes",
+      "org_two_step_policy",
+      "two_step_pending",
+    ]) {
       expect(await sqlstate(asAuth(sql`select 1 from ${sql.identifier(table)}`))).toBe("42501");
       expect(await sqlstate(queryRows(pgx.app, sql`select 1 from ${sql.identifier(table)}`))).toBe(
         "42501",
@@ -285,5 +290,60 @@ describePg("customers' second sign-in step: tables and functions (real Postgres)
     const bobPending = (await hold((await signIn("bob@example.com")).sessionId, bobCookie)) ?? "";
     expect(await sqlstate(finish(bobPending, bobCookie, 51, codes[0] ?? ""))).toBe("22023");
     expect(await finish(bobPending, bobCookie, null, codes[0] ?? "")).not.toBeNull();
+  });
+
+  it("only the auth role executes the functions", async () => {
+    for (const fn of [
+      "two_step_begin(uuid,bytea,bytea,text)",
+      "two_step_finish(uuid,text,bigint,text,text,text,interval)",
+      "two_step_claim(uuid,uuid,bigint)",
+      "two_step_secret(uuid,boolean)",
+      "two_step_session(uuid)",
+    ]) {
+      for (const role of ["levyrail_app", "levyrail_worker", "public"]) {
+        const [row] = await queryRows<{ ok: boolean }>(
+          pgx.admin,
+          sql`select has_function_privilege(${role}, ${fn}, 'execute') as ok`,
+        );
+        expect(row?.ok, `${role} ${fn}`).toBe(false);
+      }
+    }
+  });
+
+  it("an account's rule never holds a person who has no second step (no lock-out)", async () => {
+    const carol = await signIn("carol@example.com");
+    await queryRows(
+      pgx.admin,
+      sql`insert into org_two_step_policy (org_id, required, set_by_user_id, set_at)
+          values (${carol.orgId}::uuid, true, ${carol.userId}::uuid, now())`,
+    );
+    const again = await signIn("carol@example.com");
+    expect(await hold(again.sessionId, fresh())).toBeNull();
+    expect(await live(again.sessionId)).toBe(true);
+    const [r] = await asAuth<{ r: boolean }>(
+      sql`select two_step_required(${carol.orgId}::uuid) as r`,
+    );
+    expect(r?.r).toBe(true);
+  });
+
+  it("a session made by a finished pending sign-in can still be deleted (housekeeping, erasure)", async () => {
+    const cookie = fresh();
+    const p = (await hold((await signIn("ann@example.com")).sessionId, cookie)) ?? "";
+    const session = (await finish(p, cookie, 500)) ?? "";
+    expect(session).not.toBe("");
+    await queryRows(pgx.admin, sql`delete from sessions where id = ${session}::uuid`);
+    const [row] = await queryRows<{ n: number }>(
+      pgx.admin,
+      sql`select count(*)::int as n from two_step_pending where id = ${p}::uuid`,
+    );
+    expect(row?.n).toBe(0);
+  });
+
+  it("a set-up begun again never removes a confirmed second step", async () => {
+    // Ann's row is confirmed: begin is refused and her row stays.
+    expect(await sqlstate(begin(ann()))).toBe("23505");
+    expect(await asAuth(sql`select * from two_step_secret(${ann().personId}::uuid)`)).toHaveLength(
+      1,
+    );
   });
 });
