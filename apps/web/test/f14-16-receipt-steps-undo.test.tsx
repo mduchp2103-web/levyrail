@@ -1,0 +1,58 @@
+// F14-16 (ADR-020 A6 item 5), the receipt's steps (C7 8179168258 Q2): an undo is never authorized
+// by a policy ALLOW (§2.4), so the Approval step of an AUTHORIZED undo with no approval record never
+// reads "Allowed by policy". `ReceiptV1` has no `undoes` yet, so the page reads it from the action's
+// status (A6 item 5); a status that fails to load leaves the step as it was. Two tenants.
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { createFakeApi } from "../src/fake-api.js";
+import { ReceiptPage } from "../src/Receipt.js";
+import { ACTION_A1, ACTION_B1, ORG_A, ORG_B, twoOrgs } from "./fixtures.js";
+
+afterEach(cleanup);
+
+const UNDO_STEP = "An undo needs a person's approval; none is recorded";
+const ORIGINAL = "00000000-0000-4000-8000-00000000cafe";
+
+async function page(
+  index: 0 | 1,
+  org: string,
+  id: string,
+  undoes: string | null,
+  statusFails = false,
+) {
+  const orgs = twoOrgs();
+  const a = orgs[index]?.actions[0];
+  if (!a) throw new Error("fixture");
+  Object.assign(a.status, {
+    status: { authorization: "AUTHORIZED", execution: "NOT_STARTED", verification: "NOT_CHECKED" },
+    undoes,
+  });
+  const fake = createFakeApi(orgs);
+  fake.signInAs(org);
+  const api = statusFails
+    ? { ...fake, getAction: () => Promise.reject(new Error("status down")) }
+    : fake;
+  render(<ReceiptPage api={api} id={id} />);
+  await screen.findByRole("heading", { level: 1 });
+  await screen.findByText("Approval");
+}
+
+describe.each([
+  [0, ORG_A, ACTION_A1],
+  [1, ORG_B, ACTION_B1],
+] as const)("F14-16, the receipt's steps, org %#", (index, org, id) => {
+  it("an undo with no approval record: the Approval step says it needs a person", async () => {
+    await page(index, org, id, ORIGINAL);
+    expect(await screen.findByText(UNDO_STEP)).toBeTruthy();
+    expect(screen.queryByText("Allowed by policy")).toBeNull();
+  });
+  it('an action that undoes nothing keeps "Allowed by policy"', async () => {
+    await page(index, org, id, null);
+    expect(await screen.findByText("Allowed by policy")).toBeTruthy();
+    expect(screen.queryByText(UNDO_STEP)).toBeNull();
+  });
+  it("a status that fails to load leaves the receipt as it was", async () => {
+    await page(index, org, id, ORIGINAL, true);
+    expect(await screen.findByText("Allowed by policy")).toBeTruthy();
+  });
+});
