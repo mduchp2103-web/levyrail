@@ -6360,6 +6360,9 @@ export const secondStepTickets = pgTable(
     createdAt: tstz("created_at").notNull(),
     expiresAt: tstz("expires_at").notNull(),
     tries: smallint("tries").notNull().default(0),
+    // The kind of the last try second_step_try counted and let through; a finish or confirm needs
+    // it to match what is claimed and clears it (one counted try, one claim).
+    countedKind: text("counted_kind"),
     consumedAt: tstz("consumed_at"),
   },
   (t) => [
@@ -6380,6 +6383,10 @@ export const secondStepTickets = pgTable(
       sql`${t.expiresAt} > ${t.createdAt} AND ${t.expiresAt} <= ${t.createdAt} + interval '15 minutes' AND (${t.consumedAt} IS NULL OR ${t.consumedAt} >= ${t.createdAt})`,
     ),
     check("second_step_tickets_tries", sql`${t.tries} BETWEEN 0 AND 5`),
+    check(
+      "second_step_tickets_counted_kind",
+      sql`${t.countedKind} IS NULL OR ${t.countedKind} IN ('app', 'recovery')`,
+    ),
     index("second_step_tickets_person_idx").on(t.personId),
     index("second_step_tickets_created_idx").on(t.createdAt),
   ],
