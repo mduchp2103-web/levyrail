@@ -7,7 +7,14 @@ import {
   OpenBudget,
   SettleHeldCostResponse,
 } from "@levyrail/contracts/api";
-import { actions, costReservations, modelOperations, startCall, withOrg } from "@levyrail/db";
+import {
+  actions,
+  costReservations,
+  createApiKey,
+  modelOperations,
+  startCall,
+  withOrg,
+} from "@levyrail/db";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { T0, hex } from "../../../packages/db/test/action-fixtures.js";
@@ -314,6 +321,63 @@ describePg("what waits for an owner in the budget (§4.4a, real Postgres)", () =
       }),
     ])
       expect([r.status, await code(r)]).toEqual([400, "validation_failed"]);
+    expect(await written()).toBe(before);
+    expect((await clear(owner.A, block)).status).toBe(200);
+    expect((await settle(owner.A, h.op, "not_charged")).status).toBe(200);
+  });
+
+  it("a real key of the org is refused, an agent's and an owner's own; nothing is written", async () => {
+    const h = await held("A", 10n);
+    const before = await written();
+    const agent = await createApiKey(pgx.admin, ten.A.org, ["actions:write", "receipts:read"], {
+      pepper: PEPPER,
+      agentId: ten.A.agent,
+    });
+    const human = await createApiKey(pgx.admin, ten.A.org, ["approvals:decide"], {
+      pepper: PEPPER,
+      userId: owner.A.user,
+    });
+    for (const [key, want] of [
+      [agent.key, "wrong_principal_kind"],
+      [human.key, "session_required"],
+    ] as const)
+      for (const [method, path, body] of [
+        ["GET", OPEN, undefined],
+        ["POST", `/v1/budget/held/${h.op}/settle`, { decision: "not_charged", note: NOTE }],
+        ["POST", `/v1/budget/blocks/${randomUUID()}/clear`, { note: NOTE }],
+      ] as const) {
+        const r = await app.request(path, {
+          method,
+          headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        });
+        expect([r.status, await code(r)]).toEqual([403, want]);
+      }
+    expect(await written()).toBe(before);
+    expect((await settle(owner.A, h.op, "not_charged")).status).toBe(200);
+  });
+
+  it("the owner of a sibling client, and of the account above, reach nothing of a client (rule 16)", async () => {
+    const h = await held("A", 10n);
+    const over = await held("A", 10n);
+    await report("A", over.op, "11");
+    const block = (await open(owner.A)).blocks[0]?.block_id ?? "";
+    // A and B become two clients of one account, and the account has an owner of its own.
+    const account = randomUUID();
+    await pgx.admin.execute(
+      sql`insert into organizations (id, name, kind) values (${account}::uuid, 'Agency', 'platform')`,
+    );
+    await pgx.admin.execute(
+      sql`update organizations set parent_org_id = ${account}::uuid
+           where id in (${ten.A.org}::uuid, ${ten.B.org}::uuid)`,
+    );
+    const above = await signIn({ ...ten.A, org: account }, "owner");
+    const before = await written();
+    for (const p of [owner.B, above]) {
+      expect(await open(p)).toMatchObject({ blocks: [], held: [] });
+      for (const r of [await settle(p, h.op, "not_charged"), await clear(p, block)])
+        expect([r.status, await code(r)]).toEqual([404, "not_found"]);
+    }
     expect(await written()).toBe(before);
     expect((await clear(owner.A, block)).status).toBe(200);
     expect((await settle(owner.A, h.op, "not_charged")).status).toBe(200);
