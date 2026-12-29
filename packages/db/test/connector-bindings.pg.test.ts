@@ -12,6 +12,7 @@ import {
   revokeConnectorAccount,
   withOrg,
 } from "../src/index.js";
+import { connectFlow } from "./connector-flow-fixtures.js";
 import { type DelegatedTenant, delegatedTenant } from "./delegated-fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 
@@ -44,13 +45,14 @@ describePg(
         await delegatedTenant(pgx, `BdB${k}`, 1_000_000n),
       ];
     };
-    const bind = (
+    const bind = async (
       t: DelegatedTenant,
       provider: "discord" | "teams",
       host: string,
       objectIds: readonly string[] | null = null,
     ) =>
       connectConnectorBinding(app, t.org, {
+        stateHash: await connectFlow(pgx, t.org, t.user, provider),
         id: crypto.randomUUID(),
         userId: t.user,
         provider,
@@ -90,6 +92,7 @@ describePg(
       // only the two cross-org keys give the fixed answer: an id already taken raises
       await expect(
         connectConnectorBinding(app, b.org, {
+          stateHash: await connectFlow(pgx, b.org, b.user, "discord"),
           id: a1.id,
           userId: b.user,
           provider: "discord",
@@ -166,6 +169,7 @@ describePg(
       await refused(bind(a, "teams", TENANT(1).replace(/^0/, "A"), [TEAM(1)]));
       await refused(
         connectConnectorBinding(app, a.org, {
+          stateHash: await connectFlow(pgx, a.org, a.user, "discord"),
           id: crypto.randomUUID(),
           userId: a.user,
           provider: "search_console" as "discord",
@@ -174,11 +178,12 @@ describePg(
           objectIds: null,
         }),
       );
+      const flow = await connectFlow(pgx, a.org, a.user, "teams");
       await expectDbError(
         withOrg(app, a.org, (tx) =>
           queryRows(
             tx,
-            sql`select connect_connector_binding(gen_random_uuid(), ${a.user}::uuid, 'teams', 'Bot',
+            sql`select connect_connector_binding(${flow}, gen_random_uuid(), ${a.user}::uuid, 'teams', 'Bot',
                 ${TENANT(1)}, array[${TEAM(1)}, null]::text[])`,
           ),
         ),
@@ -200,6 +205,7 @@ describePg(
       const [a, b] = await pair();
       await expect(
         connectConnectorBinding(app, a.org, {
+          stateHash: await connectFlow(pgx, a.org, a.user, "discord"),
           id: crypto.randomUUID(),
           userId: b.user,
           provider: "discord",
