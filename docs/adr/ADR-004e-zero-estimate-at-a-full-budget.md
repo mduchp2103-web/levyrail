@@ -7,7 +7,8 @@
   Nothing else changes: the API contract, the receipt, the signed payloads, the meaning of
   `estimated`, `reserved`, `metered` and `reconciled` (rule 7), and every amount on every line.
 - Code after approval: one migration by C1, which changes `check_reservation_start` and
-  `start_call` only, with its tests. No route, contract, SDK or web change.
+  `start_call`, with its tests. C1 also maps one error, and C3 adds one detail value to the spec and
+  OpenAPI text (§2.3). No new error code, no contract shape, no SDK and no web change.
 
 ## 1. Context
 
@@ -49,9 +50,14 @@ signup and client functions accept 0) runs only such actions today.
      (`409`, nothing written; ADR-007 §2.2).
 3. **At the token (`start_call`).** A token for an action whose hold is `0`, at a full budget, is
    issued only if **no other zero hold of the budget is `PENDING`**, that is, holds a token whose
-   outcome is not yet settled. Otherwise it is refused as `budget_exceeded`. Without this rule, zero
-   holds admitted while the budget had room could all take tokens after it became full (§1,
-   example below).
+   outcome is not yet settled. Without this rule, zero holds admitted while the budget had room
+   could all take tokens after it became full (§2.8).
+   - **The answer:** `409 action_not_executable` with `detail: "budget_full"`. This follows the
+     precedent of `wallet_limit_changed` (spec §4.2, §4.14), so the token's closed list of error
+     codes, and every released SDK, stay unchanged.
+   - **The work:** C1 maps the database's refusal to that code in
+     `packages/db/src/actions/execution-token.ts`. Without the mapping, the route answers `500`.
+     C3 adds the detail value to spec §4.2 and to the OpenAPI text of the `409`.
 4. **Open.** An open zero hold is a reservation of this budget with `amount_micros = 0` that `held`
    counts: `RESERVED` before its expiry, or `PENDING`. This is the same filter as `held`, so one
    rule decides both.
@@ -63,7 +69,9 @@ signup and client functions accept 0) runs only such actions today.
      `held`. `start_call` already locks the same row `FOR UPDATE OF bu` (0051), before the new
      read. So two
      zero holds, or two zero tokens, at a full budget take turns, and at most one passes.
-   - A REPEATABLE READ caller gets a serialization error, as today (0113).
+   - A REPEATABLE READ caller gets a serialization error in the reserve step, through its no-op
+     `UPDATE` of the budget row (0113). `start_call` (0051) has no such update. The migration adds
+     the same no-op update there, so a stale snapshot cannot count no `PENDING` zero hold.
 8. **What it bounds.** While the budget is full, at most one zero-hold action at a time holds a
    token.
    - Its report, if it meters anything above 0, blocks the budget (ADR-007 §2.6), and the block
@@ -75,8 +83,8 @@ signup and client functions accept 0) runs only such actions today.
    - At a full budget, an undo is therefore refused while another zero hold of the budget is open,
      including a free action that still waits for approval. A zero-limit budget runs one free
      action or undo at a time.
-   - The refusal is the budget's `409`. The owner frees the place by deciding or cancelling the
-     open action, or by asking the operator to raise the limit.
+   - The refusal is the budget's `409`. The owner frees the place by rejecting or cancelling the
+     open action (an approval keeps its hold), or by asking the operator to raise the limit.
    - Exempting undo is rejected (§5): an undo's report is self-reported like any other.
 10. **What the customer sees.** The second zero proposal, or token, at a full budget gets the same
     `409` as one that does not fit.
@@ -109,8 +117,9 @@ Real PostgreSQL, two orgs with a budget each, two agents per org:
       with nothing written.
     - A third zero proposal, made sequentially: `409`.
     - Org B's budget, full in the same way, accepts its own first zero hold. The count is per budget.
-18. **Over the limit.** With spent 250 001 and limit 250 000, a zero proposal is refused by the
-    existing check, as today.
+18. **Over the limit.** The operator lowers the limit to 249 999 below a spent of 250 000, so the
+    budget is over its limit and not blocked. A zero proposal is then refused by the existing check,
+    as today. (An overage report would block the budget first and test another check.)
 19. **The place frees.**
     - The hold of test 17 is released (denied, cancelled, or expired while `RESERVED`): the next zero
       proposal is accepted.
@@ -120,7 +129,8 @@ Real PostgreSQL, two orgs with a budget each, two agents per org:
 20. **Tokens taken late.**
     - Limit 250 000, spent 249 999: three zero holds are admitted while there is room. Then a hold of
       1 fills the budget.
-    - The first zero hold takes a token, and the second and third token requests get `409`.
+    - The first zero hold takes a token. The second and third token requests get HTTP `409`
+      `action_not_executable` with `detail: "budget_full"`, and no token row is written.
     - The first reports 900 000: metered in full, an overage entry, the budget blocked. Spent ends at
       most 1 150 000: one report past the limit, never more.
 21. **A budget with room is unchanged.**
