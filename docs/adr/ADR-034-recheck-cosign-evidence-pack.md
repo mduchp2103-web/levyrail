@@ -1116,36 +1116,63 @@ charged yet; (2) a follow-up amendment; (3) no public re-checks in this version;
 1. **The agency confirms the version it saw** (F4-8).
    - The body of `POST /v1/{actions|verifications}/{id}/confirmations` gains an optional
      `receipt_version` (a positive integer) beside `{ "as": "agency" }`; it is refused beside
-     `withdraws`.
+     `withdraws`. A value that is not a positive integer is `400 validation_failed`.
    - When it is sent and the receipt's current version differs, the answer is
-     `409 receipt_version_changed`, and nothing is written. The check runs in the same transaction
-     as the write (`confirm_receipt_as_agency`, C15), so no version can slip in between.
+     `409 receipt_version_changed`, with `current_version` in the problem body, and nothing is
+     written. Its place in the order of §3.2: after the generic `404`, before `not_confirmable`,
+     `already_confirmed` and `rate_limited`. A new row of §3.2's answers table.
+   - `confirm_receipt_as_agency` (C15) takes the version as a fifth parameter (a new signature:
+     the four-argument one is dropped and the grants are given again) and compares it with the
+     same version it then writes, in its transaction. So the confirmation written is always of
+     the version compared; a version made after the call is a later version, not a slipped one.
+   - A verification has one version (`1`, §3.3); any other value is `409 receipt_version_changed`.
+     A verification with no signature is `409 not_confirmable` first, as today.
    - The dashboard always sends it, from the version on the screen. A call without it confirms the
      current version as today (an API caller that read the receipt first), and the spec says that
      sending it is the safe form.
-   - A verification has one version (`1`, §3.3); any other value is `409 receipt_version_changed`.
 2. **The client's channel says how the address was chosen** (R4-6).
-   - New client confirmations and withdrawals are signed with `channel: "agency_registered_email"`.
-     `email_link` stays a valid value for rows signed before this ships, and no signed row is
-     re-signed or changed (hard rule 3).
-   - `levyrail.confirmation.v1` keeps its name: the set of values of one key grows, and the
-     verifiers of both SDKs and the standard accept both values for `as: "client"` (C16, C3).
+   - **`channel` becomes a stored column** of `receipt_confirmations` (C1 gives the number, C15
+     writes the migration). Today it is derived from `as` in `confirmation_payload_core` and in the
+     list route, so changing the derivation would change the bytes of rows signed before, and of
+     every re-signing after a key's revocation (ADR-018a §2.7). The column is added with a DDL
+     default that gives every existing row its value today (`session` for the agency,
+     `email_link` for the client), with no `UPDATE` (hard rule 3). The builder, the list, the
+     public list and the pack read the column, never `as`.
+   - Rows written after the switch: a client confirmation or withdrawal gets
+     `agency_registered_email`; the agency's stays `session`. A row pending signature at the
+     switch keeps the value it was written with.
+   - **Rollout, because the verifiers' list is closed today** (the TypeScript and Python SDKs, the
+     standard, OpenAPI's `ConfirmationChannel`): the new value ships first in the contract, both
+     SDK verifiers, the shared vectors and `receipt-standard.md`; the writer starts using it only
+     after a release of both SDKs. An older verifier answers `malformed` for a new client JWS, so
+     the standard says which release first accepts it. `levyrail.confirmation.v1` keeps its name:
+     one key's set of values grows, the shape does not change. (A `v2` was weighed: it makes every
+     verifier carry two schemas for one value.)
    - The contract's rule becomes: `agency` is `session`; `client` is `email_link` or
-     `agency_registered_email`.
-3. **What the pages say** (C-7, C9's words): a client confirmation reads "Confirmed through the
-   client's address that the agency registered", never "Confirmed by the client" alone, on the
-   receipt page, the public receipt and the PDF. `address_changed_since_confirmation` (§3.3) keeps
-   its own line.
-4. **Not changed:** who may confirm (§3.2), the limits, the token, the link page's allowlist, and
+     `agency_registered_email`; `agency` with `agency_registered_email`, or `client` with
+     `session`, is refused.
+3. **What the pages say** (C-7, C9's words): §3.3's words stay ("Confirmed through a link sent to
+   the address the agency registered for the client"), now for every client confirmation and
+   withdrawal on the receipt page, the public receipt (the state-only list of a `host_private`
+   receipt included, which shows no `channel`) and the PDF. Never "Confirmed by the client"
+   alone. `address_changed_since_confirmation` (§3.3) keeps its own line.
+4. **Amended by this section:** §3.2 (the body and the answers table), §3.3 (the `channel` row of
+   the schema table, and the column), spec §6.6j, `ConfirmationChannel` and its rule in
+   `packages/contracts/src/api/confirmations.ts`, both SDK verifiers and the standard.
+5. **Not changed:** who may confirm (§3.2), the limits, the token, the link page's allowlist, and
    the evidence pack's form (a confirmation's JWS is carried as it is).
 
 **Tests** (red first, two account orgs, two client orgs each, two sites): an agency confirmation
 with `receipt_version` 1 after the receipt gained version 2 is `409` and writes nothing, in org A,
 while org B's confirmation of its own version 1 succeeds; a confirmation with the current version
 succeeds; `receipt_version` beside `withdraws` is `400`; a new client confirmation's JWS has
-`agency_registered_email`; a JWS with `email_link` still verifies in both SDKs.
+`agency_registered_email`; a JWS with `email_link` still verifies in both SDKs; `agency` with
+`agency_registered_email`, and `client` with `session`, are refused by the contract and both SDKs;
+a row signed before the column, re-signed after a key's revocation, gives the same bytes.
 
 **Rejected.** Making `receipt_version` required at once (it breaks every API caller today; the
 dashboard is the case that matters). A second schema name for the client channel (every verifier
 would need two code paths for one key's value). Dropping client confirmations until a client can
-prove itself (a passkey, §8 point 4 option (b)): it stays the later path.
+prove itself (a passkey, §8 point 4 option (b)): it stays the later path. **C-7 is labelled, not
+closed:** the agency can still make both kinds; the record and the pages now say how each was
+made.
