@@ -1046,22 +1046,32 @@ back to their defaults; until the measurement is done and that is set, sign-ups 
    chooses variant (b) of item 2. Proposed; needs maintainer approval.** Four calls with the
    diagnostic gave these results:
    - **On the direct host** the visitor is second from the right in the chain, and both header
-     sources name the visitor. Two hops count the visitor, as before.
-   - **Through the web** the visitor is fifth from the right, and both header sources name the web's
-     own proxy, not the visitor. Every visitor of the app is therefore counted as one address, as
-     this section's problem says. A made-up header sent by the caller is overwritten there, so it
-     buys nothing on that path.
+     sources name the visitor. `LEVYRAIL_TRUSTED_PROXY_HOPS=2` counts the visitor there, as before.
+   - **Through the web** the chain has five entries and the visitor is fifth from the right. The
+     counted entry (second from the right) is the web's own proxy, so every visitor of the app
+     shares its bucket, as this section's problem says. Both header sources name that proxy too, not
+     the visitor. A second visitor on another network was counted as the same proxy.
+   - **An invented value** of `True-Client-IP`, sent through the web with an extra
+     `X-Forwarded-For` entry, was overwritten (the header still named the proxy), and the extra entry
+     stood further left in the chain. The same test on the direct host is not recorded here and is not
+     needed to reject (a), which already fails on the web path. `X-Real-IP` is not a source of item 5
+     and is not considered.
    - **Variant (a) is out:** the headers do not carry the visitor on both paths.
    - **A fixed position from the right (the visitor's place on the web path) is not an option.**
-     Nothing in a request shows that it came through the web, and a caller of the direct host
-     writes the first entries of the chain itself, so the entry at that place is whatever the caller
-     chose, a new bucket on every request. It is the case item 2 (c) refuses for a bigger hops
-     value.
+     Nothing in a request proves that it came through the web (the number of entries is no proof: a
+     caller can add its own). A caller of the direct host writes the leftmost entries itself, so with
+     enough of them the entry at that place is whatever it chose, a new bucket on every request; an
+     honest direct call has a shorter chain and would be refused. It is the case item 2 (c) refuses
+     for a bigger hops value.
    - **Only the trusted forwarder of item 2 (b) can say that a request came through the web.**
-     `LEVYRAIL_CLIENT_ADDRESS_SOURCE` stays unset (`chain`) until that front exists and its secret
-     is set on both ends; the interim production exception above stays until then. Nothing is
-     changed by this item itself; the front and its code are separate work, after approval.
-     The measurement itself (the diagnostic route) is removed after it is read, as item 1 says.
+     `LEVYRAIL_CLIENT_ADDRESS_SOURCE` stays unset (`chain`) until that front exists, its secret is
+     set on both ends, and the call with invented headers of item 5 shows that a caller cannot
+     choose its own address on any path; until then the interim production exception above stays, and
+     sign-ups stay closed as it says. Nothing is changed by this item itself: the API side exists
+     (item 5); the front is separate work, after approval, and which of the two fronts of item 2 (b)
+     is used is not decided here.
+     The diagnostic route stays off except during a measurement; it is used once more for the check
+     of item 5 with the front in place, and is removed (or left off) when the fix is in, as item 1 says.
 
 **Acceptance (C2, two tenants/visitors).** The probe answers `404` with the flag off; with it on, its
 output holds no address and no header value (a canary address sent in each header never appears).
