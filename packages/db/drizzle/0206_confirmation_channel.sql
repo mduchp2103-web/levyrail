@@ -6,7 +6,7 @@
 ALTER TABLE "receipt_confirmations" ADD COLUMN "channel" text NOT NULL
   GENERATED ALWAYS AS (CASE "party" WHEN 'agency' THEN 'session' ELSE 'email_link' END) STORED;--> statement-breakpoint
 ALTER TABLE "receipt_confirmations" ALTER COLUMN "channel" DROP EXPRESSION;--> statement-breakpoint
-ALTER TABLE "receipt_confirmations" ADD CONSTRAINT "receipt_confirmations_channel" CHECK (CASE "receipt_confirmations"."party" WHEN 'agency' THEN "receipt_confirmations"."channel" = 'session' ELSE "receipt_confirmations"."channel" IN ('email_link', 'agency_registered_email') END);--> statement-breakpoint
+ALTER TABLE "receipt_confirmations" ADD CONSTRAINT "receipt_confirmations_channel" CHECK (CASE "receipt_confirmations"."party" WHEN 'agency' THEN "receipt_confirmations"."channel" = 'session' WHEN 'client' THEN "receipt_confirmations"."channel" IN ('email_link', 'agency_registered_email') END);--> statement-breakpoint
 -- The one place that says which channel a new row has; what an INSERT names is not taken. A client's
 -- becomes `agency_registered_email` in a later migration, after the release of both SDKs that verify it.
 CREATE FUNCTION receipt_confirmations_channel() RETURNS trigger

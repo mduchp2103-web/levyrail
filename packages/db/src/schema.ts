@@ -6087,7 +6087,7 @@ export const receiptConfirmations = pgTable(
     oneOf("receipt_confirmations", t.party, "party", CONFIRMATION_PARTIES),
     check(
       "receipt_confirmations_channel",
-      sql`CASE ${t.party} WHEN 'agency' THEN ${t.channel} = 'session' ELSE ${t.channel} IN ('email_link', 'agency_registered_email') END`,
+      sql`CASE ${t.party} WHEN 'agency' THEN ${t.channel} = 'session' WHEN 'client' THEN ${t.channel} IN ('email_link', 'agency_registered_email') END`,
     ),
     check(
       "receipt_confirmations_receipt",

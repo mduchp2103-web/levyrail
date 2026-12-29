@@ -14071,7 +14071,7 @@
         },
         "receipt_confirmations_channel": {
           "name": "receipt_confirmations_channel",
-          "value": "CASE \"receipt_confirmations\".\"party\" WHEN 'agency' THEN \"receipt_confirmations\".\"channel\" = 'session' ELSE \"receipt_confirmations\".\"channel\" IN ('email_link', 'agency_registered_email') END"
+          "value": "CASE \"receipt_confirmations\".\"party\" WHEN 'agency' THEN \"receipt_confirmations\".\"channel\" = 'session' WHEN 'client' THEN \"receipt_confirmations\".\"channel\" IN ('email_link', 'agency_registered_email') END"
         },
         "receipt_confirmations_receipt": {
           "name": "receipt_confirmations_receipt",
