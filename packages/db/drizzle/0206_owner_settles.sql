@@ -115,11 +115,13 @@ END
 $$;
 --> statement-breakpoint
 -- A budget is never blocked without a block to clear: a report that ran the bodies of the release before
--- while this migration waited for it writes the mark alone, and so would a hand.
+-- while this migration waited for it writes the mark alone, and so would a hand. A block is in force when
+-- it is not cleared and not older than the mark: a mark taken away by hand ends the blocks before it.
 CREATE FUNCTION budget_block_has_event() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.budget_events e WHERE e.budget_id = NEW.id AND e.kind = 'blocked'
+                    AND e.occurred_at >= NEW.blocked_at
                     AND NOT EXISTS (SELECT 1 FROM public.budget_events x WHERE x.block_id = e.id)) THEN
     INSERT INTO public.budget_events (id, org_id, budget_id, kind, reason, occurred_at)
       VALUES (gen_random_uuid(), NEW.org_id, NEW.id, 'blocked', NEW.blocked_reason, NEW.blocked_at);
@@ -168,6 +170,7 @@ BEGIN
     UPDATE public.budgets b SET blocked_at = NULL, blocked_reason = NULL
       WHERE b.id = bu AND b.blocked_at IS NOT NULL AND NOT EXISTS (
         SELECT 1 FROM public.budget_events e WHERE e.budget_id = bu AND e.kind = 'blocked'
+           AND e.occurred_at >= b.blocked_at
            AND NOT EXISTS (SELECT 1 FROM public.budget_events x WHERE x.block_id = e.id));
   END IF;
   RETURN QUERY SELECT p_block, c.occurred_at, c.actor_user_id, c.note,
@@ -480,6 +483,10 @@ BEGIN
           AND e.recorded_at > clock_timestamp() - interval '1 hour') THEN
     RAISE EXCEPTION 'outcome_not_unknown: the call started less than an hour ago; its usage may still come'
       USING ERRCODE = 'check_violation';
+  END IF;
+  -- 0206: a hold whose call has not started is not settled; nothing about it is unknown yet.
+  IF r.status = 'RESERVED' THEN
+    RAISE EXCEPTION 'outcome_not_unknown: the call has not started' USING ERRCODE = 'check_violation';
   END IF;
   IF r.status <> 'PENDING' THEN
     RAISE EXCEPTION 'hold_not_pending: the hold is %', r.status USING ERRCODE = 'check_violation';

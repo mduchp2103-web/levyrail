@@ -430,6 +430,30 @@ describePg("an owner settles a held cost and clears a block (ADR-004d, real Post
     expect(await clear("B", b?.blockId ?? "")).toMatchObject({ budgetOpen: true });
   });
 
+  it("a mark taken away by hand ends its blocks; the next block is a new one, with its own cause", async () => {
+    await reset("A");
+    const [x, y] = [await act("A", 0, 10n), await act("A", 1, 10n)];
+    await report("A", x, [[`h${String(++n)}`, "11"]]);
+    const [first] = await blocks("A");
+    const mark = (at: string) =>
+      pgx.admin.execute(
+        sql`update budgets set blocked_at = ${sql.raw(at)}, blocked_reason = ${at === "null" ? null : "manual"}
+             where id = ${budget.A}::uuid`,
+      );
+    await mark("null");
+    expect(await blocks("A")).toEqual([]);
+    await mark("now()");
+    const second = await blocks("A");
+    expect(second.map((b) => [b.reason, b.operationId])).toEqual([["manual", null]]);
+    expect(second[0]?.blockId).not.toBe(first?.blockId);
+    await mark("null");
+    await report("A", y, [[`h${String(++n)}`, "11"]]);
+    const third = await blocks("A");
+    expect(third.map((b) => [b.reason, b.operationId])).toEqual([["overage", y]]);
+    expect((await clear("A", third[0]?.blockId ?? "")).budgetOpen).toBe(true);
+    expect(await isBlocked(budget.A)).toBe(false);
+  });
+
   it("fractions stay exact: 1/3, 1/2 and 1/2 metered, the rest is 296/3", async () => {
     await reset("A");
     const op = await act("A", 0, 100n);
