@@ -1630,6 +1630,9 @@ and stored as reported, even when it names an asset or a network Levyrail does n
 `transaction` is also the `external_action_id` (a report that also sends `external_action_id` sends
 the same value; another is `400 validation_failed`, as is the block on any other type). A report that differs from the approved snapshot is
 shown on the receipt (`mismatch`) and raises an anomaly alert (`x402_report_mismatch`).
+**Proposed** (ADR-009 §2.6, amendment of 29/12/2026, not in force): a `succeeded` report that comes
+after a person resolved the action raises the same alert when it states more than the wallet counted,
+or when the person had confirmed that nothing was paid. The counts do not change.
 
 A `failed` report of an `x402.payment` that **names a transaction** (the stored report has a
 non-null `external_action_id`, which the block's `transaction` always fills) is not a release

@@ -226,6 +226,22 @@ it is stored as reported. `transaction` is also the `external_action_id`.
   `unknown` report needs no block. The one way to `SPENT` without a block is a person: a report
   `unknown` (or a token that expired) leaves the execution `UNKNOWN`, and the resolution
   `confirmed_executed` counts the approved amount, with `reported: null` on the receipt.
+- **A late report after a person has decided** (amendment **proposed** on 29/12/2026, needs
+  maintainer approval; no code before it). A payment has one closing event. When a person has
+  resolved the execution, that event exists, and a report that comes later is stored and shown but
+  changes no count: the person's decision stands, and no event is rewritten (hard rule 3).
+  - Such a report raises the alert `x402_report_mismatch` when it is `succeeded` and says that more
+    money left than the wallet counted:
+    - the person had confirmed that nothing was paid (the hold is `RELEASED`), whatever the
+      amount; or
+    - it names the approved network, asset and wallet, and its amount is higher than the
+      `counted_amount`.
+  - A report that says the same or less raises nothing new. The rule above, for another `pay_to`,
+    `network`, `asset` or `payer`, applies as before. One report raises at most one alert.
+  - Until a person acts on the alert, the day and month counts stay lower than the report by the
+    difference. The person can lower the wallet's limits or turn on the kill switch.
+  - Rejected: counting the higher amount by itself. It would need a second closing event for one
+    payment, or would let an agent's word replace a person's.
 
 ### 2.7 The receipt and the read routes
 
