@@ -1478,6 +1478,13 @@
       "when": 1798540812239,
       "tag": "0210_webhook_claim_round_robin",
       "breakpoints": true
+    },
+    {
+      "idx": 211,
+      "version": "7",
+      "when": 1798540820013,
+      "tag": "0211_verification_resign",
+      "breakpoints": true
     }
   ]
 }
