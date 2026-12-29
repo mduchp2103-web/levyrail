@@ -1450,6 +1450,13 @@
       "when": 1798500853626,
       "tag": "0206_wallet_limit_gate",
       "breakpoints": true
+    },
+    {
+      "idx": 207,
+      "version": "7",
+      "when": 1798500854626,
+      "tag": "0207_mainnet_ceiling",
+      "breakpoints": true
     }
   ]
 }
