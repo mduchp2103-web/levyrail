@@ -104,6 +104,15 @@ export const reserveRefusal = (
 
 class PolicyMoved extends Error {}
 
+/** True when a string or key anywhere in this JSON value holds U+0000 (W2-2). */
+function holdsNul(v: unknown): boolean {
+  if (typeof v === "string") return v.includes("\u0000");
+  if (Array.isArray(v)) return v.some(holdsNul);
+  if (v !== null && typeof v === "object")
+    return Object.entries(v).some(([k, x]) => k.includes("\u0000") || holdsNul(x));
+  return false;
+}
+
 /**
  * Proposes a delegated action. Order of the checks (spec §4.1): a reverse type of ADR-020 (A1,
  * `invalid_payload` `undo_only_type`, a real key), a replay of the key, the kill
@@ -225,6 +234,10 @@ export async function proposeGenericAction(
     throw e;
   }
   if (estimate.state !== "known") throw new ActionError("invalid_payload", "estimate_required");
+  // W2-2, ADR-006 §2.8: no string or key holds U+0000, which PostgreSQL cannot store (22P05).
+  // After the adapter, so an adapter that refuses control characters keeps its own code.
+  if (holdsNul(snapshot.snapshot))
+    throw new ActionError("invalid_payload", "payload: string_invalid");
   // F1 §5: a payload that names a provider host other than the org's connected account is
   // refused before anything is stored, so no approval can bind a host the agent chose.
   if (await connectorAccountMismatch(db, principal.orgId, input.type, snapshot.snapshot.payload))
