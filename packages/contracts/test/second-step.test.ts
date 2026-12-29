@@ -36,7 +36,9 @@ describe("SecondStepCode (ADR-041 §2.2, §2.5)", () => {
     ["six digits", "012345"],
     ["a recovery code", RC],
     ["a recovery code without dashes", "ABCDEFGH2345"],
-  ])("takes %s", (_w, code) => expect(SecondStepCode.safeParse(code).success).toBe(true));
+  ])("takes %s", (_w, code) => {
+    expect(SecondStepCode.safeParse(code).success).toBe(true);
+  });
   it.each([
     ["five digits", "12345"],
     ["seven digits", "1234567"],
@@ -46,16 +48,20 @@ describe("SecondStepCode (ADR-041 §2.2, §2.5)", () => {
     ["a short recovery code", "ABCD-EFGH-234"],
     ["lower case", "abcd-efgh-2345"],
     ["empty", ""],
-  ])("refuses %s", (_w, code) => expect(SecondStepCode.safeParse(code).success).toBe(false));
-  it("refuses a number", () => expect(SecondStepCode.safeParse(123456).success).toBe(false));
+  ])("refuses %s", (_w, code) => {
+    expect(SecondStepCode.safeParse(code).success).toBe(false);
+  });
+  it("refuses a number", () => {
+    expect(SecondStepCode.safeParse(123456).success).toBe(false);
+  });
 });
 
 describe("the first step's answer (ADR-041 §2.4 item 3, §2.7)", () => {
-  it.each(["required", "setup"] as const)("a ticket with second_step %s", (s) =>
+  it.each(["required", "setup"] as const)("a ticket with second_step %s", (s) => {
     expect(SecondStepTicketResponse.safeParse({ second_step: s, ticket: TICKET }).success).toBe(
       true,
-    ),
-  );
+    );
+  });
   it("a ticket is 43 base64url characters", () => {
     expect(
       SecondStepTicketResponse.safeParse({ second_step: "required", ticket: "A".repeat(44) })
@@ -66,14 +72,15 @@ describe("the first step's answer (ADR-041 §2.4 item 3, §2.7)", () => {
         .success,
     ).toBe(false);
   });
-  it("names no person, org or session", () =>
+  it("names no person, org or session", () => {
     expect(
       SecondStepTicketResponse.safeParse({
         second_step: "required",
         ticket: TICKET,
         user: session.user,
       }).success,
-    ).toBe(false));
+    ).toBe(false);
+  });
   it("the verify routes answer a session or a ticket, never a mix", () => {
     expect(VerifyOrSecondStepResponse.safeParse(session).success).toBe(true);
     expect(
@@ -87,20 +94,23 @@ describe("the first step's answer (ADR-041 §2.4 item 3, §2.7)", () => {
 });
 
 describe("POST /v1/auth/second-step/verify (ADR-041 §2.4 item 5)", () => {
-  it("takes a ticket and a code", () =>
+  it("takes a ticket and a code", () => {
     expect(SecondStepVerifyRequest.safeParse({ ticket: TICKET, code: "123456" }).success).toBe(
       true,
-    ));
-  it("takes any string as the ticket (a bad one is the one 400 invalid_second_step)", () =>
-    expect(SecondStepVerifyRequest.safeParse({ ticket: "x", code: RC }).success).toBe(true));
-  it("names no person", () =>
+    );
+  });
+  it("takes any string as the ticket (a bad one is the one 400 invalid_second_step)", () => {
+    expect(SecondStepVerifyRequest.safeParse({ ticket: "x", code: RC }).success).toBe(true);
+  });
+  it("names no person", () => {
     expect(
       SecondStepVerifyRequest.safeParse({
         ticket: TICKET,
         code: "123456",
         person_id: session.user.id,
       }).success,
-    ).toBe(false));
+    ).toBe(false);
+  });
 });
 
 describe("setup, confirm, recovery codes, status (ADR-041 §2.3)", () => {
@@ -194,14 +204,15 @@ describe("PUT /v1/account/two-step-requirement (ADR-041 §2.7)", () => {
     );
     expect(TwoStepRequirementRequest.safeParse({ required: true }).success).toBe(false);
   });
-  it("names no account: the account is the session's", () =>
+  it("names no account: the account is the session's", () => {
     expect(
       TwoStepRequirementRequest.safeParse({
         required: true,
         code: "123456",
         org_id: session.org.id,
       }).success,
-    ).toBe(false));
+    ).toBe(false);
+  });
   it("answers the setting", () => {
     expect(TwoStepRequirementResponse.safeParse({ required: false }).success).toBe(true);
     expect(TwoStepRequirementResponse.safeParse({}).success).toBe(false);
