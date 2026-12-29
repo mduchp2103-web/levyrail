@@ -65,18 +65,13 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
-CREATE OR REPLACE FUNCTION verify_sign_in_code(
-  p_email text,
-  p_code_hmac bytea,
-  p_address_hmac text,
-  p_session_secret_hash text,
-  p_ip_hmac text,
-  p_session_ttl interval,
-  p_signups_per_ip_day integer,
-  p_budget_limit_micros numeric,
-  p_budget_currency text
-) RETURNS TABLE(session_id uuid, org_id uuid, user_id uuid, person_id uuid, created boolean,
-                expires_at timestamptz)
+-- Item 7 and ADR-041 (C15, 8179748982): the comparison and counting of a typed sign-in code in one
+-- internal body, so verify_sign_in_code and the two-step first step share it and no body is copied.
+-- Returns the token hash of the link whose code was right (its code is taken), else null: a wrong
+-- code is counted; a locked-out address, no live code or a lock wait over 2 s count nothing.
+-- No grant: only the definer functions call it, in their own READ COMMITTED transaction.
+CREATE FUNCTION take_sign_in_code(p_email text, p_code_hmac bytea, p_address_hmac text)
+RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 #variable_conflict use_column
 DECLARE
@@ -93,17 +88,12 @@ DECLARE
   c_dummy CONSTANT bytea := '\x0000000000000000000000000000000000000000000000000000000000000000';
   c_wrong_per_day CONSTANT integer := 10;
 BEGIN
-  IF (p_email IS NOT NULL AND octet_length(p_code_hmac) = 32 AND p_address_hmac ~ '^[0-9a-f]{64}$'
-      AND p_session_secret_hash ~ '^[0-9a-f]{64}$' AND p_ip_hmac ~ '^[0-9a-f]{64}$'
-      AND p_session_ttl > interval '0' AND p_session_ttl <= interval '8 hours'
-      AND p_signups_per_ip_day BETWEEN 0 AND 100000
-      AND p_budget_limit_micros >= 0 AND p_budget_limit_micros = trunc(p_budget_limit_micros)
-      AND p_budget_limit_micros <= 9223372036854775807
-      AND p_budget_currency ~ '^[A-Z]{3}$') IS NOT TRUE THEN
-    RAISE EXCEPTION 'verify_sign_in_code: invalid argument' USING ERRCODE = 'invalid_parameter_value';
+  IF (p_email IS NOT NULL AND octet_length(p_code_hmac) = 32
+      AND p_address_hmac ~ '^[0-9a-f]{64}$') IS NOT TRUE THEN
+    RAISE EXCEPTION 'take_sign_in_code: invalid argument' USING ERRCODE = 'invalid_parameter_value';
   END IF;
   IF current_setting('transaction_isolation') <> 'read committed' THEN
-    RAISE EXCEPTION 'verify_sign_in_code: run it in READ COMMITTED'
+    RAISE EXCEPTION 'take_sign_in_code: run it in READ COMMITTED'
       USING ERRCODE = 'feature_not_supported';
   END IF;
 
@@ -115,7 +105,7 @@ BEGIN
     v_tries_lock := v_tries_lock + 1;
     IF v_tries_lock > 40 THEN
       v_same := p_code_hmac = c_dummy;
-      RETURN;
+      RETURN NULL;
     END IF;
     PERFORM pg_sleep(0.05);
   END LOOP;
@@ -125,7 +115,7 @@ BEGIN
     WHERE w.address_hmac = p_address_hmac AND w.day = d;
   IF coalesce(v_wrong, 0) >= c_wrong_per_day THEN
     v_same := p_code_hmac = c_dummy;
-    RETURN;
+    RETURN NULL;
   END IF;
 
   -- §2.2 with several askers (coordinator 29/12 item 7): every live code of the address is locked,
@@ -138,7 +128,7 @@ BEGIN
     FOR UPDATE;
   IF NOT FOUND THEN
     v_same := p_code_hmac = c_dummy;
-    RETURN;
+    RETURN NULL;
   END IF;
   UPDATE public.magic_link_tokens m SET code_hmac = NULL
     WHERE m.id = (SELECT x.id FROM public.magic_link_tokens x
@@ -156,6 +146,47 @@ BEGIN
     INSERT INTO public.sign_in_code_wrong AS w (address_hmac, day, wrong)
       VALUES (p_address_hmac, d, 1)
       ON CONFLICT (address_hmac, day) DO UPDATE SET wrong = least(w.wrong + 1, c_wrong_per_day);
+    RETURN NULL;
+  END IF;
+  RETURN v_token;
+END
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION take_sign_in_code(text, bytea, text) FROM PUBLIC;
+--> statement-breakpoint
+CREATE OR REPLACE FUNCTION verify_sign_in_code(
+  p_email text,
+  p_code_hmac bytea,
+  p_address_hmac text,
+  p_session_secret_hash text,
+  p_ip_hmac text,
+  p_session_ttl interval,
+  p_signups_per_ip_day integer,
+  p_budget_limit_micros numeric,
+  p_budget_currency text
+) RETURNS TABLE(session_id uuid, org_id uuid, user_id uuid, person_id uuid, created boolean,
+                expires_at timestamptz)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+#variable_conflict use_column
+DECLARE
+  v_token text;
+BEGIN
+  IF (p_email IS NOT NULL AND octet_length(p_code_hmac) = 32 AND p_address_hmac ~ '^[0-9a-f]{64}$'
+      AND p_session_secret_hash ~ '^[0-9a-f]{64}$' AND p_ip_hmac ~ '^[0-9a-f]{64}$'
+      AND p_session_ttl > interval '0' AND p_session_ttl <= interval '8 hours'
+      AND p_signups_per_ip_day BETWEEN 0 AND 100000
+      AND p_budget_limit_micros >= 0 AND p_budget_limit_micros = trunc(p_budget_limit_micros)
+      AND p_budget_limit_micros <= 9223372036854775807
+      AND p_budget_currency ~ '^[A-Z]{3}$') IS NOT TRUE THEN
+    RAISE EXCEPTION 'verify_sign_in_code: invalid argument' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'verify_sign_in_code: run it in READ COMMITTED'
+      USING ERRCODE = 'feature_not_supported';
+  END IF;
+
+  v_token := public.take_sign_in_code(p_email, p_code_hmac, p_address_hmac);
+  IF v_token IS NULL THEN
     RETURN;
   END IF;
   -- The link's own sign-in, in this transaction, on the row this statement holds locked.

@@ -110,4 +110,15 @@ describePg("a sign-in code is voided only by its own asker (real Postgres)", () 
     expect(await verify(email, b.code)).not.toBeNull();
     expect((await token(a.tokenHash))?.live).toBe(true);
   });
+
+  it("take_sign_in_code, the shared comparison (C15 8179748982), runs for no runtime role", async () => {
+    const rows = await queryRows<{ role: string; can: boolean }>(
+      pgx.admin,
+      sql`select r.rolname as role,
+                 has_function_privilege(r.rolname, 'take_sign_in_code(text, bytea, text)', 'execute') as can
+            from pg_roles r where r.rolname like 'levyrail\_%' or r.rolname = 'public' order by 1`,
+    );
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.filter((r) => r.can)).toEqual([]);
+  });
 });
