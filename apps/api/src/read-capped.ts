@@ -12,49 +12,37 @@ export async function readCapped(
   deadlineMs?: number,
 ): Promise<Uint8Array | null> {
   const reader = body.getReader();
-  let timer: NodeJS.Timeout | undefined;
-  const late =
+  // The cancel ends the pending read with `done`. Not a `Promise.race` against one long-lived
+  // promise: that keeps every piece alive until the end (C14-R7-1).
+  const state = { late: false };
+  const timer =
     deadlineMs === undefined
       ? undefined
-      : new Promise<"late">((resolve) => {
-          timer = setTimeout(() => {
-            resolve("late");
-          }, deadlineMs);
-        });
+      : setTimeout(() => {
+          state.late = true;
+          void reader.cancel().catch(() => undefined);
+        }, deadlineMs);
   try {
-    return await readAll(reader, limit, late);
+    let buffer = new Uint8Array(Math.min(limit, 1_024));
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (state.late) return null;
+      if (done) return buffer.subarray(0, size);
+      const end = size + value.byteLength;
+      if (end > limit) {
+        await reader.cancel();
+        return null;
+      }
+      if (end > buffer.byteLength) {
+        const wider = new Uint8Array(Math.min(limit, Math.max(end, 2 * buffer.byteLength)));
+        wider.set(buffer.subarray(0, size));
+        buffer = wider;
+      }
+      buffer.set(value, size);
+      size = end;
+    }
   } finally {
     clearTimeout(timer);
-  }
-}
-
-async function readAll(
-  reader: ReadableStreamDefaultReader<Uint8Array>,
-  limit: number,
-  late: Promise<"late"> | undefined,
-): Promise<Uint8Array | null> {
-  let buffer = new Uint8Array(Math.min(limit, 1_024));
-  let size = 0;
-  for (;;) {
-    const next =
-      late === undefined ? await reader.read() : await Promise.race([reader.read(), late]);
-    if (next === "late") {
-      void reader.cancel().catch(() => undefined);
-      return null;
-    }
-    const { done, value } = next;
-    if (done) return buffer.subarray(0, size);
-    const end = size + value.byteLength;
-    if (end > limit) {
-      await reader.cancel();
-      return null;
-    }
-    if (end > buffer.byteLength) {
-      const wider = new Uint8Array(Math.min(limit, Math.max(end, 2 * buffer.byteLength)));
-      wider.set(buffer.subarray(0, size));
-      buffer = wider;
-    }
-    buffer.set(value, size);
-    size = end;
   }
 }
