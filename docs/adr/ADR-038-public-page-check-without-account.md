@@ -2,7 +2,8 @@
 
 - Status: **Accepted** on 28/12/2026. The maintainer approved the direction and asked for it to be
   built (levyrail-ops #5, 8137571719), then accepted the four choices of §7 as proposed
-  (8146392239). The switch stays off until the maintainer turns it on.
+  (8146392239). The switch stays off until the maintainer turns it on. Amendment A1 (§8, a check
+  asked by an agent through MCP) is **proposed**: it needs maintainer approval.
 - Date: 2026-12-28
 - Ticket: the check without an account (levyrail-ops #5, 8137543053 way 1, 8137571719) · hard rules
   2, 3, 5, 6, 8, 10 and 16
@@ -423,3 +424,59 @@ Each step stands alone, and nothing turns it on.
    by the asker was not in the page as sent; this says nothing about the site".
 4. **What the receipt says about who asked.** Accepted: nothing. No address, no account, no
    "agent". The words are "this address showed this text to Levyrail's reader at this time".
+
+## 8. Amendment A1 (proposed 29/12/2026): a check asked by an agent (the MCP tool)
+
+- Status: **Proposed** on 29/12/2026; needs maintainer approval. The maintainer decided to build
+  the MCP tool "check this public page" for the first days of January, with the switch off until
+  F14-1 is fixed (levyrail-ops #6, 8178195422, decision 2). C15 found what it needs
+  (8178285965): `POST /public/checks` asks for the human check first, and a model has none.
+- Owners: C3 this text, the contract and the MCP tool; C2 the routes and the counts; C15 or C16
+  the one database change (item 4); C14 the attack read; C9 the words.
+
+**Why.** §2.3's route proves a person with Turnstile; an agent cannot pass it, and should not try.
+A valid agent key proves instead that someone with an account asks. Counting per address protects
+nothing here (F14-1 again): every person on a hosted MCP comes from the host's address, so the
+first checks of a day would use up the count for everyone. And the withdrawal secret must not end
+in a model's transcript, where nobody will find it again.
+
+**Decision proposed.**
+
+1. **Two routes, with an agent key** (`Authorization: Bearer lr_…`, ADR-005 §2.9; any live agent
+   key, sandbox or not; a human key, a session or no credential is `401`):
+   - `POST /v1/public-checks`, body `{ url, contains }`: closed, at most 4 KiB, the same `url`
+     and `contains` rules as §2.3, **no `turnstile_token`**. It calls the same
+     `create_public_check` and waits as §2.6 does (`201` done, `202` reading).
+   - `GET /v1/public-checks/{public_id}`: the result for the **same account** only. Any other
+     account, a withdrawn, expired or unknown check, or a check made through §2.3, gets the same
+     generic `404` (hard rule 2).
+2. **The answer** is §2.6's result (`verification_id`, `public_id`, `state`, `verdict`, `code`,
+   `retention_until`) plus `page_url`, the public page's address once the verdict is `VERIFIED`
+   (otherwise `null`). It carries **no `salt` and no `check_secret`**: a check asked this way
+   cannot be withdrawn by its asker and ends by itself after 90 days (§2.6), and the tool says so
+   before it asks. The site's owner keeps the way of §7 item 2. Without the salt, the asker cannot
+   recompute `expected_sha256`; the signed receipt and the page still say what was checked.
+3. **Counts** (§2.7, C2): **per account** (the key's account organization, ADR-017 §2.5), in place
+   of per address; the counts per target site, per day in total and the service ceiling stay as
+   they are and are shared with §2.3's route. The read of item 1 has its own count per account.
+   The per-account number is C2's, at most §2.7's per-address number.
+4. **What is kept about who asked:** a keyed hash of the account id on the check, used only by the
+   read of item 1 and dropped with the address at the end of retention. §7 item 4 is unchanged:
+   the receipt and the page say nothing about who asked, and no org's quota or budget is charged
+   (§2.2, ADR-032 §3.8).
+5. **The switch** (§2.1) is the same one: while off, both routes answer the generic `404`, and the
+   MCP tool says "the public page check is switched off" without calling anything else.
+6. **The MCP tool** `check_public_page` (`packages/mcp-server`): inputs `url` and `contains`, the
+   rules of §2.3; output the answer of item 2 and one line on what a `VERIFIED` page shows and
+   that it stays public for 90 days. It never asks for, prints or stores a secret. It is listed
+   only when the server's configuration turns it on (off by default), so a deployed MCP server
+   shows no tool that cannot work.
+
+**Tests** (red first, two accounts and two sites, hard rules 2 and 16): account B's key reads none
+of account A's checks; a check made through §2.3 is not readable by any key; the switch off gives
+`404` on both routes; a human key is `401`; a body with `turnstile_token` is `400`; the per-account
+count does not spend another account's count.
+
+**Rejected.** Turnstile through the agent (a model cannot, and a person behind it would be no
+proof of anything). Returning the secret to the model (it ends in a transcript). Charging the
+check to the account's quota (§2.2 keeps checks outside every org).
