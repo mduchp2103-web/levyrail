@@ -38,6 +38,8 @@ import type { Env } from "../auth.js";
 import { AuthConfigError } from "../auth/config.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
+import { readCapped } from "../read-capped.js";
+import { sqlState } from "../sql-state.js";
 import type { ChatRouteDeps } from "./chat.js";
 import { CHAT_CODE_ALPHABET, CHAT_CODE_LENGTH, chatCodeHmac, normalizeChatLinkCode } from "./chat-code.js"; // prettier-ignore
 import { decideChatPress } from "./chat-press.js";
@@ -122,32 +124,11 @@ async function readSignedBody(
   deadlineMs: number,
 ): Promise<string | null> {
   if (req.body === null) return "";
-  const reader = req.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
   // A body that does not come in time is as good as unsigned: never wait for it (W2-3).
-  const late = new Promise<"late">((resolve) => {
-    setTimeout(() => {
-      resolve("late");
-    }, deadlineMs).unref();
-  });
-  for (;;) {
-    const next = await Promise.race([reader.read(), late]);
-    if (next === "late") {
-      void reader.cancel().catch(() => undefined);
-      return null;
-    }
-    const { done, value } = next;
-    if (done) break;
-    size += value.byteLength;
-    if (size > limit) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
+  const all = await readCapped(req.body, limit, deadlineMs);
+  if (all === null) return null;
   try {
-    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks));
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(all);
   } catch {
     return null;
   }
@@ -249,8 +230,7 @@ export function registerSlackWebhook(
       return await handle(c, raw);
     } catch (cause) {
       // Only the database's error code: its message may quote a value of the request.
-      const code = (cause as { code?: unknown } | null)?.code;
-      deps.logger?.error("slack webhook: database error", typeof code === "string" ? code : undefined); // prettier-ignore
+      deps.logger?.error("slack webhook: database error", sqlState(cause));
       return nothing(c);
     }
   });

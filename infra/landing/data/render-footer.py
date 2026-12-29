@@ -18,10 +18,10 @@ PRODUCT = [
 ]
 FEATURES = [
     ("/#connect", "Connect agents"),
-    ("/#how", "Rules and approvals"),
     ("/#demo", "Checks at the source"),
     ("/#receipt", "Receipts"),
     ("/#proof", "Proof outside us"),
+    ("/#how", "Rules and approvals"),
 ]
 DEVELOPERS = [
     ("/docs", "Docs"),

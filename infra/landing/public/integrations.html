@@ -24,7 +24,13 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-title" content="Levyrail" />
     <meta name="application-name" content="Levyrail" />
-    <link rel="stylesheet" href="/styles.css?v=522140e741" />
+    <link rel="preload" as="image" href="/notion-logo.png" fetchpriority="high" />
+    <link rel="preload" as="image" href="/wordpress-logo.png" fetchpriority="high" />
+    <link rel="preload" as="image" href="/icon-store.svg" fetchpriority="high" />
+    <link rel="preload" as="image" href="/icon-cart.svg" fetchpriority="high" />
+    <link rel="preload" as="image" href="/icon-card.svg" fetchpriority="high" />
+    <link rel="preload" as="image" href="/icon-chat.svg" fetchpriority="high" />
+    <link rel="stylesheet" href="/styles.css?v=5729ae188e" />
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
@@ -35,7 +41,7 @@
         >
         <nav class="nav" aria-label="Sections">
           <a href="/#connect">Connect</a>
-          <a href="/#how">How it works</a>
+          <a href="/#demo">How it works</a>
           <a href="/integrations" aria-current="page">Integrations</a>
           <a href="/#pricing">Pricing</a>
           <a href="/docs">Docs</a>
@@ -48,7 +54,7 @@
             </summary>
             <nav class="menu-panel" aria-label="Menu">
               <a href="/#connect">Connect</a>
-              <a href="/#how">How it works</a>
+              <a href="/#demo">How it works</a>
               <a href="/integrations" aria-current="page">Integrations</a>
               <a href="/#pricing">Pricing</a>
               <a href="/docs">Docs</a>
@@ -103,7 +109,10 @@
                 <h3>Shopify</h3>
                 <span class="tag ints-tag">Coming soon</span>
               </div>
-              <p>Levyrail checks that the product or page shows the change the agent made.</p>
+              <p>
+                Levyrail will check that the product, article or refund shows the change the agent
+                made.
+              </p>
             </li>
             <li class="card ints-card" data-label="coming-soon">
               <div class="ints-head">
@@ -113,7 +122,7 @@
                 <h3>WooCommerce</h3>
                 <span class="tag ints-tag">Coming soon</span>
               </div>
-              <p>Levyrail checks that the product or refund is there in the store.</p>
+              <p>Levyrail will check that the product or refund is there in the store.</p>
             </li>
             <li class="card ints-card" data-label="coming-soon">
               <div class="ints-head">
@@ -123,7 +132,7 @@
                 <h3>Stripe</h3>
                 <span class="tag ints-tag">Coming soon</span>
               </div>
-              <p>Levyrail checks that the refund exists in Stripe.</p>
+              <p>Levyrail will check that the refund exists in Stripe.</p>
             </li>
             <li class="card ints-card" data-label="coming-soon">
               <div class="ints-head">
@@ -133,7 +142,7 @@
                 <h3>Slack</h3>
                 <span class="tag ints-tag">Coming soon</span>
               </div>
-              <p>Levyrail checks that the message was posted in the channel.</p>
+              <p>Levyrail will check that the message was posted in the channel.</p>
             </li>
             <li class="card ints-card" data-label="coming-soon">
               <div class="ints-head">
@@ -143,7 +152,7 @@
                 <h3>Gmail</h3>
                 <span class="tag ints-tag">Coming soon</span>
               </div>
-              <p>Levyrail checks that the email is in the sent folder.</p>
+              <p>Levyrail will check that the email is in the sent folder.</p>
             </li>
             <li class="card ints-card" data-label="coming-soon">
               <div class="ints-head">
@@ -153,7 +162,7 @@
                 <h3>Webflow</h3>
                 <span class="tag ints-tag">Coming soon</span>
               </div>
-              <p>Levyrail checks that the item is published.</p>
+              <p>Levyrail will check that the item is published.</p>
             </li>
             <li class="card ints-card" data-label="coming-soon">
               <div class="ints-head">
@@ -163,7 +172,7 @@
                 <h3>Mailchimp</h3>
                 <span class="tag ints-tag">Coming soon</span>
               </div>
-              <p>Levyrail checks that the campaign exists.</p>
+              <p>Levyrail will check that the campaign exists.</p>
             </li>
           </ul>
         </section>
@@ -376,10 +385,10 @@
             <h2>Features</h2>
             <ul>
               <li><a href="/#connect">Connect agents</a></li>
-              <li><a href="/#how">Rules and approvals</a></li>
               <li><a href="/#demo">Checks at the source</a></li>
               <li><a href="/#receipt">Receipts</a></li>
               <li><a href="/#proof">Proof outside us</a></li>
+              <li><a href="/#how">Rules and approvals</a></li>
             </ul>
           </div>
           <div>

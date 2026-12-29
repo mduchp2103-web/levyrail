@@ -100,3 +100,21 @@ it("gives up after its time limit and calls that unknown", async () => {
   const a = await telegramSender(TOKEN, { fetch: hang, timeoutMs: 30 })("7001", MESSAGE);
   expect(a).toEqual({ provider: "telegram", outcome: "network_error", stage: "after_connect" });
 });
+
+it("an answer that does not end is not read to the end, and proves nothing", async () => {
+  let pulled = 0;
+  const endless = new ReadableStream<Uint8Array>({
+    pull(c) {
+      pulled += 16_384;
+      if (pulled > 8 * 1024 * 1024) c.error(new Error("the whole body was read"));
+      else c.enqueue(new Uint8Array(16_384).fill(0x20));
+    },
+  });
+  const send = telegramSender(TOKEN, {
+    fetch: (() => Promise.resolve(new Response(endless))) as unknown as typeof fetch,
+  });
+  const attempt = await send("7001", MESSAGE);
+  expect(attempt).toMatchObject({ outcome: "response", status: 200, body: null });
+  expect(classifyDelivery(attempt).result).toBe("unknown");
+  expect(pulled).toBeLessThan(200_000);
+});

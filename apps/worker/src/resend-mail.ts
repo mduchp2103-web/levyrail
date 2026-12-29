@@ -1,5 +1,6 @@
 import type { DeliveryAttempt } from "@levyrail/notify";
 import type { EmailSend } from "./chat-send.js";
+import { neverConnected } from "./never-connected.js";
 
 // The weekly report e-mail through Resend (ADR-027 §2.5, hard rule 5). One POST per call, never
 // repeated here: what the call proves is told to `classifyDelivery`, which says what may be tried
@@ -19,20 +20,6 @@ export interface ResendMailOptions {
   readonly timeoutMs?: number;
   readonly fetch?: typeof fetch;
 }
-
-// Failures that happen before any byte of the request is written: the name does not resolve, the
-// connection is refused, the certificate is refused. Anything else (a reset, a timeout, a cut
-// answer) may have come after the provider took the message.
-const NOT_CONNECTED =
-  /^(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ERR_TLS_|ERR_SSL_|CERT_|DEPTH_ZERO|SELF_SIGNED|UNABLE_TO_(GET|VERIFY)|HOSTNAME_MISMATCH)/;
-
-const neverConnected = (e: unknown): boolean => {
-  for (let x: unknown = e; x instanceof Error; x = x.cause) {
-    const c = (x as { code?: unknown }).code;
-    if (typeof c === "string" && NOT_CONNECTED.test(c)) return true;
-  }
-  return false;
-};
 
 /** `Retry-After` as whole seconds, or undefined (a date or anything else is not used). */
 const waitOf = (h: string | null): number | undefined =>
@@ -87,7 +74,7 @@ export function resendMailSender(options: ResendMailOptions): EmailSend {
 }
 
 /** The body as text, or null when it is longer than `cap` bytes (the rest is not read). */
-async function readCapped(res: Response, cap: number): Promise<string | null> {
+export async function readCapped(res: Response, cap: number): Promise<string | null> {
   if (res.body === null) return "";
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];

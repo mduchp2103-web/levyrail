@@ -34,6 +34,9 @@ export function Overview({
         title="Waiting for approval"
         query={{ authorization_status: "PENDING" }}
         limit={5}
+        // Few actions wait at a time: 5 skeleton rows shrank to one and moved every card below
+        // it up (R7-12-F2, C12 8160429152, layout shift 0.21 at 390 px).
+        loadingRows={2}
         allHref={APPROVALS_PATH}
         empty="Nothing is waiting for a decision."
       />

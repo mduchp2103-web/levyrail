@@ -747,21 +747,43 @@ class ActionReceiptV1VerificationResultsOption4(TypedDict):
     checked_at: str
     evidence: ActionReceiptV1VerificationResultsOption4Evidence
 
+class ActionReceiptV1VerificationResultsOption5EvidenceChecksOption0(TypedDict):
+    post_id: bool
+    draft: bool
+    content: bool
+    after_token: bool
+
+class ActionReceiptV1VerificationResultsOption5Evidence(TypedDict):
+    fetched_at: str
+    post_id: str | None
+    status: str | None
+    modified_gmt: str | None
+    token_at: str | None
+    checks: ActionReceiptV1VerificationResultsOption5EvidenceChecksOption0 | None
+    error: Literal["read_failed", "incomplete_readback", "same_second_as_token", "no_undo_target", "unrecognised"] | None
+
 class ActionReceiptV1VerificationResultsOption5(TypedDict):
     result_id: str
     check: str
     result: Literal["pass", "fail", "unknown"]
     checked_at: str
-    evidence: None
+    evidence: ActionReceiptV1VerificationResultsOption5Evidence
 
 class ActionReceiptV1VerificationResultsOption6(TypedDict):
     result_id: str
     check: str
     result: Literal["pass", "fail", "unknown"]
     checked_at: str
+    evidence: None
+
+class ActionReceiptV1VerificationResultsOption7(TypedDict):
+    result_id: str
+    check: str
+    result: Literal["pass", "fail", "unknown"]
+    checked_at: str
     evidence: dict[str, Any]
 
-ActionReceiptV1VerificationResultsOption6.__doc__ = "A result of a check this document does not name yet. A client shows it and does not fail on it (spec \u00a71.9)."
+ActionReceiptV1VerificationResultsOption7.__doc__ = "A result of a check this document does not name yet. A client shows it and does not fail on it (spec \u00a71.9)."
 
 class ActionReceiptV1VerificationMismatchOption0(TypedDict):
     claimed_by: Literal["report", "dispatch"]
@@ -770,7 +792,7 @@ class ActionReceiptV1VerificationMismatchOption0(TypedDict):
 class _ActionReceiptV1VerificationRequired(TypedDict):
     status: Literal["NOT_CHECKED", "VERIFIED", "FAILED", "UNKNOWN"]
     planned_checks: list[str]
-    results: list[ActionReceiptV1VerificationResultsOption0 | ActionReceiptV1VerificationResultsOption1 | ActionReceiptV1VerificationResultsOption2 | ActionReceiptV1VerificationResultsOption3 | ActionReceiptV1VerificationResultsOption4 | ActionReceiptV1VerificationResultsOption5 | ActionReceiptV1VerificationResultsOption6]
+    results: list[ActionReceiptV1VerificationResultsOption0 | ActionReceiptV1VerificationResultsOption1 | ActionReceiptV1VerificationResultsOption2 | ActionReceiptV1VerificationResultsOption3 | ActionReceiptV1VerificationResultsOption4 | ActionReceiptV1VerificationResultsOption5 | ActionReceiptV1VerificationResultsOption6 | ActionReceiptV1VerificationResultsOption7]
 
 class _ActionReceiptV1VerificationOptional(TypedDict, total=False):
     mismatch: ActionReceiptV1VerificationMismatchOption0 | None
@@ -1006,6 +1028,83 @@ class _PublicReceiptV1AnchorsOptional(TypedDict, total=False):
 class PublicReceiptV1Anchors(_PublicReceiptV1AnchorsRequired, _PublicReceiptV1AnchorsOptional):
     pass
 
+class PublicReceiptV1ConfirmationsOption0DataSignatures(TypedDict):
+    kid: str
+    jws: str
+    signed_at: str
+
+class PublicReceiptV1ConfirmationsOption0DataAnchorsChains(TypedDict):
+    chain: Literal["eip155:8453", "eip155:84532", "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"]
+    tx: str | None
+    status: Literal["pending", "anchored", "unknown"]
+    block: str | None
+    block_time: str | None
+
+class PublicReceiptV1ConfirmationsOption0DataAnchorsTimestamp(TypedDict):
+    status: Literal["pending", "stamped", "failed"]
+    gen_time: str | None
+    tsa: str | None
+    token_sha256: str | None
+
+class _PublicReceiptV1ConfirmationsOption0DataAnchorsRequired(TypedDict):
+    schema: Literal["levyrail.confirmation_anchor.v1"]
+    confirmation_id: str
+    kid: str
+    period: str
+    tree_size: int
+    leaf_index: int
+    salt: str
+    path: list[str]
+    root: str
+    chains: list[PublicReceiptV1ConfirmationsOption0DataAnchorsChains]
+
+class _PublicReceiptV1ConfirmationsOption0DataAnchorsOptional(TypedDict, total=False):
+    timestamp: PublicReceiptV1ConfirmationsOption0DataAnchorsTimestamp
+
+class PublicReceiptV1ConfirmationsOption0DataAnchors(_PublicReceiptV1ConfirmationsOption0DataAnchorsRequired, _PublicReceiptV1ConfirmationsOption0DataAnchorsOptional):
+    pass
+
+PublicReceiptV1ConfirmationsOption0Data = TypedDict(
+    "PublicReceiptV1ConfirmationsOption0Data",
+    {
+        "id": str,
+        "receipt_kind": Literal["action", "verification"],
+        "receipt_id": str,
+        "receipt_version": int,
+        "as": Literal["agency", "client"],
+        "channel": Literal["session", "email_link"],
+        "withdraws": str | None,
+        "confirmed_at": str,
+        "signature_status": Literal["pending", "signed"],
+        "signatures": list[PublicReceiptV1ConfirmationsOption0DataSignatures],
+        "anchors": list[PublicReceiptV1ConfirmationsOption0DataAnchors],
+        "address_changed_since_confirmation": bool,
+    },
+)
+
+PublicReceiptV1ConfirmationsOption0State = TypedDict(
+    "PublicReceiptV1ConfirmationsOption0State",
+    {
+        "confirmation_id": str,
+        "as": Literal["agency", "client"],
+        "status": Literal["active", "withdrawn"],
+    },
+)
+
+class PublicReceiptV1ConfirmationsOption0(TypedDict):
+    data: list[PublicReceiptV1ConfirmationsOption0Data]
+    state: list[PublicReceiptV1ConfirmationsOption0State]
+
+PublicReceiptV1ConfirmationsOption1 = TypedDict(
+    "PublicReceiptV1ConfirmationsOption1",
+    {
+        "as": Literal["agency", "client"],
+        "confirmed_at": str,
+        "status": Literal["active", "withdrawn"],
+        "address_changed_since_confirmation": bool,
+    },
+)
+
 class _PublicReceiptV1Required(TypedDict):
     schema: Literal["levyrail.public_receipt.v1"]
     action_id: str
@@ -1023,6 +1122,7 @@ class _PublicReceiptV1Optional(TypedDict, total=False):
     signatures: list[ReceiptSignature]
     unsigned_reason: str | None
     anchors: list[PublicReceiptV1Anchors]
+    confirmations: PublicReceiptV1ConfirmationsOption0 | list[PublicReceiptV1ConfirmationsOption1]
 
 class PublicReceiptV1(_PublicReceiptV1Required, _PublicReceiptV1Optional):
     pass
@@ -1036,7 +1136,7 @@ class PublicVerificationV1Signature(TypedDict):
     kid: str
     jws: str
 
-class PublicVerificationV1(TypedDict):
+class _PublicVerificationV1Required(TypedDict):
     schema: Literal["levyrail.public_verification.v1"]
     verification_id: str
     type: str
@@ -1048,6 +1148,12 @@ class PublicVerificationV1(TypedDict):
     object_sha256: str
     signature: PublicVerificationV1Signature
     published_at: str
+
+class _PublicVerificationV1Optional(TypedDict, total=False):
+    host: str
+
+class PublicVerificationV1(_PublicVerificationV1Required, _PublicVerificationV1Optional):
+    pass
 
 class ActionStatusV1Status(TypedDict):
     authorization: Literal["PENDING", "AUTHORIZED", "DENIED", "REJECTED", "EXPIRED", "CANCELLED", "INVALIDATED"]
