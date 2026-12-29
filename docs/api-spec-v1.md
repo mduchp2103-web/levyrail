@@ -3018,6 +3018,12 @@ JWKS (RFC 7517) of this deployment's issuer only:
   `active`. It is an open set: a verifier treats a status it does not know as `revoked`, and a key
   of any other shape as absent. An `active` key may have an `activated_at` in the future: it is
   listed from `created_at`. Retired and revoked keys stay listed for ever.
+- A key of this document counts from its `activated_at` (ADR-018 §6, amended for C13-S1): until
+  then a verifier treats it as absent (`unknown_kid`), by the reader's own clock with five minutes
+  allowed, never by a time in the payload. A revoked key gives `key_revoked`, also one revoked before
+  its time. A saved copy needs no update once the time has passed. A single key that a caller
+  passes to a verifier directly, already trusted (as the signer's own check does), may omit
+  `activated_at` and is taken as given; every key this document serves names one.
 - The verifier libraries never fetch this document on their own and never follow a URL in a JWS
   (ADR-018 §6); they take a saved copy and the issuer the caller expects.
 
