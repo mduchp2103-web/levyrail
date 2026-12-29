@@ -1,11 +1,20 @@
 /**
+ * The class name of an error when it is a short plain word, otherwise the word "error": a name can be
+ * set to any text, and a log line takes none of it (R6PD-6).
+ */
+export function errorName(e: unknown): string {
+  const name: unknown = e instanceof Error ? e.name : undefined;
+  return typeof name === "string" && /^\w{1,64}$/.test(name) ? name : "error";
+}
+
+/**
  * A label for an error that is safe to log: its class name, and the PostgreSQL SQLSTATE when it
  * or one of its causes carries one of the five-character shape (`57P01` tells a failover from a
  * bug; drizzle wraps the driver's error and keeps the code on `cause`). Never the message, never
  * the object: both can hold a connection URL or a tenant's text.
  */
 export function errorLabel(e: unknown): string {
-  const name = e instanceof Error ? e.name : "error";
+  const name = errorName(e);
   let at: unknown = e;
   for (let depth = 0; depth < 5 && typeof at === "object" && at !== null; depth++) {
     const code = (at as { code?: unknown }).code;
