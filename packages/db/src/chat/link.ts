@@ -97,6 +97,18 @@ export async function revokeChatIdentity(
   return row.outcome;
 }
 
+/**
+ * The chat account itself releases its links (migration 0206): every pending or live identity of it,
+ * in whatever org, is revoked for good. NO org context, as `redeemChatLinkCode`: `externalId` is the
+ * sender the provider names, never message text. Whether there was a link is not told.
+ */
+export async function releaseChatIdentity(
+  db: Db,
+  o: { readonly provider: ChatProvider; readonly externalId: string },
+): Promise<void> {
+  await db.execute(sql`select release_chat_identity(${o.provider}, ${o.externalId})`);
+}
+
 export interface ChatIdentity {
   readonly id: string;
   readonly provider: ChatProvider;

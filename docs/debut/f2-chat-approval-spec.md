@@ -59,7 +59,9 @@ revoked_at)` and shows the handle in the dashboard; the person **confirms it the
    user and can neither link nor revoke.
 
 Proposed, needs maintainer approval: the hourly count of wrong codes over all accounts (step 3) is
-kept per provider, at most 20,000 for each instead of 200 for all together.
+kept per provider, at most 20,000 for each instead of 200 for all together, and `/unlink` in the
+private Telegram chat revokes every pending or live identity of the sending account (step 5), always
+answered in the same words.
 
 A press from an external id with no live identity is answered in the chat ("link your account in
 the dashboard") and writes nothing (§4 step 2 on the audit).

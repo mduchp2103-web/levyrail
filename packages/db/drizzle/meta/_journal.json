@@ -1443,6 +1443,13 @@
       "when": 1798483477329,
       "tag": "0205_chat_link_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 206,
+      "version": "7",
+      "when": 1798483537329,
+      "tag": "0206_chat_release",
+      "breakpoints": true
     }
   ]
 }
