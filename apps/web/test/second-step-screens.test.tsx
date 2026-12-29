@@ -230,7 +230,7 @@ describe.each(PEOPLE)("$name's code step at sign-in", (p) => {
     fireEvent.change(field(), { target: { value: "333333" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "Too many tries. Wait a few minutes, then try again.",
+      "Too many tries with app codes. Wait a few minutes, or use a recovery code now.",
     );
     expect(field()).toBeTruthy();
   });

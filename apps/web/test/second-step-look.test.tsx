@@ -76,36 +76,29 @@ describe.each(PEOPLE)("$name", (p) => {
     expect(field.getAttribute("aria-describedby")).toBe(alert.id);
   });
 
-  it("a 429 holds the button until Retry-After has passed", async () => {
-    const verify = vi
-      .fn<SecondStepSignInApi["verify"]>()
+  it("on the card, a 429 holds the button until Retry-After has passed", async () => {
+    const disable = vi
+      .fn<SecondStepApi["disable"]>()
       .mockRejectedValueOnce(
         new ApiProblem({ status: 429, code: "rate_limited", retryAfterSeconds: 30 }),
       )
       .mockResolvedValue(undefined);
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    render(
-      <SecondStepPrompt
-        api={{ verify }}
-        ticket={p.ticket}
-        onSignedIn={vi.fn()}
-        onRestart={vi.fn()}
-      />,
-    );
-    const field = screen.getByLabelText("Code from your authenticator app");
+    render(<SecondStepCard api={{ ...onApi(p), disable }} />);
+    await screen.findByText("3 of 10");
+    fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
+    const field = screen.getByLabelText("Code to turn two-step sign-in off");
     fireEvent.change(field, { target: { value: "111111" } });
-    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    const name = { name: "Turn off two-step sign-in" };
+    fireEvent.click(screen.getByRole("button", name));
     await screen.findByRole("alert");
-    const button = screen.getByRole("button", { name: "Sign in" });
-    expect((button as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("button", name).disabled).toBe(true);
     fireEvent.change(field, { target: { value: "222222" } });
-    fireEvent.click(button);
-    expect(verify).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", name));
+    expect(disable).toHaveBeenCalledTimes(1);
     vi.advanceTimersByTime(30_000);
     await waitFor(() => {
-      expect(screen.getByRole<HTMLButtonElement>("button", { name: "Sign in" }).disabled).toBe(
-        false,
-      );
+      expect(screen.getByRole<HTMLButtonElement>("button", name).disabled).toBe(false);
     });
   });
 

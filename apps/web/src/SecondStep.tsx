@@ -83,6 +83,16 @@ export function waitLine(seconds: number | undefined): string {
   return `Too many tries. Wait ${n === 1 ? "1 minute" : `${String(n)} minutes`}, then try again.`;
 }
 
+/**
+ * C9's line for a `429` at sign-in while the ticket can still take a code: app codes are capped,
+ * a recovery code is not (ADR-041 §2.4 point 9), so the button is not held.
+ */
+export function appCodesWaitLine(seconds: number | undefined): string {
+  const n = seconds !== undefined && seconds > 0 ? Math.ceil(seconds / 60) : undefined;
+  const wait = n === undefined ? "a few minutes" : n === 1 ? "1 minute" : `${String(n)} minutes`;
+  return `Too many tries with app codes. Wait ${wait}, or use a recovery code now.`;
+}
+
 /** Sessions too old to change the step (ADR-041 §2.3: only within minutes of a sign-in). */
 export const SIGN_IN_AGAIN = "Sign in again to turn this on.";
 
@@ -237,7 +247,13 @@ function useTicketLife(minutes: number, now: () => number) {
     if (over) setDead(true);
     return over;
   };
-  return { dead, refused };
+  /** True, and the ticket dead, when its minutes are over (whatever the answer said). */
+  const timedOut = () => {
+    const over = now() - issued.current >= minutes * 60_000;
+    if (over) setDead(true);
+    return over;
+  };
+  return { dead, refused, timedOut };
 }
 
 /** A dead ticket: the sentence, and the way back to the first step. */
@@ -709,6 +725,12 @@ function PromptFor({
                 return null;
               } catch (err) {
                 if (problemCode(err) === "invalid_second_step" && life.refused()) return null;
+                if (rateLimitedLine(err) !== null) {
+                  // Spent ticket: the recovery half is not true, so the dead line alone (C9).
+                  if (life.timedOut()) return null;
+                  const s = err instanceof ApiProblem ? err.problem.retryAfterSeconds : undefined;
+                  return { text: appCodesWaitLine(s) };
+                }
                 return why(err, SIGN_IN_LOST);
               }
             }}
