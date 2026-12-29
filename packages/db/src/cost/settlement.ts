@@ -220,7 +220,7 @@ export async function heldCosts(
           cross join lateral (select min(e.recorded_at) as since from cost_events e
                                where e.operation_id = o.id and e.to_status = 'PENDING') p
          where r.org_id = app_current_org_id() and r.status = 'PENDING'
-           and (a.id is null or a.execution_status <> 'DISPATCHING')
+           and (o.kind <> 'action' or a.execution_status <> 'DISPATCHING')
            and (o.kind <> 'generate' or p.since <= clock_timestamp() - interval '1 hour')
            and ${after}
          order by p.since, o.id limit ${page.limit}`,

@@ -29,7 +29,8 @@ CREATE INDEX "budget_events_budget_idx" ON "budget_events" USING btree ("budget_
 --   already, and one `cleared` row for each block a person cleared, in the transaction of the change
 --   (hard rule 3). The app reads its own org's rows and writes none. A note is content: an erasure
 --   turns it into its tombstone.
--- * block_budget(), require_owner(), metered_before(): internal, no runtime role.
+-- * block_budget(), require_owner(), metered_before(): internal, no runtime role. A trigger gives a
+--   block its row when an older body, or a hand, wrote the mark alone.
 -- * clear_budget_block() (levyrail_app): an owner clears one block; the budget opens with the last.
 -- * apply_cost_event (0054), record_reported_usage (0196) and operator_settle_unknown (0056): the
 --   bodies as they were, but for the places marked 0205.
@@ -78,7 +79,8 @@ BEGIN
     num := num * e.amount_den + e.amount_num * den;
     den := den * e.amount_den;
     g := gcd(num, den);
-    IF g > 1 THEN num := num / g; den := den / g; END IF;
+    -- div(): exact, and without the 20 decimals of `/`.
+    IF g > 1 THEN num := div(num, g); den := div(den, g); END IF;
   END LOOP;
   RETURN NEXT;
 END
@@ -111,6 +113,24 @@ BEGIN
     WHERE id = p_budget AND blocked_at IS NULL;
 END
 $$;
+--> statement-breakpoint
+-- A budget is never blocked without a block to clear: a report that ran the bodies of the release before
+-- while this migration waited for it writes the mark alone, and so would a hand.
+CREATE FUNCTION budget_block_has_event() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.budget_events e WHERE e.budget_id = NEW.id AND e.kind = 'blocked'
+                    AND NOT EXISTS (SELECT 1 FROM public.budget_events x WHERE x.block_id = e.id)) THEN
+    INSERT INTO public.budget_events (id, org_id, budget_id, kind, reason, occurred_at)
+      VALUES (gen_random_uuid(), NEW.org_id, NEW.id, 'blocked', NEW.blocked_reason, NEW.blocked_at);
+  END IF;
+  RETURN NULL;
+END
+$$;
+--> statement-breakpoint
+CREATE TRIGGER budgets_block_has_event AFTER UPDATE ON "budgets"
+  FOR EACH ROW WHEN (OLD.blocked_at IS NULL AND NEW.blocked_at IS NOT NULL)
+  EXECUTE FUNCTION budget_block_has_event();
 --> statement-breakpoint
 -- clear_budget_block (ADR-004d §2.2 point 3): one block, by an owner of the session's org, with a note.
 -- A block cleared already gives its stored clearing and writes nothing. `budget_open` says whether any
@@ -156,7 +176,7 @@ END
 $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION metered_before(uuid, text), require_owner(uuid, uuid), block_budget(uuid, uuid, text),
-  clear_budget_block(uuid, uuid, text) FROM PUBLIC;
+  budget_block_has_event(), clear_budget_block(uuid, uuid, text) FROM PUBLIC;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION clear_budget_block(uuid, uuid, text) TO levyrail_app;
 --> statement-breakpoint
@@ -447,13 +467,13 @@ BEGIN
   IF NOT FOUND OR NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id = p_user AND u.org_id = org) THEN
     RAISE EXCEPTION 'operation_not_found: no such operation' USING ERRCODE = 'check_violation';
   END IF;
+  -- 0205 (ADR-004d §2.1): the person who answers for the money, checked here and not only by the route.
+  PERFORM public.require_owner(org, p_user);
   IF o.kind = 'action' AND (SELECT a.execution_status FROM public.actions a WHERE a.id = o.action_id)
        = 'DISPATCHING' THEN
     RAISE EXCEPTION 'outcome_not_unknown: the execution is still open; its report or its token''s expiry comes first'
       USING ERRCODE = 'check_violation';
   END IF;
-  -- 0205 (ADR-004d §2.1): the person who answers for the money, checked here and not only by the route.
-  PERFORM public.require_owner(org, p_user);
   -- 0205 (ADR-004d §2.2): a generation call may still bring its usage for an hour after its start.
   IF o.kind = 'generate' AND r.status = 'PENDING' AND EXISTS (
        SELECT 1 FROM public.cost_events e WHERE e.operation_id = o.id AND e.to_status = 'PENDING'

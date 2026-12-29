@@ -394,9 +394,11 @@ describePg("an owner settles a held cost and clears a block (ADR-004d, real Post
 
   it("a budget that was blocked before the migration can be cleared", async () => {
     await reset("B");
-    await pgx.admin.execute(
+    // As an older body wrote it: the mark alone, before the trigger was there.
+    await replica(
       sql`update budgets set blocked_at = now(), blocked_reason = 'overage' where id = ${sand.B}::uuid`,
     );
+    expect(await blocks("B")).toEqual([]);
     // The migration's own statement, read from its file.
     const file = readFileSync(
       new URL("../drizzle/0205_owner_settles.sql", import.meta.url),
@@ -415,6 +417,35 @@ describePg("an owner settles a held cost and clears a block (ADR-004d, real Post
     });
     expect(await clear("B", b?.blockId ?? "")).toMatchObject({ budgetOpen: true });
     expect(await isBlocked(sand.B)).toBe(false);
+  });
+
+  it("a mark without its block, from an older body that waited for the migration, still gets one to clear", async () => {
+    await reset("B");
+    await pgx.admin.execute(
+      sql`update budgets set blocked_at = now(), blocked_reason = 'overage' where id = ${budget.B}::uuid`,
+    );
+    const [b, ...more] = await blocks("B");
+    expect(more).toEqual([]);
+    expect(b).toMatchObject({ operationId: null, sandbox: false, reason: "overage" });
+    expect(await clear("B", b?.blockId ?? "")).toMatchObject({ budgetOpen: true });
+  });
+
+  it("fractions stay exact: 1/3, 1/2 and 1/2 metered, the rest is 296/3", async () => {
+    await reset("A");
+    const op = await act("A", 0, 100n);
+    for (const [i, den] of [3, 2, 2].entries())
+      await pgx.admin.execute(
+        sql`insert into cost_entries (id, org_id, operation_id, kind, amount_num, amount_den, currency, source_ref, occurred_at)
+            values (gen_random_uuid(), ${org.A}::uuid, ${op}::uuid, 'metered', 1, ${den}, 'USD', ${`part:${String(i)}`}, now())`,
+      );
+    await settle("A", op, "charged_at_cap");
+    expect(
+      await queryRows(
+        pgx.admin,
+        sql`select amount_num::text as num, amount_den::text as den from cost_entries
+            where operation_id = ${op}::uuid and source_ref like 'operator:%'`,
+      ),
+    ).toEqual([{ num: "296", den: "3" }]);
   });
 
   it("a held generation step is listed and settled after its hour, not before", async () => {
@@ -512,6 +543,37 @@ describePg("an owner settles a held cost and clears a block (ADR-004d, real Post
     expect(await isBlocked(budget.A)).toBe(true);
     await pgx.admin.execute(sql`drop trigger aa_fail on budget_events`);
     await clear("A", b?.blockId ?? "");
+  });
+
+  // Last: org B is erased.
+  it("an erasure turns the note into its tombstone, and a clearing after it stores no words", async () => {
+    await reset("B");
+    // Both before the first report: a blocked budget takes no new hold.
+    const ops = [await act("B", 0, 1n), await act("B", 1, 1n)];
+    for (const op of ops) await report("B", op, [[`e${String(++n)}`, "2"]]);
+    const [one, two] = await blocks("B");
+    await clear("B", one?.blockId ?? "", who.B.owner, "a name of a customer");
+    await pgx.admin.execute(
+      sql`with p as (insert into people (id, email) values (gen_random_uuid(), 'gone@example.test') returning id),
+               r as (insert into erasure_requests (id, person_id, org_ids, email_sha256, requested_by, reason, counts)
+                     select gen_random_uuid(), p.id, array[${org.B}::uuid], ${"ef".repeat(32)}, 'op', 'asked', '{}'::jsonb
+                       from p returning id)
+          insert into org_content_erasures (org_id, erased_at, erasure_request_id)
+          select ${org.B}::uuid, now(), r.id from r`,
+    );
+    const notes = async () =>
+      (
+        await queryRows<{ note: string }>(
+          pgx.admin,
+          sql`select distinct note from budget_events where org_id = ${org.B}::uuid and kind = 'cleared'`,
+        )
+      ).map((x) => x.note);
+    expect(await notes()).toContain("a name of a customer");
+    await pgx.admin.execute(sql`select * from erasure_redact(${org.B}::uuid)`);
+    expect(await notes()).toEqual(["erased"]);
+    await clear("B", two?.blockId ?? "", who.B.owner, "another name");
+    expect(await notes()).toEqual(["erased"]);
+    expect(await blocks("B")).toEqual([]);
   });
 
   /** A write of the fixture past the triggers, in one transaction of the table owner. */
