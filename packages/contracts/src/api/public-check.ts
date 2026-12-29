@@ -225,3 +225,30 @@ export const publicCheckExpectedSha256 = (salt: string, contains: string): strin
   createHmac("sha256", Buffer.from(Secret32.parse(salt), "base64url"))
     .update(foldText(contains), "utf8")
     .digest("hex");
+
+/**
+ * `POST /v1/public-checks` (ADR-038 §8 A1 (proposed)): the same check, asked with an agent key in
+ * place of Turnstile. Closed: no `turnstile_token`, and no field names a tenant (hard rule 2), so
+ * the key alone says who asks. `planned` until its route is served.
+ */
+export const AgentPublicCheckRequest = z
+  .object({ url: PublicCheckUrl, contains: PublicCheckText })
+  .strict();
+export type AgentPublicCheckRequest = z.infer<typeof AgentPublicCheckRequest>;
+
+/** The public page's address exactly when the check is done and `VERIFIED`. */
+const pageFits = (r: { state: string; verdict: string | null; page_url: string | null }) =>
+  (r.page_url !== null) === (r.state === "done" && r.verdict === "VERIFIED");
+
+/**
+ * The answer of `POST /v1/public-checks` and `GET /v1/public-checks/{public_id}` (ADR-038 §8 A1
+ * (proposed)): §2.6's result and `page_url`. Never the salt or the secret: they would end in a
+ * model's transcript, so a check asked this way cannot be withdrawn by its asker and ends by
+ * itself after 90 days (§2.6). `planned` until its routes are served.
+ */
+export const AgentPublicCheckResult = z
+  .object({ ...resultShape, page_url: z.url().nullable() })
+  .strict()
+  .refine(codeFits, FITS)
+  .refine(pageFits, { message: "a page exactly when done and VERIFIED", path: ["page_url"] });
+export type AgentPublicCheckResult = z.infer<typeof AgentPublicCheckResult>;
