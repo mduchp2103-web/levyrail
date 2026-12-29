@@ -1,5 +1,5 @@
 {
-  "id": "451a6b6d-354f-4f9a-a23b-28167dd29ebc",
+  "id": "f09bb26d-8be4-4f93-9410-5be36d42ded5",
   "prevId": "00c5c715-bcd2-4b68-8b54-afa664894e89",
   "version": "7",
   "dialect": "postgresql",
@@ -9350,17 +9350,11 @@
         }
       },
       "indexes": {
-        "magic_link_tokens_one_code_per_asker": {
-          "name": "magic_link_tokens_one_code_per_asker",
+        "magic_link_tokens_one_code": {
+          "name": "magic_link_tokens_one_code",
           "columns": [
             {
               "expression": "email",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "ip_hmac",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
