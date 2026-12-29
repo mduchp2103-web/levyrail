@@ -10,6 +10,11 @@ HN readers are technical and skeptical of marketing. Keep the text plain, say wh
 it does not do, and answer comments yourself. Post the link to the site, with this text as the first
 comment.
 
+## When
+
+Thursday 28 January 2027, two days after Product Hunt, and only if the rule above holds that day.
+See the dates in [README.md](README.md).
+
 ## Title (80 characters at most)
 
 > Show HN: Levyrail – signed receipts of AI agent actions, checked at the source

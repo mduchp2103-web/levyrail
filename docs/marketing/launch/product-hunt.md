@@ -2,6 +2,11 @@
 
 > Draft — not published. Read the rules in [README.md](README.md) first.
 
+## When
+
+Tuesday 26 January 2027, 09:01 Warsaw time (00:01 Pacific, when the Product Hunt day starts).
+See the dates in [README.md](README.md).
+
 ## Name
 
 Levyrail

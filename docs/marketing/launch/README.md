@@ -2,6 +2,19 @@
 
 > Drafts — not published. For the founder to post by hand on launch day.
 
+## Dates
+
+Set on 29/12/2026 (ops 8178195422, decision 1). Times are Warsaw time.
+
+| Date                     | What                                                                  | Drafts                               |
+| ------------------------ | --------------------------------------------------------------------- | ------------------------------------ |
+| Monday 11 January 2027   | The first 10 to 30 invited people get their accounts                  | [agencies.md](agencies.md) (invites) |
+| Tuesday 26 January 2027  | Product Hunt, posted at 09:01 Warsaw (00:01 Pacific, the day's start) | [product-hunt.md](product-hunt.md)   |
+| Thursday 28 January 2027 | Show HN                                                               | [show-hn.md](show-hn.md)             |
+
+LinkedIn and Reddit go out on or after 26 January, not on the same day as Show HN. Show HN still needs open
+sign-up on 28 January (see its own rule); if sign-up is invite-only that day, move it, do not post it.
+
 One file per channel:
 
 | File                               | Channel                                                   |
