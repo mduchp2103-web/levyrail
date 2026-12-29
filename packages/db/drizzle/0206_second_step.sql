@@ -1053,6 +1053,15 @@ BEGIN
     RETURN QUERY SELECT 'locked'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::timestamptz;
     RETURN;
   END IF;
+  -- ADR-041 §3 (test 30): a session that never passed the step does not enter a client of an account
+  -- that requires it (or the account itself); nothing is written, the person signs in again.
+  IF s.second_step_at IS NULL AND EXISTS (
+       SELECT 1 FROM public.organizations c
+         JOIN public.organizations a ON a.id = c.id OR a.id = c.parent_org_id
+        WHERE c.id = v_org AND a.kind = 'platform' AND a.require_two_step) THEN
+    RETURN QUERY SELECT 'sign_in_again'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::timestamptz;
+    RETURN;
+  END IF;
   t := greatest(t, s.created_at);
   UPDATE public.sessions x SET revoked_at = t WHERE x.id = s.id;
   -- Not a renewal: the new session ends when the old one would have (ADR-005 §12 item 4).
