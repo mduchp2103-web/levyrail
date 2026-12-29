@@ -14,7 +14,7 @@ import { PublicReceiptPage } from "../src/PublicReceipt.js";
 afterEach(cleanup);
 
 const LINE =
-  "Undone on 29 Dec 2026, 07:30 UTC; Levyrail verified the undo. This receipt shows what was done and checked before it.";
+  "Undone on 29 Dec 2026; Levyrail verified the undo. This receipt shows what was done and checked before it.";
 
 const receipt = (actionId: string, undone?: unknown) => ({
   schema: "levyrail.public_receipt.v1",
@@ -54,6 +54,23 @@ describe("R4-4: the public receipt of an undone action", () => {
     const verified = screen.getByText("Verified by Levyrail");
     expect(line.compareDocumentPosition(verified) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText(ORG_A_ACTION)).toBeTruthy();
+  });
+
+  // ADR-020 §13 item 2 (C14 8179483145, C9 8179644952): the date only, in UTC, never the time; an
+  // instant with fractions (the contract's OutRfc3339, as #2870 shows) is read as well.
+  it.each([
+    ["with fractions", "2026-12-29T07:30:12.000Z", "29 Dec 2026"],
+    ["late in the UTC day", "2026-12-29T23:59:59Z", "29 Dec 2026"],
+    ["early in the UTC day", "2026-12-30T00:00:01Z", "30 Dec 2026"],
+  ])("org A, %s: the UTC date and no time", async (_w, at, date) => {
+    open(receipt(ORG_A_ACTION, { at }), "pub_a");
+    await screen.findByRole("heading", { level: 1, name: "Levyrail receipt" });
+    const line = screen.getByText(
+      (_, el) => el?.tagName === "P" && el.textContent.startsWith("Undone on "),
+    );
+    expect(line.textContent).toBe(LINE.replace("29 Dec 2026", date));
+    expect(line.textContent).not.toMatch(/UTC|\d{2}:\d{2}/);
+    expect(line.querySelector("time")?.getAttribute("datetime")).toBe(at);
   });
 
   it("org B, not undone (absent or null): no line, the page as before", async () => {
