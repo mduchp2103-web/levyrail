@@ -44,7 +44,7 @@ told something false.
   `action_agents.name` (unique per org) becomes `erased:<row id>`; `cms_sites.base_url` (unique per
   org, must be https) becomes `https://erased.invalid/<row id>`; `users.display_name` becomes
   `Erased account` (spec-erasure §3); `outbox_events.event` keeps its `id` and `type` and becomes
-  `{"erased":true,"id":…,"type":…}` (the same shape the write guard of §2.8 stores, migration 0066).
+  `{"erased":true,"id":…,"type":…}` (the same shape the write guard of §2.8 stores, migration 0066). §2.11 adds a fifth kind, `key`.
 - The marker is a row in a new table `org_content_erasures` (`org_id` primary key, `erased_at`,
   `erasure_request_id`): **one row per erased org**, insert-only (append-only trigger like the other
   ledgers, no guarded bypass), RLS (a tenant may **read** its own row; no role but `erase_account`
@@ -257,6 +257,105 @@ Classified here by C1 with the migration, as ADR-009 §5 asks:
 - `vat_checks` holds a result, two times and a consultation number, no VAT number and nothing VIES
   says about the trader: **kept**.
 
+### 2.11 Strings the caller chose (R6PD-2, amended 28/12/2026)
+
+The Idempotency-Key (printable ASCII, up to 255 characters), the object id of a verification (up to 512) and the reporter's `external_action_id` are chosen by the customer's agent. They can hold a
+name, an order number or an address. §2.1 replaces the customer's own content, but these columns
+were not on the list, so they stayed in clear. This section adds them.
+
+1. **Kinds.** Five of the six columns of point 3 take the existing kind `id`: `erased:<row id>`.
+   The sixth, `actions.idempotency_key`, takes a new kind `key`, because its CHECK
+   `actions_idempotency_key_namespace` requires `user:<user id>:` in front of a person's key. The
+   tombstone `key` keeps that prefix (the literal `user:`, a lower-case UUID in the 8-4-4-4-12 form,
+   and `:`: 42 characters) when the old value has it, and the prefix of a person's action is always
+   the real proposer: `user:<user id>:erased:<row id>`. No other column keeps any part of the
+   caller's string: an agent may store `user:<any uuid>:…` in the others, so a kept prefix there
+   could be the customer's own text. The tombstone is computed from the old value and the row id
+   only, as `erasure_tombstone()` already is, is printable ASCII, and fits every length and charset
+   CHECK. `erasure_columns_kind_known` allows the new kind.
+2. **A tombstone cannot collide with a stored key, and a stored key cannot stop the erasure.** Only
+   `actions`, `workflows` and `verifications` have a unique key on `idempotency_key`, and it is not
+   deferrable. A caller may store `erased:<id of an older row>` (a string is a string); two
+   conditions make that harmless:
+   - A row's id and `created_at` are made by the server inside the request that stores the row,
+     never taken from a body, and the key never changes afterwards. A caller learns an id only after
+     that row has committed, so a key can only name an **older** row, never a newer one, and no
+     cycle can exist (C14's reading of the insert paths; if the migration's author finds a path where
+     a caller supplies a row's id, this point is reopened and a refusal at insert returns).
+   - `erasure_redact()` therefore redacts the rows of these three tables **newest first**
+     (in the order `created_at DESC, id DESC`, as a loop: an `UPDATE` has no row order of its own), before the others, so each row frees the name that an
+     older row needs. A single UPDATE of the whole set would fail on a chain.
+
+   The migration **reports** how many stored keys start with `erased:` and never stops on the
+   number: a caller's string must not be able to stop a release. There is no refusal at insert and
+   no contract change. If a duplicate appeared all the same, the erasure would fail as a whole, with
+   nothing half done. A temporary value (`erasing:<id>`) is not used: it would widen three guards by
+   a second allowed change, and it is itself a string a caller can store.
+
+3. **Group 1, decided here by the rule of §2.1:** `actions.idempotency_key`,
+   `workflows.idempotency_key`, `execution_tokens.idempotency_key`,
+   `execution_reports.idempotency_key`, `execution_reports.external_action_id` and
+   `verifications.idempotency_key`. They become rows of `erasure_columns`: kind `key` for `actions`, `id` for the other five.
+   - `workflows` and `execution_reports` are guarded by the append-only function and need nothing
+     else for the change itself.
+   - `guard_actions`, `guard_execution_tokens` and `verifications_guard` refuse any change outside
+     their own columns, so each gets one more branch with the three conditions of §2.3: the setting
+     `levyrail.erasure` is on, the row's org has its marker, and `erasure_change_ok()` is true.
+     Without the setting, or for an org with no marker, each guard refuses exactly what it refused
+     before.
+   - **The write guard of §2.8 covers them too.** A row stored while the erasure runs, or after it,
+     must not keep its key. `execution_reports` and `verifications` already have the tombstone
+     trigger, but it stores the plain text `erased`, which collides on the unique key and breaks the
+     CHECKs: it learns the kind `id` for these columns (`erased:<new row id>`). `workflows` and
+     `execution_tokens` take a `zz_erasure_guard` trigger in refuse mode (a new workflow or token of
+     an erased org has no meaning, as for a snapshot). `actions` takes none: the snapshot insert of
+     a new action is refused already. The interleaving test of §3 covers all six.
+   - `idempotency_keys` (the replay table) also holds the key; its rows are deleted by the erasure and
+     by their expiry, so it needs nothing.
+   - **A result report replayed after the erasure** is refused with `result_already_reported`: it
+     sends nothing and stores nothing. The stored key of the first report is a tombstone, and the
+     org's keys are revoked in the same transaction, so the replay can neither match the key nor
+     start a new report. The test asserts that one report is stored, unchanged.
+   - **Orgs already erased:** `erase_account` returns early for them, so the migration ends with one
+     pass of `erasure_redact(<org>)` for every row of `org_content_erasures`. That function reads the
+     catalog and changes nothing when it is run again.
+   - **A receipt** that carries one of these values (the reporter's `external_action_id`) returns
+     `null` for an erased org, not the tombstone (§2.5); the reader change is C1's.
+4. **Group 2, not decided here (the maintainer's, §4 point 2):** provider object ids that the
+   customer's agent can also write: `verifications.object_id`, `verifications.object_key`,
+   `connector_evidence_keys.object_id`, `x402_reports.transaction` (the same string as the
+   reporter's `external_action_id` for x402; the table has no `id` column, its key is `report_id`, so
+   `erasure_redact()` would pass NULL and kind `id` would give NULL: the function takes the id from
+   `report_id` for that table; until then this copy stays in clear), and the provider's request or
+   reference ids in the usage and cost tables (`provider_request_id`, `source_ref`: C1 classifies
+   each, "erase" or "kept: the provider's id, not the customer's", with the reason). They are kept
+   until the maintainer answers. If the answer is "erase":
+   - the kind is `id`, not a hash: a hash of a short id can be guessed (spec-erasure §3), so the
+     words "replaced by their hash" in §4 point 2 do not apply to these columns;
+   - `verifications_object_key_once()` gets the branch of point 3;
+   - `connector_evidence_keys` has no `id` column and `object_id` is part of its primary key, so the
+     rows of the erased orgs are deleted, not changed. `reject_append_only_change()` refuses every
+     DELETE, so this is a second narrow exception to §2.3, for that one table, under the same
+     setting and marker; the table takes no new row for an erased org (a refuse-mode trigger);
+   - signing (0163) hashes `object_key` and `object_id`. An unfinished signing job does not hold the
+     erasure back, so C1 either makes the signer skip an erased org or states that the signed value
+     is the tombstone and the receipt says so.
+
+   If the answer is "keep", the data map says so, as today. Group 2 may be a second migration of the
+   same shape; group 1 does not wait for it.
+
+5. **Unchanged:** stored hashes (§2.2). `object_id` is also returned by the verification routes
+   (`verifications.ts:87`, `verification-json.ts:20`); under "erase" they return the tombstone as a
+   plain string, which the contract allows.
+6. **Tests (red first):** two orgs and two sites; every column of group 1, in each kind of row (an
+   agent's key, a person's key); the other org byte-identical; a second run changes nothing; each
+   guard still refuses the same UPDATE without the setting and for an org with no marker; a
+   person's `actions` tombstone keeps the `user:<user id>:` prefix; an agent's verification with the
+   key `user:<uuid>:name` ends as `erased:<row id>`; a chain `name-1`, `erased:A`, `erased:B` (at least three rows, red with a single `UPDATE`) in
+   `actions` and in `verifications` is redacted without a duplicate; the count of stored `erased:`
+   keys is reported and stops nothing; a row inserted while the erasure runs and one inserted after
+   it keep no key; an org erased before the migration is redacted by it.
+
 ## 3. Consequences
 
 - One migration (C1): `org_content_erasures` (§2.1), the write guard of §2.8 and the guards of
@@ -264,6 +363,7 @@ Classified here by C1 with the migration, as ADR-009 §5 asks:
   refusal. Code (C1): the receipt builder and the `content_erased` refusal in the paths of §2.4.
   Contract (C3): `snapshot.erased_at`. Web (C2): the sentence of §2.5. Operator script and
   runbook (C2): `infra/ops/erase-account.sh`, after this ADR is accepted and the staging check.
+- A later migration (C1): the columns and guard branches of §2.11, after this section is agreed.
 - A restore from backup brings erased content back; the runbook re-applies `erasure_requests`
   made after the backup before the service opens (spec-erasure §7), and the same step re-inserts the marker row(s).
 - The tests (red first, spec-erasure §8 plus, and the interleaving test of §2.8): the receipt of an erased action has `content`
@@ -283,6 +383,8 @@ C1 read this ADR at `10f37de8` and agrees with §2 with the three corrections no
    decides whether to redact them, in which case they are replaced by their hash and the
    completeness test of spec-erasure §8 item 6 changes with it. All other evidence is redacted by
    one rule, so the function never reads content to decide.
+   (Amended 28/12/2026: §2.11 point 4 lists the columns of this kind and what "erase" means for
+   each; it replaces the words "replaced by their hash".)
 3. **`refused_active_actions`: settled** as "any unfinished job, or an action `IN_PROGRESS` or
    `UNKNOWN`" (§2.4 point 2). If the founder prefers erasure to proceed over an `UNKNOWN` action,
    hard rule 5 must be restated instead; this ADR recommends the refusal.

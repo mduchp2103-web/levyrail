@@ -2,7 +2,7 @@
 -- It passed the gate only at its event, after it had locked the row, while an erasure holds the gate
 -- and then closes the wallets: the two ended each other in a deadlock. A save that had waited could
 -- also write after the erasure, a new wallet or a limit that is no longer zero: it is refused now, as
--- the other content of an erased org is (LRE01). wallet_recheck (0203) passes the gate first too: the
+-- the other content of an erased org is (LRE01). wallet_recheck (0205) passes the gate first too: the
 -- token of a payment locked the wallet before its first pass. Nothing else of the two changes; grants stay (REPLACE).
 CREATE OR REPLACE FUNCTION set_wallet_limit(p_actor_user uuid, p_network text, p_asset text, p_wallet text,
   p_max_per_payment numeric, p_max_per_day numeric, p_max_per_month numeric,
@@ -54,7 +54,7 @@ BEGIN
         USING ERRCODE = 'check_violation';
     END IF;
   END IF;
-  -- 0204: the erasure gate before the wallet's row, and nothing for an erased org.
+  -- 0206: the erasure gate before the wallet's row, and nothing for an erased org.
   IF public.erasure_pass(o) IS NOT NULL THEN
     RAISE EXCEPTION 'content_erased: the content of this organization was erased; a wallet limit is not saved'
       USING ERRCODE = 'LRE01';
@@ -122,9 +122,9 @@ BEGIN
                            WHERE e.action_id = a.id AND e.kind <> 'HELD') THEN
     RETURN 'wallet_hold_missing';
   END IF;
-  -- 0204: the erasure gate before both. It decides nothing here: an erased org is locked, and the kill switch refuses its token.
+  -- 0206: the erasure gate before both. It decides nothing here: an erased org is locked, and the kill switch refuses its token.
   PERFORM public.erasure_pass(o);
-  -- 0203: the budget of the action's hold first, as start_call and release_hold lock it.
+  -- 0205: the budget of the action's hold first, as start_call and release_hold lock it.
   PERFORM 1 FROM public.budgets bu
     JOIN public.cost_reservations cr ON cr.budget_id = bu.id
     JOIN public.model_operations op ON op.id = cr.operation_id
