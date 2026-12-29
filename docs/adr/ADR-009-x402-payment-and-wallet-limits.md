@@ -230,8 +230,9 @@ it is stored as reported. `transaction` is also the `external_action_id`.
 - **A late report after the hold is closed** (amendment **proposed** on 29/12/2026, needs
   maintainer approval; no code before it). A hold has one closing event, `SPENT` or `RELEASED`.
   When a person has resolved the execution, that event exists before the report. The report is
-  stored and shown, and changes no count: the person's decision stands, and no event is rewritten
-  (hard rule 3). Such a report raises the alert `x402_report_mismatch` in these two cases:
+  stored and shown, and changes neither the day nor the month count of the wallet: the person's
+  decision stands, and no event is rewritten (hard rule 3). `cost` items in the same report go to
+  the cost budget exactly as today (ADR-007 §2.6); that is another ledger. Such a report raises the alert `x402_report_mismatch` in these two cases:
   - **the hold is `RELEASED`** and the report says money may have left: it is `succeeded` with an
     amount above zero, or it is `failed` or `unknown` and names a transaction (a non-null
     `external_action_id`, as in §2.5);
@@ -244,8 +245,8 @@ it is stored as reported. `transaction` is also the `external_action_id`.
     report raises at most one alert.
   - The day and month counts are **not corrected**: they stay lower than the report, by the
     difference or, after a release, by the whole amount. The alert says so once; the person can
-    lower the wallet's limits or turn on the kill switch. The receipt shows the case as `state:
-released` with a non-null `reported`, or `state: spent` with `amount` in `mismatch`.
+    lower the wallet's limits or turn on the kill switch. The receipt shows the
+    case as state `released` with a non-null `reported`, or `spent` with `amount` in `mismatch`.
   - Rejected: counting the higher amount by itself. It would need a second closing event for one
     payment, or would let an agent's word replace a person's.
 
