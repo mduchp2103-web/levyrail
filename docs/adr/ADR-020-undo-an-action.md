@@ -674,8 +674,8 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
 ## 13. Amendment A6 (accepted 29/12/2026): what the public view says about an undo
 
 - Status: **Accepted** on 29/12/2026 (levyrail-ops #6, 8178195422, item 5: the public page shows
-  the undo's date beside the unchanged receipt), proposed on 28/12/2026. Raised by the audit findings
-  R4-4 (= F14-19) and F14-16; C16 sent both to the contract first (levyrail-ops #5, 8160537424).
+  the undo's date beside the unchanged receipt), proposed on 28/12/2026. Raised by the audit
+  findings R4-4 (= F14-19) and F14-16; C16 sent both to the contract first (levyrail-ops #5, 8160537424).
   Numbered A6 because a draft A5 (§12, why a payload was refused) is still open. Nothing here
   changes a signed body, a signed schema or a state of the database: the public receipt gains one
   unsigned field (item 2), a new key on the strict `PublicReceiptV1`.
