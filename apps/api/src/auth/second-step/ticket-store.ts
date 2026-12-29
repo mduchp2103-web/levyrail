@@ -1,12 +1,7 @@
 // The database side of the ticket half (ADR-041 §2.4, §2.7, migration 0206): the SECURITY DEFINER
 // functions of the auth role, each its own statement and so its own transaction. The ticket's and
-// the browser's hashes say who asks; the person comes back from the database, never from a request.
-//
-// NOT YET IN 0206, and needed (§3: every sealed value is bound to the person id, so it opens and is
-// made only with it):
-//   * `person_id` in the row of `second_step_try`;
-//   * `second_step_setup_person(ticket_hash, browser_hash)`: the person of a live `setup` ticket.
-// Without them these calls raise and the routes answer 503: no session, no secret.
+// the browser's hashes say who asks; the person comes back from the database, never from a request
+// (§3: every sealed value is bound to the person id, so it opens and is made only with it).
 import type { Db, SignedIn } from "@levyrail/db";
 import { type SQL, sql } from "drizzle-orm";
 import {
@@ -14,8 +9,9 @@ import {
   type CodeTry,
   type RecoveryRow,
   type Sealed,
-  WINDOW_LEFT,
+  RETRY_AFTER,
   recoveryOf,
+  throttled,
 } from "./store.js";
 import type { TicketCredential } from "./ticket.js";
 
@@ -96,19 +92,19 @@ export function dbTicketStore(authDb: Db): TicketStore {
         {
           status: string;
           ticket_id: string | null;
-          person_id?: string | null;
+          person_id: string | null;
           db_step: string | null;
           secret_sealed: Buffer | null;
           secret_key_id: string | null;
-          window_left: number;
+          retry_after: number | null;
         } & RecoveryRow
       >(
-        sql`select t.*, ${WINDOW_LEFT} as window_left from second_step_try(${who(t)}, ${purpose}, ${kind}) t`,
+        sql`select t.*, ${RETRY_AFTER} as retry_after from second_step_try(${who(t)}, ${purpose}, ${kind}) t`,
       );
       if (r === undefined) throw new Error("second_step_try returned no row");
-      if (r.status === "throttled") return { kind: "throttled", retryAfterSeconds: r.window_left };
+      if (r.status === "throttled") return throttled(r.retry_after);
       if (r.status !== "ok") return { kind: "refused" };
-      if (r.ticket_id === null || r.db_step === null || typeof r.person_id !== "string")
+      if (r.ticket_id === null || r.db_step === null || r.person_id === null)
         throw new Error("second_step_try names no ticket, step or person");
       return {
         kind: "ok",

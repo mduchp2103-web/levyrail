@@ -3,7 +3,13 @@
 // sign-in, each client with two sites. After every case no code, secret or session secret that was
 // typed or shown is in a log line or in the body of a refusal.
 import { createHash, randomBytes, randomInt } from "node:crypto";
-import { type Db, cmsSites, createMagicLink, signInWithMagicLink } from "@levyrail/db";
+import {
+  type Db,
+  addClientOrg,
+  cmsSites,
+  createMagicLink,
+  signInWithMagicLink,
+} from "@levyrail/db";
 import {
   SecondStepConfirmResponse,
   SecondStepRecoveryCodesResponse,
@@ -21,6 +27,8 @@ import {
   queryRows,
 } from "../../../packages/db/test/pg.js";
 import * as schema from "../../../packages/db/src/schema.js";
+import { FakeEmailSender } from "../src/auth/email-sender.js";
+import { fakeHumanCheck } from "../src/auth/human-check.js";
 import {
   CSRF_COOKIE,
   SESSION_COOKIE,
@@ -30,6 +38,7 @@ import {
 } from "../src/auth/session-cookie.js";
 import { type SecondStepStore, dbSecondStepStore } from "../src/auth/second-step/store.js";
 import { base32Decode, totpCode } from "../src/auth/totp.js";
+import { dbClientsStore } from "../src/db-clients-store.js";
 import { createApp } from "../src/index.js";
 import { PEPPER } from "./actions-harness.js";
 
@@ -43,6 +52,7 @@ const CONFIRM = ["POST", "/v1/auth/second-step/confirm"] as const;
 const DISABLE = ["POST", "/v1/auth/second-step/disable"] as const;
 const CODES = ["POST", "/v1/auth/second-step/recovery-codes"] as const;
 const REQUIRE = ["PUT", "/v1/account/two-step-requirement"] as const;
+const SWITCH = ["POST", "/v1/session/client"] as const;
 type Route = readonly [string, string];
 
 interface Signed {
@@ -221,6 +231,7 @@ describePg("the second-step routes of a signed-in person (ADR-041, real Postgres
       if (!right.has(c)) return c;
     }
   };
+  const secretOf = (s: Signed) => s.cookie.split("=")[1]?.split(".")[1] ?? "";
   const handedOut = (h: Headers): Signed => {
     const value = (name: string) =>
       h
@@ -512,8 +523,9 @@ describePg("the second-step routes of a signed-in person (ADR-041, real Postgres
     await hold(b, b.person);
     // A right code of a person who does not hold the account of their session; B holds A's account
     // here, and B's session still names only B's.
+    const NOT_HOLDER = [403, "not_account_holder"];
     expect(await refused(call(REQUIRE, a.s, { code: await code(a), required: true }))).toEqual(
-      INVALID,
+      NOT_HOLDER,
     );
     expect((await call(REQUIRE, b.s, { code: await code(b), required: true })).status).toBe(200);
     expect([await required(a), await required(b)]).toEqual([false, true]);
@@ -525,13 +537,141 @@ describePg("the second-step routes of a signed-in person (ADR-041, real Postgres
       await refused(call(REQUIRE, b.s, { code: await wrong(b.secret), required: false })),
     ).toEqual(INVALID);
     expect(await required(b)).toBe(true);
-    // Required: B may not turn the step off, A may.
-    expect(await refused(call(DISABLE, b.s, { code: await code(b) }))).toEqual(INVALID);
+    // Required: B may not turn the step off, A may. A wrong code is still a wrong code, and the
+    // refusal spends no recovery code.
+    const REQUIRED = [403, "two_step_required"];
+    expect(await refused(call(DISABLE, b.s, { code: await wrong(b.secret) }))).toEqual(INVALID);
+    expect(await refused(call(DISABLE, b.s, { code: b.recovery[0] }))).toEqual(REQUIRED);
     expect(await status(b.s)).toEqual(ON);
     expect((await call(DISABLE, a.s, { code: await code(a) })).status).toBe(200);
     const lifted = await call(REQUIRE, b.s, { code: await code(b), required: false });
     expect(lifted.json).toEqual({ required: false });
     expect(await required(b)).toBe(false);
+  });
+
+  it("a session that ends while its code is compared is 401 for disable and the requirement, and changes nothing", async () => {
+    const [a, b] = [await enrol("end-a"), await enrol("end-b")];
+    const end = (id: string) =>
+      admin(sql`update sessions set revoked_at = clock_timestamp() where id = ${id}::uuid`);
+    const ending = makeApp({
+      store: {
+        ...store,
+        disable: async (s, claim) => (await end(s.sessionId), store.disable(s, claim)),
+        setRequired: async (s, on, claim) => (
+          await end(s.sessionId),
+          store.setRequired(s, on, claim)
+        ),
+      },
+    });
+    const before = [await row(a.person), await row(b.person)];
+    expect(await refused(call(DISABLE, a.s, { code: await code(a) }, ending))).toEqual([
+      401,
+      "unauthorized",
+    ]);
+    expect(
+      await refused(call(REQUIRE, b.s, { code: await code(b), required: true }, ending)),
+    ).toEqual([401, "unauthorized"]);
+    expect([await row(a.person), await row(b.person)]).toEqual(before);
+    expect(
+      await admin(
+        sql`select 1 from organizations where id in (${a.account}::uuid, ${b.account}::uuid) and require_two_step`,
+      ),
+    ).toEqual([]);
+  });
+
+  it("Retry-After is the end the database gives, not a length this process knows", async () => {
+    const [a, b] = [await enrol("ra-a"), await enrol("ra-b")];
+    const fn = "two_step_code_try(uuid, text, text)";
+    const [held] = await admin<{ def: string }>(
+      sql`select pg_get_functiondef(${fn}::regprocedure) as def`,
+    );
+    const def = held?.def ?? "";
+    // The same function with a window of 1800 seconds in what it answers.
+    const longer = def.replace("* 900 + 900", "* 900 + 1800");
+    expect(longer).not.toBe(def);
+    for (let i = 0; i < 5; i++) await call(DISABLE, a.s, { code: await wrong(a.secret) });
+    const left = async () =>
+      Number(
+        (
+          await admin<{ s: string }>(
+            sql`select (900 - extract(epoch from clock_timestamp()) % 900)::text as s`,
+          )
+        )[0]?.s,
+      );
+    const waits = async () => {
+      const r = await call(DISABLE, a.s, { code: await code(a) });
+      expect([r.status, r.json.code]).toEqual([429, "rate_limited"]);
+      expect(r.headers.get("RateLimit-Reset")).toBe(r.headers.get("Retry-After"));
+      return Number(r.headers.get("Retry-After")) - (await left());
+    };
+    // Never before the window ends, and at most the time of the call after it.
+    const now = await waits();
+    expect(now).toBeGreaterThanOrEqual(0);
+    expect(now).toBeLessThan(10);
+    await admin(sql.raw(longer));
+    try {
+      const later = await waits();
+      expect(later).toBeGreaterThanOrEqual(900);
+      expect(later).toBeLessThan(910);
+    } finally {
+      await admin(sql.raw(def));
+    }
+    expect((await call(DISABLE, b.s, { code: await code(b) })).status).toBe(200);
+  });
+
+  it("a client switch without the step into an account that requires it: 403 sign_in_again, the session kept; B switches", async () => {
+    const [a, b] = [await signUp("sw-a"), await signUp("sw-b")];
+    const second = async (p: Person) => {
+      const got = await addClientOrg(authDb, {
+        sessionId: p.s.id,
+        secretHash: hash(secretOf(p.s)),
+        name: "Second",
+        maxClients: 3,
+        budgetCurrency: "USD",
+        budgetLimitMicros: 5_000_000n,
+        idempotencyKey: `add-${p.org}`,
+        fingerprint: hash(p.org),
+      });
+      if (got.kind !== "added") throw new Error(`no second client: ${got.kind}`);
+      return got.orgId;
+    };
+    const [a2, b2] = [await second(a), await second(b)];
+    await admin(
+      sql`update organizations set require_two_step = true where id = ${a.account}::uuid`,
+    );
+    const withClients = createApp({
+      db: pgx.app,
+      apiKey: { pepper: PEPPER },
+      session: { sessionSecret: SECRET },
+      rateLimit: { ipHashKey: "k".repeat(32), socketAddress: () => "203.0.113.7" },
+      auth: {
+        authDb,
+        limitDb: pgx.app,
+        humanCheck: fakeHumanCheck(),
+        emailSender: new FakeEmailSender(),
+        ipHashKey: "k".repeat(32),
+        appOrigin: "https://app.example.com",
+        verify: { signupsPerIpDay: 1000, freeBudgetMicros: 5_000_000n },
+      },
+      clients: dbClientsStore(pgx.app, authDb),
+    });
+    const sessions = () =>
+      admin(sql`select id, revoked_at from sessions where person_id = ${a.person}::uuid`);
+    const before = await sessions();
+    const r = await call(SWITCH, a.s, { client_id: a2 }, withClients);
+    expect([r.status, r.json.code]).toEqual([403, "sign_in_again"]);
+    expect(r.headers.getSetCookie()).toEqual([]);
+    expect(r.headers.get("Cache-Control")).toBe("no-store");
+    expect(await sessions()).toEqual(before);
+    expect((await call(STATUS, a.s)).status).toBe(200);
+    // The rule is told only for a client of the session's own account.
+    expect(await refused(call(SWITCH, a.s, { client_id: b2 }, withClients))).toEqual([
+      404,
+      "not_found",
+    ]);
+    const moved = await call(SWITCH, b.s, { client_id: b2 }, withClients);
+    expect(moved.status).toBe(200);
+    handedOut(moved.headers);
   });
 
   it("every route needs the session and its CSRF token, and takes no ticket beside a session", async () => {

@@ -2,11 +2,6 @@
 // case has two accounts A and B, each from a real first sign-in, each client with two sites. After
 // every case no code, ticket, cookie value, secret or recovery code is in a log line, in the body
 // of a refusal, or in a header other than the one Set-Cookie that carries it.
-//
-// TWO ADDITIONS TO MIGRATION 0206 ARE STOOD IN FOR HERE (`standIn`), and only here: 0206 does not
-// name the person of a ticket, and a sealed value opens only with the person id (ADR-041 §3). The first
-// group runs on 0206 as it is and shows the routes failing closed; the second runs with the two
-// additions the routes need. When the migration has them, `standIn` and the first group go.
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import {
   SecondStepConfirmResponse,
@@ -50,25 +45,6 @@ const SETUP = "/v1/auth/second-step/setup";
 const CONFIRM = "/v1/auth/second-step/confirm";
 const INVALID = [400, "invalid_second_step"];
 
-/** What 0206 needs, as thin wrappers over its own functions: nothing else of them changes. */
-const standIn = `
-  alter function second_step_try(text, text, text, text) rename to second_step_try_0206;
-  create function second_step_try(p_ticket_hash text, p_browser_hash text, p_purpose text, p_kind text)
-  returns table(status text, ticket_id uuid, db_step bigint, secret_sealed bytea, secret_key_id text,
-                recovery_n smallint[], recovery_sealed bytea[], recovery_key_id text[], person_id uuid)
-  language sql security definer set search_path = pg_catalog, public, pg_temp as $$
-    select r.*, (select k.person_id from public.second_step_tickets k where k.id = r.ticket_id)
-      from public.second_step_try_0206(p_ticket_hash, p_browser_hash, p_purpose, p_kind) r $$;
-  create function second_step_setup_person(p_ticket_hash text, p_browser_hash text) returns uuid
-  language sql security definer set search_path = pg_catalog, public, pg_temp as $$
-    select k.person_id from public.second_step_tickets k
-     where k.ticket_hash = p_ticket_hash and k.browser_hash = p_browser_hash and k.purpose = 'setup'
-       and k.consumed_at is null and k.expires_at > clock_timestamp() and k.tries < 5 $$;
-  revoke all on function second_step_try(text, text, text, text) from public;
-  revoke all on function second_step_setup_person(text, text) from public;
-  grant execute on function second_step_try(text, text, text, text) to levyrail_auth;
-  grant execute on function second_step_setup_person(text, text) to levyrail_auth;`;
-
 interface Person {
   email: string;
   org: string;
@@ -87,7 +63,7 @@ interface Ticket {
 }
 type App = ReturnType<typeof createApp>;
 
-function rig(additions: boolean) {
+function rig() {
   let pgx: FreshPostgres;
   let authPool: pg.Pool;
   let authDb: Db;
@@ -139,7 +115,6 @@ function rig(additions: boolean) {
 
   beforeAll(async () => {
     pgx = await freshPostgres();
-    if (additions) await pgx.adminPool.query(standIn);
     authPool = new pg.Pool({ ...pgx.adminPool.options, max: 10 });
     authPool.on("error", () => undefined);
     authPool.on("connect", (client) => {
@@ -367,8 +342,8 @@ function rig(additions: boolean) {
   };
 }
 
-describePg("the ticket half on migration 0206 as it is (ADR-041, real Postgres)", () => {
-  const x = rig(false);
+describePg("the ticket half of the second step (ADR-041, real Postgres)", () => {
+  const x = rig();
 
   it("the link, the six-digit code and a provider's token answer a ticket and no session; B, without the step, signs in as before", async () => {
     const [a, b] = [await x.enrol("fs-a"), await x.signUp("fs-b")];
@@ -439,24 +414,6 @@ describePg("the ticket half on migration 0206 as it is (ADR-041, real Postgres)"
       await x.refused(x.post(SETUP, { ticket: t.ticket }, { Cookie: t.cookie }, dark)),
     ).toEqual([401, "unauthorized"]);
   });
-
-  it("0206 names no person for a ticket: verify and setup answer 503, never a session or a secret", async () => {
-    const [a, b] = [await x.enrol("gap-a"), await x.signUp("gap-b")];
-    await x.require2(b);
-    const before = [await x.live(a.person), await x.live(b.person)];
-    const down = [503, "service_unavailable"];
-    expect(await x.refused(x.verify(await x.first(a), await x.code(a)))).toEqual(down);
-    expect(await x.refused(x.verify(await x.first(a), a.recovery[0] ?? ""))).toEqual(down);
-    const t = await x.first(b, "setup");
-    expect(await x.refused(x.post(SETUP, { ticket: t.ticket }, { Cookie: t.cookie }))).toEqual(
-      down,
-    );
-    expect([await x.live(a.person), await x.live(b.person)]).toEqual(before);
-  });
-});
-
-describePg("the ticket half with the ticket's person named (ADR-041, real Postgres)", () => {
-  const x = rig(true);
 
   it("a right code with the ticket and its cookie makes the session, once, in the ticket's own org", async () => {
     const [a, b] = [await x.enrol("ok-a"), await x.enrol("ok-b")];
@@ -597,6 +554,34 @@ describePg("the ticket half with the ticket's person named (ADR-041, real Postgr
     expect((await x.verify(await x.first(b), await x.code(b))).status).toBe(200);
     // The phone's codes are spent for now; a recovery code still signs A in.
     expect((await x.verify(await x.first(a), a.recovery[0] ?? "")).status).toBe(200);
+  });
+
+  it("Retry-After is the end the database gives, not a length this process knows", async () => {
+    const [a, b] = [await x.enrol("ra-a"), await x.enrol("ra-b")];
+    const fn = "second_step_try(text, text, text, text)";
+    const [held] = await x.admin<{ def: string }>(
+      sql`select pg_get_functiondef(${fn}::regprocedure) as def`,
+    );
+    const def = held?.def ?? "";
+    // The same function with a window of 1800 seconds in what it answers.
+    const longer = def.replace("* 900 + 900", "* 900 + 1800");
+    expect(longer).not.toBe(def);
+    const t = await x.first(a);
+    for (let i = 0; i < 5; i++) await x.verify(t, await x.wrong(a.secret));
+    await x.admin(sql.raw(longer));
+    try {
+      const r = await x.verify(await x.first(a), await x.code(a));
+      expect([r.status, r.json.code]).toEqual([429, "rate_limited"]);
+      const [now] = await x.admin<{ s: string }>(
+        sql`select (1800 - extract(epoch from clock_timestamp()) % 900)::text as s`,
+      );
+      const over = Number(r.headers.get("Retry-After")) - Number(now?.s);
+      expect(over).toBeGreaterThanOrEqual(0);
+      expect(over).toBeLessThan(10);
+    } finally {
+      await x.admin(sql.raw(def));
+    }
+    expect((await x.verify(await x.first(b), await x.code(b))).status).toBe(200);
   });
 
   it("20 wrong codes at once on four tickets: five are compared, the rest refused", async () => {

@@ -40,6 +40,7 @@ import {
   readSessionView,
   unauthorized,
 } from "../auth/session.js";
+import { signInAgain } from "../auth/second-step/shared.js";
 import { csrfToken, newSessionSecret } from "../auth/session-cookie.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
@@ -80,6 +81,8 @@ export interface ClientsStore {
     | { kind: "switched"; sessionId: string; orgId: string; expiresAt: Date }
     | { kind: "not_found" }
     | { kind: "invalid_session" }
+    /** The account requires the second step and this session never passed it; nothing is written. */
+    | { kind: "sign_in_again" }
     | { kind: "locked" }
   >;
   /**
@@ -279,6 +282,7 @@ export function registerClientRoutes(app: Hono<Env>, deps: ApiDeps, store: Clien
     });
     if (r.kind === "not_found") return problemResponse(c, "not_found", {}, NO_STORE);
     if (r.kind === "invalid_session") return unauthorized({ kind: "invalid" });
+    if (r.kind === "sign_in_again") return signInAgain();
     if (r.kind === "locked") return accountLocked();
 
     // The switch has committed: the old cookie is dead and this answer is the only holder of the

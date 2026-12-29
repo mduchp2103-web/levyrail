@@ -32,6 +32,20 @@ export type CodeTry =
   /** No live session, or the day's tries are spent. */
   | { readonly kind: "refused" };
 
+/** Anything but `ok` changed nothing. `required`: an account of the person requires the step. */
+const DISABLE_OUTCOMES = ["ok", "no_session", "required", "wrong_code"] as const;
+export type DisableOutcome = (typeof DISABLE_OUTCOMES)[number];
+/** `not_holder`: the person does not hold the account of the session's org. */
+const REQUIREMENT_OUTCOMES = ["ok", "no_session", "not_holder", "wrong_code"] as const;
+export type RequirementOutcome = (typeof REQUIREMENT_OUTCOMES)[number];
+
+/** One of the outcomes this code knows; any other (`invalid` too) is an error, never an answer. */
+function outcome<T extends string>(known: readonly T[], said: string | undefined): T {
+  const o = known.find((k) => k === said);
+  if (o === undefined) throw new Error("a two-step function answered an unknown outcome");
+  return o;
+}
+
 export interface SecondStepStore {
   status(
     s: SessionCredential,
@@ -50,19 +64,22 @@ export interface SecondStepStore {
       readonly keyId: string;
     },
   ): Promise<string | null>;
-  disable(s: SessionCredential, claim: Claim): Promise<boolean>;
+  disable(s: SessionCredential, claim: Claim): Promise<DisableOutcome>;
   newRecoveryCodes(
     s: SessionCredential,
     claim: Claim,
     codes: readonly Buffer[],
     keyId: string,
   ): Promise<boolean>;
-  setRequired(s: SessionCredential, required: boolean, claim: Claim): Promise<boolean>;
+  setRequired(s: SessionCredential, required: boolean, claim: Claim): Promise<RequirementOutcome>;
 }
 
-export const TRY_WINDOW_SECONDS = 900;
-/** The seconds left in the fixed 15-minute window, on the database clock. */
-export const WINDOW_LEFT = sql`(${TRY_WINDOW_SECONDS}::int - mod(floor(extract(epoch from clock_timestamp()))::bigint, ${TRY_WINDOW_SECONDS}::int))::int`;
+/** The seconds to the `retry_at` of a try function's row `t`, on the database clock; null without one. */
+export const RETRY_AFTER = sql`ceil(extract(epoch from t.retry_at - clock_timestamp()))::int`;
+export function throttled(retryAfter: number | null): Extract<CodeTry, { kind: "throttled" }> {
+  if (retryAfter === null) throw new Error("a throttled try names no end of its window");
+  return { kind: "throttled", retryAfterSeconds: retryAfter };
+}
 
 /** The unused recovery codes as both try functions answer them: three arrays in one order. */
 export interface RecoveryRow {
@@ -107,14 +124,14 @@ export function dbSecondStepStore(authDb: Db): SecondStepStore {
           secret_key_id: string | null;
           pending_sealed: Buffer | null;
           pending_key_id: string | null;
-          window_left: number;
+          retry_after: number | null;
         } & RecoveryRow
       >(
-        sql`select t.*, ${WINDOW_LEFT} as window_left
+        sql`select t.*, ${RETRY_AFTER} as retry_after
               from two_step_code_try(${who(s)}, ${kind}) t`,
       );
       if (r === undefined) throw new Error("two_step_code_try returned no row");
-      if (r.status === "throttled") return { kind: "throttled", retryAfterSeconds: r.window_left };
+      if (r.status === "throttled") return throttled(r.retry_after);
       if (r.status !== "ok" || r.db_step === null) return { kind: "refused" };
       const bytes = kind === "pending" ? r.pending_sealed : r.secret_sealed;
       const keyId = kind === "pending" ? r.pending_key_id : r.secret_key_id;
@@ -138,8 +155,11 @@ export function dbSecondStepStore(authDb: Db): SecondStepStore {
         )
       )?.id ?? null,
     disable: async (s, claim) =>
-      (await one<{ ok: boolean }>(sql`select two_step_disable(${who(s)}, ${claimed(claim)}) as ok`))
-        ?.ok === true,
+      outcome(
+        DISABLE_OUTCOMES,
+        (await one<{ o: string }>(sql`select two_step_disable(${who(s)}, ${claimed(claim)}) as o`))
+          ?.o,
+      ),
     newRecoveryCodes: async (s, claim, codes, keyId) =>
       (
         await one<{ ok: boolean }>(
@@ -147,10 +167,13 @@ export function dbSecondStepStore(authDb: Db): SecondStepStore {
         )
       )?.ok === true,
     setRequired: async (s, required, claim) =>
-      (
-        await one<{ ok: boolean }>(
-          sql`select two_step_set_required(${who(s)}, ${required}, ${claimed(claim)}) as ok`,
-        )
-      )?.ok === true,
+      outcome(
+        REQUIREMENT_OUTCOMES,
+        (
+          await one<{ o: string }>(
+            sql`select two_step_set_required(${who(s)}, ${required}, ${claimed(claim)}) as o`,
+          )
+        )?.o,
+      ),
   };
 }

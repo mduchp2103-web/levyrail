@@ -25,6 +25,7 @@ import type { Env } from "../../auth.js";
 import type { ApiDeps } from "../../deps.js";
 import { type ActiveSession, signedInPerson } from "../../routes/person-session.js";
 import { sqlState } from "../../sql-state.js";
+import { problemResponse as codedProblem } from "../../problems.js";
 import { problemResponse, unavailable } from "../magic-link-verify.js";
 import {
   answerNamesSession,
@@ -43,6 +44,7 @@ import {
   matchApp,
   matchCode,
   readBody,
+  signInAgain,
   tooManyTries,
 } from "./shared.js";
 import type { Claim, CodeTry, SecondStepStore } from "./store.js";
@@ -67,7 +69,8 @@ const SIGN_IN_AGAIN = "LRS10";
 const NO_SESSION = "LRS11";
 const NO_VALID_CODE = "LRS12";
 
-const signInAgain = () => problemResponse(403, "sign_in_again", "Sign in again to do this", false);
+const twoStepRequired = () =>
+  problemResponse(403, "two_step_required", "The account requires two-step sign-in", false);
 
 export function registerSecondStepRoutes(
   app: Hono<Env>,
@@ -239,10 +242,17 @@ export function registerSecondStepRoutes(
         if (body instanceof Response) return body;
         const claim = await currentCode(key, s, body.code);
         if (claim instanceof Response) return claim;
-        // False too while an account of the person requires the step: the function does not say which.
-        if (!(await store.disable(s, claim))) return invalidSecondStep();
-        // The row and its codes are deleted (§3).
-        return answer(SecondStepStatus, { enabled: false, recovery_codes_left: 0 });
+        switch (await store.disable(s, claim)) {
+          case "ok":
+            // The row and its codes are deleted (§3).
+            return answer(SecondStepStatus, { enabled: false, recovery_codes_left: 0 });
+          case "required":
+            return twoStepRequired();
+          case "wrong_code":
+            return invalidSecondStep();
+          case "no_session":
+            return unauthorized({ kind: "invalid" });
+        }
       }),
     ),
   );
@@ -283,9 +293,17 @@ export function registerSecondStepRoutes(
         const claim = await currentCode(key, s, body.code);
         if (claim instanceof Response) return claim;
         // The account is the parent of the session's org and only its holder may (§2.7): the
-        // function's check, and the same answer as a wrong code.
-        if (!(await store.setRequired(s, body.required, claim))) return invalidSecondStep();
-        return answer(TwoStepRequirementResponse, { required: body.required });
+        // function's check, answered as `POST /v1/clients` answers it.
+        switch (await store.setRequired(s, body.required, claim)) {
+          case "ok":
+            return answer(TwoStepRequirementResponse, { required: body.required });
+          case "not_holder":
+            return codedProblem(c, "not_account_holder", {}, { "Cache-Control": "no-store" });
+          case "wrong_code":
+            return invalidSecondStep();
+          case "no_session":
+            return unauthorized({ kind: "invalid" });
+        }
       }),
     ),
   );

@@ -12,7 +12,7 @@ import { refusal } from "../rate-limit.js";
 import { safeEqual } from "../session-cookie.js";
 import { STEP_SECONDS, base32Decode, matchingStep } from "../totp.js";
 import { openSecondStep } from "./seal.js";
-import { type Claim, type CodeTry, TRY_WINDOW_SECONDS } from "./store.js";
+import type { Claim, CodeTry } from "./store.js";
 
 /** Tries per person in one window (ADR-041 §2.3), as the `RateLimit-*` headers name it. */
 const TRIES = 5;
@@ -21,8 +21,12 @@ const TRIES = 5;
 export const invalidSecondStep = () =>
   problemResponse(400, "invalid_second_step", "The code is not valid", false);
 
+/** `setup` with an old sign-in (§2.3) and a client switch without the step (§2.7). */
+export const signInAgain = () =>
+  problemResponse(403, "sign_in_again", "Sign in again to do this", false);
+
 export const tooManyTries = (retryAfterSeconds: number) => {
-  const reset = String(Math.min(TRY_WINDOW_SECONDS, Math.max(1, retryAfterSeconds)));
+  const reset = String(Math.max(1, retryAfterSeconds));
   return refusal("rate_limited", {
     "Retry-After": reset,
     "RateLimit-Limit": String(TRIES),
