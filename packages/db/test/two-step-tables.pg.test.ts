@@ -302,13 +302,13 @@ describePg("customers' second sign-in step: tables and functions (real Postgres)
   it("disable takes a code it claims itself: a session alone removes nothing", async () => {
     const { s } = await enrolled();
     const off = (step: number | null) =>
-      one<{ ok: boolean }>(
+      one<{ ok: string }>(
         sql`select two_step_disable(${s.session_id}::uuid, ${s.secret}, ${step}::bigint, null) as ok`,
       );
-    expect((await off(null))?.ok).toBe(false);
-    expect((await off(9_000_000_000))?.ok).toBe(false);
+    expect((await off(null))?.ok).toBe("wrong_code");
+    expect((await off(9_000_000_000))?.ok).toBe("wrong_code");
     const d = await dbStep();
-    expect((await off(d + 1))?.ok).toBe(true);
+    expect((await off(d + 1))?.ok).toBe("ok");
     const [r] = await queryRows<{ k: number }>(
       pgx.admin,
       sql`select count(*)::int as k from person_second_steps where person_id = ${s.person_id}::uuid`,
@@ -323,11 +323,11 @@ describePg("customers' second sign-in step: tables and functions (real Postgres)
       sql`select parent_org_id as id from organizations where id = ${holder.org_id}::uuid`,
     );
     const setReq = (step: number | null) =>
-      one<{ ok: boolean }>(
+      one<{ ok: string }>(
         sql`select two_step_set_required(${holder.session_id}::uuid, ${holder.secret}, true, ${step}::bigint, null) as ok`,
       );
-    expect((await setReq(null))?.ok).toBe(false);
-    expect((await setReq((await dbStep()) + 1))?.ok).toBe(true);
+    expect((await setReq(null))?.ok).toBe("wrong_code");
+    expect((await setReq((await dbStep()) + 1))?.ok).toBe("ok");
     // No runtime role lifts it around the function (guard trigger).
     expect(
       await sqlstate(
@@ -359,10 +359,10 @@ describePg("customers' second sign-in step: tables and functions (real Postgres)
     const other = await first(`x${++n}@example.com`);
     expect(other.session_id).not.toBeNull();
     // A disable while the account requires it is refused.
-    const off = await one<{ ok: boolean }>(
+    const off = await one<{ ok: string }>(
       sql`select two_step_disable(${holder.session_id}::uuid, ${holder.secret}, ${(await dbStep()) + 1}::bigint, null) as ok`,
     );
-    expect(off?.ok).toBe(false);
+    expect(off?.ok).toBe("required");
   });
 
   it("a person of A never confirms, disables or reads the step of a person of B", async () => {
@@ -372,10 +372,10 @@ describePg("customers' second sign-in step: tables and functions (real Postgres)
       sql`select * from two_step_status(${a.session_id}::uuid, ${b.secret})`,
     );
     expect(st).toBeUndefined();
-    const off = await one<{ ok: boolean }>(
+    const off = await one<{ ok: string }>(
       sql`select two_step_disable(${a.session_id}::uuid, ${b.secret}, ${(await dbStep()) + 1}::bigint, null) as ok`,
     );
-    expect(off?.ok).toBe(false);
+    expect(off?.ok).toBe("no_session");
     const [r] = await queryRows<{ k: number }>(
       pgx.admin,
       sql`select count(*)::int as k from person_second_steps where person_id in (${a.person_id}::uuid, ${b.person_id}::uuid) and secret_sealed is not null`,

@@ -492,9 +492,15 @@ $$;
 -- Call (a) of a ticket (§2.4 point 5): counts the try and commits, before any code is compared.
 -- status: 'ok' (secrets follow), 'invalid' (one answer for every refusal), 'throttled', 'spent'.
 -- p_kind 'app' counts the person's buckets; 'recovery' only the ticket's five.
+-- person_id: the ticket's person once the ticket is found live, for this browser and purpose
+-- (whatever the status after that); null for a dead, spent or foreign ticket, so a refusal names
+-- nobody. retry_at: with 'throttled' only, the end of the 15-minute window two_step_count counted
+-- in (for Retry-After); null otherwise. When both the window and the daily cap are over,
+-- 'throttled' (§2.4 point 7: 429 when the window is also over its limit).
 CREATE FUNCTION second_step_try(p_ticket_hash text, p_browser_hash text, p_purpose text, p_kind text)
 RETURNS TABLE(status text, ticket_id uuid, db_step bigint, secret_sealed bytea, secret_key_id text,
-              recovery_n smallint[], recovery_sealed bytea[], recovery_key_id text[])
+              recovery_n smallint[], recovery_sealed bytea[], recovery_key_id text[],
+              person_id uuid, retry_at timestamptz)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 #variable_conflict use_column
 DECLARE
@@ -506,7 +512,7 @@ BEGIN
   IF (p_ticket_hash ~ '^[0-9a-f]{64}$' AND p_browser_hash ~ '^[0-9a-f]{64}$'
       AND p_purpose IN ('verify', 'setup') AND p_kind IN ('app', 'recovery')) IS NOT TRUE THEN
     RETURN QUERY SELECT 'invalid'::text, NULL::uuid, NULL::bigint, NULL::bytea, NULL::text,
-                        NULL::smallint[], NULL::bytea[], NULL::text[];
+                        NULL::smallint[], NULL::bytea[], NULL::text[], NULL::uuid, NULL::timestamptz;
     RETURN;
   END IF;
   SELECT * INTO k FROM public.second_step_tickets x WHERE x.ticket_hash = p_ticket_hash FOR UPDATE;
@@ -518,7 +524,7 @@ BEGIN
      OR (p_purpose = 'verify' AND st.secret_sealed IS NULL)
      OR (p_purpose = 'setup' AND (st.secret_sealed IS NOT NULL OR p_kind <> 'app')) THEN
     RETURN QUERY SELECT 'invalid'::text, NULL::uuid, NULL::bigint, NULL::bytea, NULL::text,
-                        NULL::smallint[], NULL::bytea[], NULL::text[];
+                        NULL::smallint[], NULL::bytea[], NULL::text[], NULL::uuid, NULL::timestamptz;
     RETURN;
   END IF;
   -- App codes first in the person's buckets (a setup ticket's code is the pending secret's), then
@@ -539,23 +545,26 @@ BEGIN
      SET tries = x.tries + 1, counted_kind = CASE WHEN c = 'ok' THEN p_kind END
    WHERE x.id = k.id;
   IF c <> 'ok' THEN
+    -- The window two_step_count put this try in: its start (same expression) plus its 900 s.
     RETURN QUERY SELECT c, NULL::uuid, NULL::bigint, NULL::bytea, NULL::text,
-                        NULL::smallint[], NULL::bytea[], NULL::text[];
+                        NULL::smallint[], NULL::bytea[], NULL::text[], k.person_id,
+                        CASE WHEN c = 'throttled'
+                             THEN to_timestamp(floor(extract(epoch FROM now_) / 900) * 900 + 900) END;
     RETURN;
   END IF;
   IF p_purpose = 'setup' THEN
     -- The code of the pending secret (the new app), for second_step_confirm_ticket.
     RETURN QUERY SELECT 'ok'::text, k.id, public.two_step_db_step(), st.pending_sealed, st.pending_key_id,
-                        NULL::smallint[], NULL::bytea[], NULL::text[];
+                        NULL::smallint[], NULL::bytea[], NULL::text[], k.person_id, NULL::timestamptz;
     RETURN;
   END IF;
   IF p_kind = 'app' THEN
     RETURN QUERY SELECT 'ok'::text, k.id, public.two_step_db_step(), st.secret_sealed, st.secret_key_id,
-                        NULL::smallint[], NULL::bytea[], NULL::text[];
+                        NULL::smallint[], NULL::bytea[], NULL::text[], k.person_id, NULL::timestamptz;
   ELSE
     RETURN QUERY SELECT 'ok'::text, k.id, public.two_step_db_step(), NULL::bytea, NULL::text,
                         array_agg(r.n ORDER BY r.n), array_agg(r.code_sealed ORDER BY r.n),
-                        array_agg(r.key_id ORDER BY r.n)
+                        array_agg(r.key_id ORDER BY r.n), k.person_id, NULL::timestamptz
                    FROM public.person_recovery_codes r
                   WHERE r.person_id = k.person_id AND r.used_at IS NULL;
   END IF;
@@ -648,11 +657,13 @@ $$;
 -- Call (a) in a session (§2.3: every route that takes a code). p_kind 'app' or 'recovery' (a code
 -- of the active step: class second_step_session, per person) or 'pending' (the new app's code
 -- for confirm: class second_step_confirm). 'ok' with what the API compares; 'invalid',
--- 'throttled' or 'spent'.
+-- 'throttled' or 'spent'. retry_at: with 'throttled' only, the end of the 15-minute window
+-- two_step_count counted in (for Retry-After); null otherwise.
 CREATE FUNCTION two_step_code_try(p_session uuid, p_secret_hash text, p_kind text)
 RETURNS TABLE(status text, db_step bigint, secret_sealed bytea, secret_key_id text,
               pending_sealed bytea, pending_key_id text,
-              recovery_n smallint[], recovery_sealed bytea[], recovery_key_id text[])
+              recovery_n smallint[], recovery_sealed bytea[], recovery_key_id text[],
+              retry_at timestamptz)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 #variable_conflict use_column
 DECLARE
@@ -664,14 +675,17 @@ BEGIN
   SELECT * INTO s FROM public.two_step_session(p_session, p_secret_hash);
   IF s.person_id IS NULL OR p_kind NOT IN ('app', 'recovery', 'pending') OR p_kind IS NULL THEN
     RETURN QUERY SELECT 'invalid'::text, NULL::bigint, NULL::bytea, NULL::text, NULL::bytea, NULL::text,
-                        NULL::smallint[], NULL::bytea[], NULL::text[];
+                        NULL::smallint[], NULL::bytea[], NULL::text[], NULL::timestamptz;
     RETURN;
   END IF;
   c := public.two_step_count(CASE p_kind WHEN 'pending' THEN 'second_step_confirm'
                                          ELSE 'second_step_session' END, s.person_id, now_);
   IF c <> 'ok' THEN
+    -- The window two_step_count put this try in: its start (same expression) plus its 900 s.
     RETURN QUERY SELECT c, NULL::bigint, NULL::bytea, NULL::text, NULL::bytea, NULL::text,
-                        NULL::smallint[], NULL::bytea[], NULL::text[];
+                        NULL::smallint[], NULL::bytea[], NULL::text[],
+                        CASE WHEN c = 'throttled'
+                             THEN to_timestamp(floor(extract(epoch FROM now_) / 900) * 900 + 900) END;
     RETURN;
   END IF;
   SELECT * INTO st FROM public.person_second_steps x WHERE x.person_id = s.person_id;
@@ -679,7 +693,7 @@ BEGIN
     CASE WHEN p_kind = 'app' THEN st.secret_sealed END, CASE WHEN p_kind = 'app' THEN st.secret_key_id END,
     CASE WHEN p_kind = 'pending' AND st.pending_at > now_ - interval '15 minutes' THEN st.pending_sealed END,
     CASE WHEN p_kind = 'pending' AND st.pending_at > now_ - interval '15 minutes' THEN st.pending_key_id END,
-    r.ns, r.sealed, r.keys
+    r.ns, r.sealed, r.keys, NULL::timestamptz
     FROM (SELECT array_agg(x.n ORDER BY x.n) ns, array_agg(x.code_sealed ORDER BY x.n) sealed,
                  array_agg(x.key_id ORDER BY x.n) keys
             FROM public.person_recovery_codes x
@@ -844,6 +858,21 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
+-- The person of a live `setup` ticket bound to this browser (§2.7), found as second_step_try
+-- finds one; counts nothing, changes nothing. Null for a dead, spent, foreign or verify ticket,
+-- and once the person has an active step.
+CREATE FUNCTION second_step_setup_person(p_ticket_hash text, p_browser_hash text) RETURNS uuid
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT k.person_id
+    FROM public.second_step_tickets k
+   WHERE p_ticket_hash ~ '^[0-9a-f]{64}$' AND p_browser_hash ~ '^[0-9a-f]{64}$'
+     AND k.ticket_hash = p_ticket_hash AND k.browser_hash = p_browser_hash AND k.purpose = 'setup'
+     AND k.consumed_at IS NULL AND k.expires_at > clock_timestamp() AND k.tries < 5
+     AND NOT EXISTS (SELECT 1 FROM public.people p WHERE p.id = k.person_id AND p.deleted_at IS NOT NULL)
+     AND NOT EXISTS (SELECT 1 FROM public.person_second_steps x
+                      WHERE x.person_id = k.person_id AND x.secret_sealed IS NOT NULL)
+$$;
+--> statement-breakpoint
 -- `confirm` with a `setup` ticket: after second_step_try(..., 'setup', 'app') counted the try and
 -- the API matched the code of the pending secret. Turns the step on and makes the session.
 CREATE FUNCTION second_step_confirm_ticket(p_ticket_id uuid, p_ticket_hash text, p_browser_hash text,
@@ -907,11 +936,12 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
--- `disable` (§2.3): claims the code itself before removing anything; refused (false) while an
--- account of the person requires the step. Removes the row, its secrets and codes; revokes every
--- other session.
+-- `disable` (§2.3): claims the code itself before removing anything; refused while an account of
+-- the person requires the step. Removes the row, its secrets and codes; revokes every other
+-- session. Answers 'ok', or why nothing was done: 'no_session', 'required' (checked first, no code
+-- claimed), 'wrong_code' (no step or recovery code could be claimed).
 CREATE FUNCTION two_step_disable(p_session uuid, p_secret_hash text, p_step bigint, p_recovery_n integer)
-RETURNS boolean
+RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   s record;
@@ -919,7 +949,7 @@ DECLARE
 BEGIN
   SELECT * INTO s FROM public.two_step_session(p_session, p_secret_hash);
   IF s.person_id IS NULL THEN
-    RETURN false;
+    RETURN 'no_session';
   END IF;
   PERFORM 1 FROM public.people p WHERE p.id = s.person_id FOR NO KEY UPDATE;
   -- Read again under the lock: a reset or revocation that held it has ended this session.
@@ -928,16 +958,18 @@ BEGIN
     RAISE EXCEPTION 'two_step: no session' USING ERRCODE = 'LRS11';
   END IF;
   t := clock_timestamp();
-  IF public.two_step_required_for(s.person_id)
-     OR public.two_step_claim(s.person_id, p_step, p_recovery_n, t) IS NULL THEN
-    RETURN false;
+  IF public.two_step_required_for(s.person_id) THEN
+    RETURN 'required';
+  END IF;
+  IF public.two_step_claim(s.person_id, p_step, p_recovery_n, t) IS NULL THEN
+    RETURN 'wrong_code';
   END IF;
   DELETE FROM public.person_second_steps x WHERE x.person_id = s.person_id;
   UPDATE public.second_step_tickets k SET consumed_at = t
    WHERE k.person_id = s.person_id AND k.consumed_at IS NULL;
   PERFORM public.two_step_event(s.person_id, 'two_step_disabled', t);
   PERFORM public.two_step_revoke_sessions(s.person_id, p_session, t);
-  RETURN true;
+  RETURN 'ok';
 END
 $$;
 --> statement-breakpoint
@@ -988,9 +1020,12 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
 $$;
 --> statement-breakpoint
 -- §2.7: the holder of the account (its platform org) sets the requirement, with a current code
--- of their own active step, on and off alike.
+-- of their own active step, on and off alike. Answers 'ok', or why nothing was done, in this
+-- order: 'no_session', 'invalid' (p_required null), 'not_holder' (the session's person does not
+-- hold the account of its org, also when a handover committed while waiting for the lock),
+-- 'wrong_code' (no step or recovery code could be claimed).
 CREATE FUNCTION two_step_set_required(p_session uuid, p_secret_hash text, p_required boolean,
-  p_step bigint, p_recovery_n integer) RETURNS boolean
+  p_step bigint, p_recovery_n integer) RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   s record;
@@ -1001,8 +1036,14 @@ BEGIN
   -- The account is the parent of the session's org, never an argument.
   SELECT a.id INTO v_account FROM public.organizations c JOIN public.organizations a ON a.id = c.parent_org_id
    WHERE c.id = s.org_id AND a.kind = 'platform' AND a.holder_person_id = s.person_id;
-  IF s.person_id IS NULL OR p_required IS NULL OR v_account IS NULL THEN
-    RETURN false;
+  IF s.person_id IS NULL THEN
+    RETURN 'no_session';
+  END IF;
+  IF p_required IS NULL THEN
+    RETURN 'invalid';
+  END IF;
+  IF v_account IS NULL THEN
+    RETURN 'not_holder';
   END IF;
   PERFORM 1 FROM public.people p WHERE p.id = s.person_id FOR NO KEY UPDATE;
   -- Read again under the lock: a reset or revocation that held it has ended this session.
@@ -1017,16 +1058,16 @@ BEGIN
      AND a.holder_person_id = s.person_id
      FOR NO KEY UPDATE OF a;
   IF NOT FOUND THEN
-    RETURN false;
+    RETURN 'not_holder';
   END IF;
   t := clock_timestamp();
   IF public.two_step_claim(s.person_id, p_step, p_recovery_n, t) IS NULL THEN
-    RETURN false;
+    RETURN 'wrong_code';
   END IF;
   UPDATE public.organizations a SET require_two_step = p_required WHERE a.id = v_account;
   INSERT INTO public.auth_events (id, org_id, kind, user_id, occurred_at)
     VALUES (gen_random_uuid(), s.org_id, 'two_step_required_set', s.user_id, t);
-  RETURN true;
+  RETURN 'ok';
 END
 $$;
 --> statement-breakpoint
@@ -1280,6 +1321,7 @@ BEGIN
     'two_step_begin(uuid, text, bytea, text, bigint, integer)',
     'two_step_confirm(uuid, text, text, bytea, bigint, bytea[], text)',
     'second_step_setup_ticket(text, text, bytea, text)',
+    'second_step_setup_person(text, text)',
     'second_step_confirm_ticket(uuid, text, text, bytea, bigint, bytea[], text, text, text, interval)',
     'two_step_disable(uuid, text, bigint, integer)',
     'two_step_new_recovery_codes(uuid, text, bigint, integer, bytea[], text)',
@@ -1297,6 +1339,7 @@ BEGIN
     'two_step_begin(uuid, text, bytea, text, bigint, integer)',
     'two_step_confirm(uuid, text, text, bytea, bigint, bytea[], text)',
     'second_step_setup_ticket(text, text, bytea, text)',
+    'second_step_setup_person(text, text)',
     'second_step_confirm_ticket(uuid, text, text, bytea, bigint, bytea[], text, text, text, interval)',
     'two_step_disable(uuid, text, bigint, integer)',
     'two_step_new_recovery_codes(uuid, text, bigint, integer, bytea[], text)',

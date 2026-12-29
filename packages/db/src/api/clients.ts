@@ -68,6 +68,11 @@ export type SwitchSessionClientResult =
     }
   | { readonly kind: "not_found" }
   | { readonly kind: "invalid_session" }
+  /**
+   * ADR-041 §3: the session never passed the second step and the target's account requires it.
+   * Nothing was written; the person signs in again (with the step).
+   */
+  | { readonly kind: "sign_in_again" }
   | { readonly kind: "locked" };
 
 /**
@@ -104,11 +109,13 @@ export async function switchSessionClient(
             ${s.newSecretHash}, ${s.ipHmac})`,
   );
   if (r === undefined) throw new Error("switch_session_client returned no row");
-  if (r.outcome === "not_found" || r.outcome === "invalid_session" || r.outcome === "locked")
+  if (
+    r.outcome === "not_found" ||
+    r.outcome === "invalid_session" ||
+    r.outcome === "sign_in_again" ||
+    r.outcome === "locked"
+  )
     return { kind: r.outcome };
-  // ADR-041 §3: a session that never passed the second step, into an account that requires it.
-  // Nothing was written; until the route answers 403 sign_in_again it is answered as a dead session.
-  if (r.outcome === "sign_in_again") return { kind: "invalid_session" };
   const expiresAt = new Date(r.expires_at ?? Number.NaN);
   if (
     r.outcome !== "switched" ||

@@ -260,14 +260,14 @@ describePg(
       const step = (await dbStep()) + 1;
       const c1 = await connect(false);
       const c2 = await connect(true);
-      let res: boolean | undefined;
+      let res: string | undefined;
       try {
         await c1.query("begin");
         await c1.query("update organizations set holder_person_id = $1::uuid where id = $2::uuid", [
           b.s.person_id,
           acct?.id,
         ]);
-        const p2 = c2.query<{ ok: boolean }>(
+        const p2 = c2.query<{ ok: string }>(
           "select two_step_set_required($1::uuid, $2, true, $3::bigint, null) as ok",
           [a.sid, a.s.secret, step],
         );
@@ -278,7 +278,7 @@ describePg(
         await c1.end();
         await c2.end();
       }
-      expect(res).toBe(false);
+      expect(res).toBe("not_holder");
       const [o] = await queryRows<{ r: boolean }>(
         pgx.admin,
         sql`select require_two_step as r from organizations where id = ${acct?.id}::uuid`,
@@ -288,10 +288,10 @@ describePg(
 
     it("a setup try with no live pending secret answers invalid and leaves nothing counted", async () => {
       const { s: holder } = await enrolled();
-      const ok = await one<{ ok: boolean }>(
+      const ok = await one<{ ok: string }>(
         sql`select two_step_set_required(${holder.session_id}::uuid, ${holder.secret}, true, ${(await dbStep()) + 1}::bigint, null) as ok`,
       );
-      expect(ok?.ok).toBe(true);
+      expect(ok?.ok).toBe("ok");
       const member = async () => {
         const email = `m${++n}-${randomBytes(3).toString("hex")}@example.com`;
         const m = await first(email);

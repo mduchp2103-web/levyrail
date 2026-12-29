@@ -91,7 +91,7 @@ describePg("two-step: the client switch into a requiring account (real Postgres)
     );
 
     const before = await sessions();
-    expect((await swap(a.s, a.c2)).kind).toBe("invalid_session");
+    expect((await swap(a.s, a.c2)).kind).toBe("sign_in_again");
     expect(await sessions()).toBe(before);
     const [raw] = await queryRows<{ o: string }>(
       auth,

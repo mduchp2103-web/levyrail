@@ -215,20 +215,20 @@ describePg("customers' second sign-in step: the mail rows (real Postgres)", () =
       "recovery_code_used",
     ]);
     // Off, with a recovery code: its use and the step's end.
-    const off = await one<{ ok: boolean }>(
+    const off = await one<{ ok: string }>(
       sql`select two_step_disable(${a.sid}::uuid, ${a.s.secret}, null::bigint, 5::int) as ok`,
     );
-    expect(off?.ok).toBe(true);
+    expect(off?.ok).toBe("ok");
     expect((await mails(a.s.person_id)).slice(3).sort()).toEqual([
       "recovery_code_used",
       "two_step_disabled",
     ]);
     // The account rule (and the sessions it revokes) writes no mail.
     const before = await mails(b.s.person_id);
-    const req = await one<{ ok: boolean }>(
+    const req = await one<{ ok: string }>(
       sql`select two_step_set_required(${b.sid}::uuid, ${b.s.secret}, true, ${(await dbStep()) + 1}::bigint, null) as ok`,
     );
-    expect(req?.ok).toBe(true);
+    expect(req?.ok).toBe("ok");
     expect(await mails(b.s.person_id)).toEqual(before);
     expect(before).toEqual(["two_step_enabled"]);
   });
