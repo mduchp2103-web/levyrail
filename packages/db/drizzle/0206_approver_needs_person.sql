@@ -13,7 +13,8 @@ BEGIN
   -- the row and then met the gate on a later guarded write (its action_events row) would
   -- deadlock with it. The result is not read here: the guarded writes refuse an erased org.
   PERFORM public.erasure_pass(NEW.org_id);
-  SELECT CASE WHEN u.person_id IS NULL THEN 'viewer' ELSE u.role END INTO r
+  -- A row with no person has no role here (null), so the allow-list below refuses it.
+  SELECT CASE WHEN u.person_id IS NULL THEN NULL ELSE u.role END INTO r
     FROM public.users u
    WHERE u.id = NEW.approver_user_id AND u.org_id = NEW.org_id
    FOR SHARE;
