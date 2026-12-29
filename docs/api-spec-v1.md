@@ -961,11 +961,14 @@ A person with the role `owner`, signed in (session; the writes with the CSRF hea
 an admin gets `403 insufficient_role`, and another org's id is the generic `404`.
 
 - **`GET /v1/budget/open`** (`limit` 1 to 100, 25 by default, and `cursor`): `{ "blocks", "held", "next_cursor" }`, over the
-  real and the sandbox budgets of every currency. `blocks` is every block in force, always complete:
+  real and the sandbox budgets of every currency. `blocks` is every block in force, always complete (at
+  most one for each action that was open at the first overage, and shown with its `reason`: `overage`, or
+  another word shown as it is):
   `block_id`, `currency`, `sandbox`, `since`, `reason`, and the `operation_id` and `action_id` that caused
   it (null for none, or for a block older than this record). `held` is the page, oldest first:
   `operation_id`, `action_id` and `action_type` (null for a generation step), `currency`, `sandbox`,
-  `held_micros` (**an estimate, never a cost**), `metered_micros` (what was reported so far), `since`, and
+  `held_micros` (**an estimate, never a cost**), `metered_micros` (what was reported so far; null when
+  nothing was, which is not `0`), `since`, and
   `reason`: `no_cost_reported` or `usage_held_elsewhere`. An action whose execution is open is not in it,
   nor a generation step within one hour of its call.
 - **`POST /v1/budget/held/{operation_id}/settle`** `{ "decision": "not_charged" | "charged_at_cap", "note" }`:

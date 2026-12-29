@@ -175,7 +175,7 @@ describePg("what waits for an owner in the budget (§4.4a, real Postgres)", () =
           currency: "USD",
           sandbox: false,
           held_micros: "700",
-          metered_micros: "0",
+          metered_micros: null,
           reason: "no_cost_reported",
         },
       ],

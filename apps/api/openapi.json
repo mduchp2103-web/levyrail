@@ -23795,8 +23795,15 @@
                   "pattern": "^(0|[1-9][0-9]*)$"
                 },
                 "metered_micros": {
-                  "type": "string",
-                  "pattern": "^(0|[1-9][0-9]*)$"
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^(0|[1-9][0-9]*)$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "since": {
                   "type": "string",

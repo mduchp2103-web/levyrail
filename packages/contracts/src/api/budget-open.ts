@@ -25,6 +25,7 @@ export const BudgetBlock = z
     currency: Currency,
     sandbox: z.boolean(),
     since: OutRfc3339,
+    /** `overage`, or the word a person of Levyrail wrote: show an unknown one as it is. */
     reason: z.string(),
     operation_id: Uuid.nullable(),
     action_id: Uuid.nullable(),
@@ -44,8 +45,8 @@ export const HeldCost = z
     currency: Currency,
     sandbox: z.boolean(),
     held_micros: OutMicros,
-    /** What was metered so far; `0` with `no_cost_reported` means that nothing was reported. */
-    metered_micros: OutMicros,
+    /** What was metered so far; null when nothing was reported, which is not `0` (hard rule 7). */
+    metered_micros: OutMicros.nullable(),
     since: OutRfc3339,
     reason: z.enum(HELD_COST_REASONS),
   })

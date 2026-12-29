@@ -76,7 +76,10 @@ export function registerBudgetOpenRoutes(app: Hono<Env>, deps: ApiDeps): void {
     if (Object.values(c.req.queries()).some((v) => v.length !== 1))
       return problemResponse(c, "validation_failed", { detail: "a query parameter is repeated" });
     const q = OpenBudgetQuery.safeParse(c.req.query());
-    if (!q.success) return problemResponse(c, "validation_failed", { detail: "limit is 1 to 100" });
+    if (!q.success)
+      return problemResponse(c, "validation_failed", {
+        detail: "unknown or invalid query parameter",
+      });
     const after = q.data.cursor === undefined ? undefined : decodeCursor(q.data.cursor);
     if (after === null)
       return problemResponse(c, "validation_failed", { detail: "invalid cursor" });
@@ -105,7 +108,7 @@ export function registerBudgetOpenRoutes(app: Hono<Env>, deps: ApiDeps): void {
         currency: h.currency,
         sandbox: h.sandbox,
         held_micros: h.heldMicros.toString(),
-        metered_micros: h.meteredMicros.toString(),
+        metered_micros: h.meteredMicros?.toString() ?? null,
         since: new Date(h.since).toISOString(),
         reason: h.reason,
       })),
