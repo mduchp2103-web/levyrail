@@ -55,8 +55,8 @@ means, how many tries, what an account may require, and what is **not** claimed.
   for an OAuth login, the link of the provider identity exist only after the second step.
 - **Which routes are asked for it:** none of the existing ones; it is part of the way in, not a gate
   on single actions.
-- **Sessions that exist when it is turned on are revoked** (every other session of the person; the one
-  that confirms stays), so a session an intruder made before the person turned it on does not survive
+- **Sessions that exist when it is turned on are revoked** (every session of the person, the one that
+  confirms included; `confirm` answers a new one, §2.8), so a session an intruder made before the person turned it on does not survive
   (§2.6).
 - **What is not asked, and stated:** API keys, and approvals decided from Telegram and Slack
   (`docs/debut/f2-chat-approval-spec.md` and ADR-013), take no second step; an approval from a chat is
@@ -249,7 +249,8 @@ session can do is block these settings for the day, not the person's sign-in.
 
 Turning on (the `confirm`), turning off, a new set and an operator reset **revoke every other
 session of the person**; for an operator reset, which has no session, **all** of them. The session
-that confirms or asks stays. All of these, and every creation of a session and every client switch
+that turns it on (`confirm`) is **replaced** by a new one (§2.8); the session that turns it off, asks for a
+new set or reads the codes stays. All of these, and every creation of a session and every client switch
 (ADR-005 §12 item 3), run under **one lock on the person's row**: `SELECT … FROM people … FOR NO KEY UPDATE`, taken
 **before** any session, ticket or second-step row and before any `organizations` row (the switch reads the
 session's person without a lock, locks the person, then locks and re-checks the session, so it cannot
