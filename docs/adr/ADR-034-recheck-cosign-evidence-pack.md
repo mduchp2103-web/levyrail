@@ -388,9 +388,10 @@ rule, and no confirmation builder can copy it.
 - The public receipt (`GET /public/receipts/{public_id}`, a published action receipt) gains the same
   list as `confirmations`, since publishing shows them (§4.1). A verification's public page (ADR-032 §3.6a)
   does not show it yet; that needs its own amendment.
-- **A public receipt with `signatures: []`** (`host_private`, ADR-037 §4) lists each confirmation's
-  `as`, `confirmed_at` and state only, with no JWS and no anchor entry: a confirmation's JWS holds
-  `receipt_payload_sha256`, a hash of the payload that names the owner's host. Its public pack has
+- **A public receipt that does not show its host** (a connector receipt with no `target`;
+  `host_private`, ADR-037 §4, is one) lists each confirmation's `as`, `confirmed_at` and state
+  only, with no JWS and no anchor entry: a confirmation's JWS holds `receipt_payload_sha256`, a
+  hash of the payload that names the owner's host. Its public pack has
   no `confirmations/` file for the same reason.
 
 **What the link page shows,** its own allowlist, since the link page is not the public page and the
