@@ -325,9 +325,9 @@ describePg("monthly report: where a cost comes from (F3 §2.3, real Postgres)", 
           allowedRecipients: null,
         });
     await pay(a, 40n, "succeeded");
+    await pay(a, 30n, "failed");
     // An amount past 2^64: summed exactly, never through a JS number.
     await pay(a, 2n ** 70n, "succeeded");
-    await pay(a, 30n, "failed");
     await pay(a, 5n, "succeeded", SEPOLIA);
     await pay(b, 99n, "succeeded");
 
