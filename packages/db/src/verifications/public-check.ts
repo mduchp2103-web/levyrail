@@ -76,6 +76,17 @@ export interface PublicCheckResult {
   readonly retentionUntil: Date;
 }
 
+const oneResult = ([r]: Record<string, unknown>[]): PublicCheckResult | null =>
+  r === undefined
+    ? null
+    : {
+        verificationId: r["verification_id"] as string,
+        state: r["state"] as "reading" | "done",
+        verdict: r["verdict"] as string | null,
+        code: r["code"] as string | null,
+        retentionUntil: new Date(r["until"] as string),
+      };
+
 /** The asker's read. Null for a wrong secret and a withdrawn, expired or unknown check alike. */
 export const publicCheckResult = (
   db: Db,
@@ -87,16 +98,7 @@ export const publicCheckResult = (
     () =>
       db.execute(sql`select verification_id, state, verdict, code, ${iso("retention_until")} as until
         from public_check_result(${publicId}, ${secretSha256})`),
-    ([r]) =>
-      r === undefined
-        ? null
-        : {
-            verificationId: r["verification_id"] as string,
-            state: r["state"] as "reading" | "done",
-            verdict: r["verdict"] as string | null,
-            code: r["code"] as string | null,
-            retentionUntil: new Date(r["until"] as string),
-          },
+    oneResult,
   );
 
 /** Withdraws a check for good; false exactly when `publicCheckResult` answers null. */
@@ -205,14 +207,11 @@ export const publicCheckResultForAsker = (
   db: Db,
   publicId: string,
   askerSha256: Buffer,
-): Promise<{ verificationId: string; state: string } | null> =>
+): Promise<PublicCheckResult | null> =>
   call(
     "public_check_result_for_asker",
     () =>
-      db.execute(sql`select verification_id, state from public_check_result_for_asker(${publicId},
-        decode(${askerSha256.toString("hex")}, 'hex'))`),
-    (rows) =>
-      rows[0]
-        ? { verificationId: String(rows[0]["verification_id"]), state: String(rows[0]["state"]) }
-        : null,
+      db.execute(sql`select verification_id, state, verdict, code, ${iso("retention_until")} as until
+        from public_check_result_for_asker(${publicId}, decode(${askerSha256.toString("hex")}, 'hex'))`),
+    oneResult,
   );

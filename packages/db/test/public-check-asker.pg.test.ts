@@ -44,7 +44,9 @@ describePg("a check asked by an account (ADR-038 §8 item 4, real Postgres)", ()
     expect(await publicCheckResultForAsker(pgx.app, ofA.publicId, accountB)).toBeNull();
     expect(await publicCheckResultForAsker(pgx.app, ofB.publicId, accountA)).toBeNull();
     expect(await publicCheckResultForAsker(pgx.app, open.publicId, accountA)).toBeNull();
-    expect(await publicCheckResultForAsker(pgx.app, newPublicVerificationId(), accountA)).toBeNull();
+    expect(
+      await publicCheckResultForAsker(pgx.app, newPublicVerificationId(), accountA),
+    ).toBeNull();
     // the path with the secret is as it was
     expect(await publicCheckResult(pgx.app, open.publicId, open.secretSha256)).not.toBeNull();
     expect(await publicCheckResult(pgx.app, open.publicId, secret())).toBeNull();
@@ -62,7 +64,7 @@ describePg("a check asked by an account (ADR-038 §8 item 4, real Postgres)", ()
     const ofA = await make("six.example.com", accountA);
     await pgx.admin.transaction(async (tx) => {
       await tx.execute(sql`set local session_replication_role = replica`);
-      await tx.execute(sql`update verifications set state = 'done', verdict = 'UNVERIFIABLE', code = 'timeout', created_at = now() - interval '91 days' where id = ${ofA.verificationId}::uuid`); // prettier-ignore
+      await tx.execute(sql`update verifications set state = 'done', verdict = 'VERIFIED', matched_by = 'reported', decided_at = now(), created_at = now() - interval '91 days' where id = ${ofA.verificationId}::uuid`); // prettier-ignore
     });
     expect(await publicCheckResultForAsker(pgx.app, ofA.publicId, accountA)).toBeNull();
     expect(await expirePublicChecks(pgx.worker, 10)).toBeGreaterThanOrEqual(1);
