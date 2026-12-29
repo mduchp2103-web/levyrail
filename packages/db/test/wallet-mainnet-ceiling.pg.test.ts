@@ -167,15 +167,15 @@ describePg("the ceiling of a mainnet network (real Postgres)", () => {
   it("a payment held under a higher ceiling is stopped at the approval and at the token", async () => {
     const w = wallet(8);
     await limit(a, w, null, null);
-    let [open, approved] = ["", ""];
+    let held: [string, string];
     await ceiling(3_000_000, 9_000_000);
     try {
-      open = await pay(a, w, 2_000_000n);
-      approved = await pay(a, w, 2_000_000n);
-      await approve(a, approved);
+      held = [await pay(a, w, 2_000_000n), await pay(a, w, 2_000_000n)];
+      await approve(a, held[1]);
     } finally {
       await ceiling(1_000_000, 5_000_000);
     }
+    const [open, approved] = held;
     // the approval is recorded and the payment invalidated in one transaction (ADR-009 §2.4a)
     await approve(a, open);
     const state = await queryRows<{ s: string }>(pgx.admin, sql`select authorization_status as s from actions where id = ${open}::uuid`); // prettier-ignore
