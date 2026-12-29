@@ -167,10 +167,10 @@ describePg(
     /** An account whose holder has the step and requires it, and a member of its client with none. */
     const setupTicket = async () => {
       const { s: holder } = await enrolled();
-      const ok = await one<{ ok: boolean }>(
+      const ok = await one<{ ok: string }>(
         sql`select two_step_set_required(${holder.session_id}::uuid, ${holder.secret}, true, ${(await dbStep()) + 1}::bigint, null) as ok`,
       );
-      expect(ok?.ok).toBe(true);
+      expect(ok?.ok).toBe("ok");
       const memberEmail = `m${++n}-${randomBytes(3).toString("hex")}@example.com`;
       const m = await first(memberEmail);
       await queryRows(
