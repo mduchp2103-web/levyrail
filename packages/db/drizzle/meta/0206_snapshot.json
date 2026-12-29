@@ -15204,6 +15204,12 @@
           "notNull": true,
           "default": 0
         },
+        "counted_kind": {
+          "name": "counted_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "consumed_at": {
           "name": "consumed_at",
           "type": "timestamp with time zone",
@@ -15321,6 +15327,10 @@
         "second_step_tickets_tries": {
           "name": "second_step_tickets_tries",
           "value": "\"second_step_tickets\".\"tries\" BETWEEN 0 AND 5"
+        },
+        "second_step_tickets_counted_kind": {
+          "name": "second_step_tickets_counted_kind",
+          "value": "\"second_step_tickets\".\"counted_kind\" IS NULL OR \"second_step_tickets\".\"counted_kind\" IN ('app', 'recovery')"
         }
       },
       "isRLSEnabled": false

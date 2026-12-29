@@ -38,6 +38,7 @@ CREATE TABLE "second_step_tickets" (
 	"created_at" timestamp with time zone NOT NULL,
 	"expires_at" timestamp with time zone NOT NULL,
 	"tries" smallint DEFAULT 0 NOT NULL,
+	"counted_kind" text,
 	"consumed_at" timestamp with time zone,
 	CONSTRAINT "second_step_tickets_ticket_hash_unique" UNIQUE("ticket_hash"),
 	CONSTRAINT "second_step_tickets_ticket_hash_sha256" CHECK ("second_step_tickets"."ticket_hash" ~ '^[0-9a-f]{64}$'),
@@ -45,7 +46,8 @@ CREATE TABLE "second_step_tickets" (
 	CONSTRAINT "second_step_tickets_purpose" CHECK ("second_step_tickets"."purpose" IN ('verify', 'setup')),
 	CONSTRAINT "second_step_tickets_identity" CHECK (("second_step_tickets"."pending_provider" IS NULL) = ("second_step_tickets"."pending_subject" IS NULL)),
 	CONSTRAINT "second_step_tickets_times" CHECK ("second_step_tickets"."expires_at" > "second_step_tickets"."created_at" AND "second_step_tickets"."expires_at" <= "second_step_tickets"."created_at" + interval '15 minutes' AND ("second_step_tickets"."consumed_at" IS NULL OR "second_step_tickets"."consumed_at" >= "second_step_tickets"."created_at")),
-	CONSTRAINT "second_step_tickets_tries" CHECK ("second_step_tickets"."tries" BETWEEN 0 AND 5)
+	CONSTRAINT "second_step_tickets_tries" CHECK ("second_step_tickets"."tries" BETWEEN 0 AND 5),
+	CONSTRAINT "second_step_tickets_counted_kind" CHECK ("second_step_tickets"."counted_kind" IS NULL OR "second_step_tickets"."counted_kind" IN ('app', 'recovery'))
 );
 --> statement-breakpoint
 ALTER TABLE "auth_events" DROP CONSTRAINT "auth_events_kind_known";--> statement-breakpoint
@@ -484,7 +486,11 @@ BEGIN
     c := public.two_step_count(CASE p_purpose WHEN 'verify' THEN 'second_step' ELSE 'second_step_confirm' END,
                                k.person_id, now_);
   END IF;
-  UPDATE public.second_step_tickets x SET tries = x.tries + 1 WHERE x.id = k.id;
+  -- A try let through records its kind: the finish (or setup confirm) that follows must claim that
+  -- kind, and spends it. A refused try leaves nothing to claim.
+  UPDATE public.second_step_tickets x
+     SET tries = x.tries + 1, counted_kind = CASE WHEN c = 'ok' THEN p_kind END
+   WHERE x.id = k.id;
   IF c <> 'ok' THEN
     RETURN QUERY SELECT c, NULL::uuid, NULL::bigint, NULL::bytea, NULL::text,
                         NULL::smallint[], NULL::bytea[], NULL::text[];
@@ -554,6 +560,14 @@ BEGIN
      OR EXISTS (SELECT 1 FROM public.people p WHERE p.id = v_person AND p.deleted_at IS NOT NULL)
      OR NOT EXISTS (SELECT 1 FROM public.person_second_steps x
                      WHERE x.person_id = v_person AND x.secret_sealed IS NOT NULL) THEN
+    RETURN;
+  END IF;
+  -- Only after a try second_step_try counted on this ticket, of the kind claimed here; one counted
+  -- try, one attempt (spent even when the claim fails).
+  UPDATE public.second_step_tickets x SET counted_kind = NULL WHERE x.id = k.id;
+  v_via := CASE WHEN p_step IS NOT NULL AND p_recovery_n IS NULL THEN 'app'
+                WHEN p_step IS NULL AND p_recovery_n IS NOT NULL THEN 'recovery' END;
+  IF v_via IS NULL OR k.counted_kind IS DISTINCT FROM v_via THEN
     RETURN;
   END IF;
   IF public.org_locked(k.org_id) THEN
@@ -808,6 +822,11 @@ BEGIN
                  WHERE x.person_id = v_person AND x.secret_sealed IS NOT NULL) THEN
     RETURN;
   END IF;
+  -- Only after an app try second_step_try counted on this ticket; one counted try, one attempt.
+  UPDATE public.second_step_tickets x SET counted_kind = NULL WHERE x.id = k.id;
+  IF k.counted_kind IS DISTINCT FROM 'app' THEN
+    RETURN;
+  END IF;
   IF public.org_locked(k.org_id) THEN
     RAISE EXCEPTION 'account_locked: the account is locked' USING ERRCODE = 'LRS02';
   END IF;
@@ -889,6 +908,9 @@ BEGIN
   DELETE FROM public.person_recovery_codes r WHERE r.person_id = s.person_id;
   INSERT INTO public.person_recovery_codes (person_id, n, code_sealed, key_id, created_at)
     SELECT s.person_id, i::smallint, p_codes[i], p_key_id, t FROM generate_series(1, 10) i;
+  -- A ticket alive now was issued against the old codes: it ends, as on enable and disable.
+  UPDATE public.second_step_tickets k SET consumed_at = t
+   WHERE k.person_id = s.person_id AND k.consumed_at IS NULL;
   PERFORM public.two_step_event(s.person_id, 'recovery_codes_replaced', t);
   PERFORM public.two_step_revoke_sessions(s.person_id, p_session, t);
   RETURN true;
@@ -928,6 +950,15 @@ BEGIN
   SELECT * INTO s FROM public.two_step_session(p_session, p_secret_hash);
   IF s.person_id IS NULL THEN
     RAISE EXCEPTION 'two_step: no session' USING ERRCODE = 'LRS11';
+  END IF;
+  -- The holder too, under the lock: a handover that committed meanwhile ends this person's right.
+  -- The account row is locked so no handover commits between this check and the update.
+  PERFORM 1 FROM public.organizations c JOIN public.organizations a ON a.id = c.parent_org_id
+   WHERE c.id = s.org_id AND a.id = v_account AND a.kind = 'platform'
+     AND a.holder_person_id = s.person_id
+     FOR NO KEY UPDATE OF a;
+  IF NOT FOUND THEN
+    RETURN false;
   END IF;
   t := clock_timestamp();
   IF public.two_step_claim(s.person_id, p_step, p_recovery_n, t) IS NULL THEN
