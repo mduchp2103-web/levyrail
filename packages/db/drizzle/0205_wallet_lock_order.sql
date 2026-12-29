@@ -25,7 +25,7 @@ BEGIN
                            WHERE e.action_id = a.id AND e.kind <> 'HELD') THEN
     RETURN 'wallet_hold_missing';
   END IF;
-  -- 0203: the budget of the action's hold first, as start_call and release_hold lock it.
+  -- 0205: the budget of the action's hold first, as start_call and release_hold lock it.
   PERFORM 1 FROM public.budgets bu
     JOIN public.cost_reservations cr ON cr.budget_id = bu.id
     JOIN public.model_operations op ON op.id = cr.operation_id
