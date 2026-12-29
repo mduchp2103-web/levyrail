@@ -799,6 +799,11 @@ export function createServer(client: LevyrailClient, options: ServerOptions): Mc
         else if (typeof v === "string" && fits(v)) out[k] = v;
         else return null;
       }
+      // the contract's `codeFits` and `pageFits`: an answer that contradicts itself is no answer
+      const verified = out.verdict === "VERIFIED";
+      if ((out.state === "done") !== (out.verdict !== null)) return null;
+      if ((out.code !== null) !== (out.verdict !== null && !verified)) return null;
+      if ((out.page_url !== null) !== verified) return null;
       return out;
     };
     const ok = (status: number) => status >= 200 && status < 300;
@@ -856,7 +861,7 @@ export function createServer(client: LevyrailClient, options: ServerOptions): Mc
           const next: { status: number; reply: unknown } | null = await read(id).catch(() => null);
           const r: Record<string, string | null> | null =
             next !== null && ok(next.status) ? pick(next.reply) : null;
-          if (r === null || r.public_id !== id) break;
+          if (r?.public_id !== id || r.verification_id !== last.verification_id) break;
           last = r;
         }
         return { content: [text(asJson(last)), text(PUBLIC_CHECK_NOTE)] };
