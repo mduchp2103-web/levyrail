@@ -8,7 +8,7 @@
   2, 3, 5, 6, 8, 10 and 16
 - Built from: C14's lists (8137569597, 8137607035, 8137872458, 8138034443) and the read as C16
   built it (8138100564).
-- Amends, once accepted, each for the type `web.page_contains` only:
+- Amends, each for the type `web.page_contains` only:
   - ADR-032 §3.2: a caller with no credential (§2.3), and a fourth object rule, "address from the
     caller" (§2.8);
   - ADR-032 §3.3: the codes of §2.4 join their verdicts' rows, and `VERIFIED` here does not mean
@@ -25,15 +25,15 @@
   - ADR-017 §2.2: three routes with no role (§2.3, §2.6);
   - ADR-005 §2.11: one more kind of public page;
   - api-spec: §4.20 a new verifiable type, §6.6k an optional `host` in
-    `levyrail.public_verification.v1` (§2.5), a new §4.24 for the routes.
+    `levyrail.public_verification.v1` (§2.5), a new §4.24 for the routes (planned).
 - No new receipt schema, no change to the signed form and no second signing path. A check is an
   ADR-032 verification, signed as `levyrail.verification_receipt.v1` by the existing signer and
-  anchored as a verification leaf (ADR-023 §2.1).
+  anchored as a verification leaf once anchoring is on (ADR-023 §2.1).
 - Owners:
   - C3: this ADR, the spec and the contract;
-  - C16: the migration and the database functions (moved from C1 by the coordinator, 8139734771);
+  - C16: the migration, the database functions (moved from C1 by the coordinator, 8139734771) and
+    the read;
   - C2: the routes, Turnstile and the counts;
-  - C16: the read;
   - C8: the result and the public page;
   - C6: the form, held;
   - C10: the attack tests.
@@ -49,8 +49,9 @@ one piece of text.
 
 **What a visitor gets that the verify page and a free account do not** (C14's question). The
 existing verify page checks a receipt someone already has, and a free account needs an e-mail
-address and a connected source. This check needs neither and still ends in a signed, anchored
-receipt with a public page. It is a demonstration of the chain, not a second product.
+address and a connected source. This check needs neither and still ends in a signed receipt
+(anchored once anchoring is on, ADR-023 §2.1) with a public page. It is a demonstration of the
+chain, not a second product.
 
 ## 2. Decision
 
@@ -273,8 +274,9 @@ agent asked. The receipt and the page do not identify the asker: no address, no 
   the verdict, and only for `VERIFIED`.
 - Eligibility adds one condition: the retention time (§2.6) has not passed.
 
-**Anchoring.** A check's leaf enters the daily batch with every verification leaf, from January 2027
-(ADR-023 §2.1). Until then the page says "signed; not yet anchored", as every verification's does.
+**Anchoring.** A check's leaf enters the daily batch with every verification leaf, once anchoring is
+turned on (off until January 2027, ADR-023 §2.1). Until then the page says "signed; not yet
+anchored", as every verification's does.
 
 ### 2.6 What the asker gets, what is kept, and withdrawal
 
