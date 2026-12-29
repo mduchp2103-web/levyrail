@@ -15,30 +15,49 @@ import { VerifyResponse } from "./auth.js";
  * below go. The problem code `invalid_second_step` joins `src/problem.ts` (not C3's file) when the
  * ADR is accepted. Names the ADR does not give (`secret`, `otpauth_url`, `recovery_codes`,
  * `session`, and the answers of `disable` and of the requirement) are C3's proposal for it.
+ *
+ * **Errors besides `invalid_second_step`, for the spec:** `400 validation_failed` (a body of the
+ * wrong shape), `403 sign_in_again` (§2.3: `setup` with a sign-in older than 10 minutes, and a
+ * client switch without the step where the account requires it, §2.7), `429 rate_limited` with
+ * `Retry-After`, `503 service_unavailable`. **Proposed, for the ADR to name:** a `disable` refused
+ * because the account requires the step is `403 two_step_required` (the screens read
+ * `second_step_required`, which the draft keeps for the first step's other form).
  */
 
 const BASE32 = "[A-Z2-7]";
 
-/** Six ASCII digits: a code of the authenticator app (RFC 6238, ADR-041 §2.2). */
-const AppCode = z.string().regex(/^[0-9]{6}$/);
+/**
+ * A code as the person typed it (ADR-041 §2.4 item 5, §2.5: "the same field as the app code"):
+ * any string of 1 to 32 characters. The server reads it with `readSecondStepCode`; a string that
+ * reads as neither kind still counts as a try of an app code and is `400 invalid_second_step`, so
+ * no shape is refused before it is counted.
+ */
+export const SecondStepCode = z.string().min(1).max(32);
+export type SecondStepCode = z.infer<typeof SecondStepCode>;
 
 /**
- * A recovery code (ADR-041 §2.5): 12 characters of base 32 (60 random bits), shown in groups of
- * four. Typed with both dashes or none; upper case, as shown.
+ * ADR-041 §2.4 item 5, the one reading of a typed code: spaces and dashes dropped, letters
+ * upper-cased; six ASCII digits are an app code; twelve characters, with `0`, `1` and `8` read as
+ * `O`, `I` and `B`, that are then base 32 are a recovery code (`code` without dashes); anything
+ * else is `app` with `well_formed: false` (counted, then refused).
  */
-const RecoveryCodeIn = z
-  .string()
-  .regex(new RegExp(`^(${BASE32}{4}-${BASE32}{4}-${BASE32}{4}|${BASE32}{12})$`));
+export function readSecondStepCode(typed: string): {
+  kind: "app" | "recovery";
+  code: string;
+  well_formed: boolean;
+} {
+  const t = typed.replace(/[\s-]/g, "").toUpperCase();
+  if (/^[0-9]{6}$/.test(t)) return { kind: "app", code: t, well_formed: true };
+  if (t.length === 12) {
+    const r = t.replace(/0/g, "O").replace(/1/g, "I").replace(/8/g, "B");
+    if (new RegExp(`^${BASE32}{12}$`).test(r))
+      return { kind: "recovery", code: r, well_formed: true };
+  }
+  return { kind: "app", code: t, well_formed: false };
+}
+
 /** As the server shows it, once: `XXXX-XXXX-XXXX`. */
 const RecoveryCodeOut = z.string().regex(new RegExp(`^${BASE32}{4}-${BASE32}{4}-${BASE32}{4}$`));
-
-/**
- * The one field that takes either (ADR-041 §2.5: "the same field as the app code"). A code of
- * another form is `400 validation_failed`; every refusal of a well-formed code is the one
- * `400 invalid_second_step` (§2.4 item 6).
- */
-export const SecondStepCode = z.union([AppCode, RecoveryCodeIn]);
-export type SecondStepCode = z.infer<typeof SecondStepCode>;
 
 /** Any string up to 256 characters in a request: a bad one is `400 invalid_second_step`. */
 const TicketIn = z.string().max(256);
@@ -117,11 +136,12 @@ export const SecondStepSetupResponse = z
 export type SecondStepSetupResponse = z.infer<typeof SecondStepSetupResponse>;
 
 /**
- * `POST /v1/auth/second-step/confirm` (§2.3): the six digits of the pending secret; a recovery
- * code never confirms a new app. `ticket` only for a `setup` ticket.
+ * `POST /v1/auth/second-step/confirm` (§2.3): the six digits of the pending secret, as typed; a
+ * code that `readSecondStepCode` reads as a recovery code never confirms a new app
+ * (`400 invalid_second_step`). `ticket` only for a `setup` ticket.
  */
 export const SecondStepConfirmRequest = z
-  .object({ code: AppCode, ticket: TicketIn.optional() })
+  .object({ code: SecondStepCode, ticket: TicketIn.optional() })
   .strict();
 export type SecondStepConfirmRequest = z.infer<typeof SecondStepConfirmRequest>;
 
@@ -132,11 +152,12 @@ const RecoveryCodes = z
   .refine((c) => new Set(c).size === c.length, { message: "ten distinct codes" });
 
 /**
- * The new set; `session` only when a `setup` ticket confirmed, because the session is made then
- * (§2.7). Its cookies come with it, as after the first step.
+ * The new set and the new session: a `setup` ticket's session is made then (§2.7), and a signed-in
+ * person's session is replaced by one with the step passed (§2.8). Its cookies come with it, as
+ * after the first step; the old session's CSRF token is void.
  */
 export const SecondStepConfirmResponse = z
-  .object({ recovery_codes: RecoveryCodes, session: VerifyResponse.optional() })
+  .object({ recovery_codes: RecoveryCodes, session: VerifyResponse })
   .strict();
 export type SecondStepConfirmResponse = z.infer<typeof SecondStepConfirmResponse>;
 

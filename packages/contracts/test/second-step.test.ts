@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import {
   SecondStepCode,
+  readSecondStepCode,
   SecondStepCodeRequest,
   SecondStepConfirmRequest,
   SecondStepConfirmResponse,
@@ -32,28 +33,34 @@ const session = {
   expires_at: "2026-12-29T16:00:00Z",
 };
 
-describe("SecondStepCode (ADR-041 §2.2, §2.5)", () => {
-  it.each([
-    ["six digits", "012345"],
-    ["a recovery code", RC],
-    ["a recovery code without dashes", "ABCDEFGH2345"],
-  ])("takes %s", (_w, code) => {
-    expect(SecondStepCode.safeParse(code).success).toBe(true);
-  });
-  it.each([
-    ["five digits", "12345"],
-    ["seven digits", "1234567"],
-    ["non-ASCII digits", "١٢٣٤٥٦"],
-    ["a space", "123 456"],
-    ["a recovery code with 1, 0, 8 or 9 (not base 32)", "ABCD-EFGH-2341"],
-    ["a short recovery code", "ABCD-EFGH-234"],
-    ["lower case", "abcd-efgh-2345"],
-    ["empty", ""],
-  ])("refuses %s", (_w, code) => {
-    expect(SecondStepCode.safeParse(code).success).toBe(false);
-  });
-  it("refuses a number", () => {
+describe("SecondStepCode and readSecondStepCode (ADR-041 §2.4 item 5, §2.5)", () => {
+  it.each(["012345", RC, "ABCDEFGH2345", "123 456", "abcd-efgh-2345", "ABCD-EFGH2345", "x"])(
+    "the field takes %s as typed (it is counted before it is read)",
+    (code) => {
+      expect(SecondStepCode.safeParse(code).success).toBe(true);
+    },
+  );
+  it("the field refuses an empty string, a number and more than 32 characters", () => {
+    expect(SecondStepCode.safeParse("").success).toBe(false);
     expect(SecondStepCode.safeParse(123456).success).toBe(false);
+    expect(SecondStepCode.safeParse("1".repeat(33)).success).toBe(false);
+  });
+  it.each([
+    ["012345", "app", "012345", true],
+    ["123 456", "app", "123456", true],
+    ["123-456", "app", "123456", true],
+    [RC, "recovery", "ABCDEFGH2345", true],
+    ["abcd efgh 2345", "recovery", "ABCDEFGH2345", true],
+    ["ABCD-EFGH2345", "recovery", "ABCDEFGH2345", true],
+    ["yvok-ysry-apb4", "recovery", "YVOKYSRYAPB4", true],
+    ["ABCD-EFGH-1080", "recovery", "ABCDEFGHIOBO", true],
+    ["12345", "app", "12345", false],
+    ["1234567", "app", "1234567", false],
+    ["١٢٣٤٥٦", "app", "١٢٣٤٥٦", false],
+    ["ABCD-EFGH-2349", "app", "ABCDEFGH2349", false],
+    ["ABCD-EFGH-234", "app", "ABCDEFGH234", false],
+  ])("reads %s as %s %s (well formed: %s)", (typed, kind, code, ok) => {
+    expect(readSecondStepCode(typed)).toEqual({ kind, code, well_formed: ok });
   });
 });
 
@@ -142,31 +149,34 @@ describe("setup, confirm, recovery codes, status (ADR-041 §2.3)", () => {
       }).success,
     ).toBe(false);
   });
-  it("confirm takes the pending secret's six digits, never a recovery code", () => {
+  it("confirm takes a code as typed; the route refuses a recovery code (readSecondStepCode)", () => {
     expect(SecondStepConfirmRequest.safeParse({ code: "123456" }).success).toBe(true);
     expect(SecondStepConfirmRequest.safeParse({ code: "123456", ticket: TICKET }).success).toBe(
       true,
     );
-    expect(SecondStepConfirmRequest.safeParse({ code: RC }).success).toBe(false);
+    expect(readSecondStepCode(RC).kind).toBe("recovery");
   });
-  it("confirm answers ten distinct recovery codes, and a session only for a setup ticket", () => {
-    expect(SecondStepConfirmResponse.safeParse({ recovery_codes: tenCodes }).success).toBe(true);
+  it("confirm answers ten distinct recovery codes and always the new session (§2.7, §2.8)", () => {
+    expect(SecondStepConfirmResponse.safeParse({ recovery_codes: tenCodes }).success).toBe(false);
     expect(SecondStepConfirmResponse.safeParse({ recovery_codes: tenCodes, session }).success).toBe(
       true,
     );
-    expect(SecondStepConfirmResponse.safeParse({ recovery_codes: tenCodes.slice(1) }).success).toBe(
-      false,
-    );
+    expect(
+      SecondStepConfirmResponse.safeParse({ recovery_codes: tenCodes.slice(1), session }).success,
+    ).toBe(false);
     expect(
       SecondStepConfirmResponse.safeParse({
         recovery_codes: [...tenCodes.slice(1), tenCodes[0]].map((c, i) =>
           i === 9 ? tenCodes[1] : c,
         ),
+        session,
       }).success,
     ).toBe(false);
     expect(
-      SecondStepConfirmResponse.safeParse({ recovery_codes: [...tenCodes.slice(0, 9), "123456"] })
-        .success,
+      SecondStepConfirmResponse.safeParse({
+        recovery_codes: [...tenCodes.slice(0, 9), "123456"],
+        session,
+      }).success,
     ).toBe(false);
   });
   it("a new set is ten codes in their display form", () => {
@@ -240,8 +250,8 @@ describe("GET /v1/session (ADR-041 §2.8)", () => {
 });
 
 describe("the review's gaps (fable, 29/12)", () => {
-  it("a recovery code with one dash only is refused", () => {
-    expect(SecondStepCode.safeParse("ABCD-EFGH2345").success).toBe(false);
+  it("a recovery code with one dash only reads as the same code (ADR §2.4 item 5)", () => {
+    expect(readSecondStepCode("ABCD-EFGH2345").kind).toBe("recovery");
   });
   it("disable and a new set take one current code, and nothing else", () => {
     expect(SecondStepCodeRequest.safeParse({ code: "123456" }).success).toBe(true);
@@ -276,7 +286,7 @@ describe("the review's gaps (fable, 29/12)", () => {
   it("confirm's request and answer are closed", () => {
     expect(SecondStepConfirmRequest.safeParse({ code: "123456", extra: 1 }).success).toBe(false);
     expect(
-      SecondStepConfirmResponse.safeParse({ recovery_codes: tenCodes, extra: 1 }).success,
+      SecondStepConfirmResponse.safeParse({ recovery_codes: tenCodes, session, extra: 1 }).success,
     ).toBe(false);
   });
   it("an otpauth address with no query, or two secrets, is refused", () => {
