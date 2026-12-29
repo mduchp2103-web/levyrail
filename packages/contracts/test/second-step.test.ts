@@ -290,3 +290,22 @@ describe("the review's gaps (fable, 29/12)", () => {
     );
   });
 });
+
+describe("C7's attack (claude/c7-two-step-contract-attack, C7-A1): the app makes the codes §2.2 takes", () => {
+  const url = (q: string) =>
+    `otpauth://totp/Levyrail:p%40example.com?secret=${SECRET}&issuer=Levyrail${q}`;
+  it.each(["&digits=8", "&period=60", "&algorithm=SHA256", "&digits=6&digits=8"])(
+    "refuses %s",
+    (q) => {
+      expect(
+        SecondStepSetupResponse.safeParse({ secret: SECRET, otpauth_url: url(q) }).success,
+      ).toBe(false);
+    },
+  );
+  it("takes the defaults said out loud", () => {
+    const q = "&algorithm=SHA1&digits=6&period=30";
+    expect(SecondStepSetupResponse.safeParse({ secret: SECRET, otpauth_url: url(q) }).success).toBe(
+      true,
+    );
+  });
+});

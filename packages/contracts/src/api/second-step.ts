@@ -98,10 +98,21 @@ export const SecondStepSetupResponse = z
     (r) => {
       const q = r.otpauth_url.indexOf("?");
       if (q <= 0) return false;
-      const secrets = new URLSearchParams(r.otpauth_url.slice(q + 1)).getAll("secret");
-      return secrets.length === 1 && secrets[0] === r.secret;
+      const params = new URLSearchParams(r.otpauth_url.slice(q + 1));
+      const secrets = params.getAll("secret");
+      // the app must make the codes the server takes (§2.2): SHA-1, 6 digits, 30 seconds
+      const fixed: [string, string][] = [
+        ["algorithm", "SHA1"],
+        ["digits", "6"],
+        ["period", "30"],
+      ];
+      const fits = fixed.every(([k, v]) => params.getAll(k).every((x) => x === v));
+      return secrets.length === 1 && secrets[0] === r.secret && fits;
     },
-    { message: "the address carries the same secret", path: ["otpauth_url"] },
+    {
+      message: "the address carries the same secret once, and no other algorithm, digits or period",
+      path: ["otpauth_url"],
+    },
   );
 export type SecondStepSetupResponse = z.infer<typeof SecondStepSetupResponse>;
 
