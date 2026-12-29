@@ -112,4 +112,42 @@ describePg("claim_verification_job under parallel claimers (C-6, real Postgres)"
     );
     expect(turn?.after).toBe(true);
   });
+
+  /** The jobs of `ids` claimed five times: the next claim that meets one gives it up. */
+  const exhaust = (ids: string[]) =>
+    asOwner(sql`update verification_jobs set claims = 5 where verification_id in ${ids}`);
+  const givenUp = async (ids: string[]): Promise<number> => {
+    const [r] = await queryRows<{ n: string }>(
+      pgx.admin,
+      sql`select count(*) as n from verification_jobs
+          where verification_id in ${ids} and status = 'cancelled'`,
+    );
+    return Number(r?.n);
+  };
+
+  it("one claim handles at most its limit of jobs, give-ups included", async () => {
+    const [a, b] = await w.pair();
+    const spent = await backlog(a, 3);
+    await backlog(b, 1);
+    await exhaust(spent);
+
+    const claimed = await w.claim(2, 60);
+
+    expect(claimed.length + (await givenUp(spent))).toBe(2);
+    expect(claimed.map((j) => j.org_id)).toEqual([b.org]);
+  });
+
+  it("a give-up uses the org's turn, so another org is not made to wait for all of them", async () => {
+    const [a, b] = await w.pair();
+    await backlog(b, 1);
+    expect((await w.claim(1, 60)).map((j) => j.org_id)).toEqual([b.org]);
+    const spent = await backlog(a, 3);
+    await exhaust(spent);
+    await backlog(b, 1);
+
+    // A has not had a turn, so it goes first: one of its jobs is given up.
+    expect(await w.claim(1, 60)).toEqual([]);
+    expect((await w.claim(1, 60)).map((j) => j.org_id)).toEqual([b.org]);
+    expect(await givenUp(spent)).toBe(1);
+  });
 });

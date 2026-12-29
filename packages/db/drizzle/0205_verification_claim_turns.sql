@@ -12,17 +12,19 @@ CREATE INDEX "verification_jobs_org_open_idx" ON "verification_jobs" USING btree
 -- generated from schema.ts. Below: privileges and the claim.
 -- * org_claim_turns: row-level security on, no policy, no grant to any runtime role; only the
 --   SECURITY DEFINER claim reads and writes it. One row per org and lane, the time of its last
---   claimed job. It is stored, so the order survives a job's completion (a completed job keeps no
+--   job claimed or given up. It is stored, so the order survives a job's completion (a completed job keeps no
 --   lease), which the first attempt missed.
--- * The claim: each round takes, for every org with a due job, in order of its last claim (never
---   claimed first, then by org id), that org's oldest due job (run_after, id), FOR UPDATE SKIP
---   LOCKED; rounds repeat until p_limit jobs or a round finds nothing. No candidate cut.
+-- * The claim: each round takes, for every org with a due job, in order of its last turn (never
+--   served first, then by org id), that org's oldest due job (run_after, id), FOR UPDATE SKIP
+--   LOCKED; rounds repeat until p_limit jobs are handled or a round finds nothing. No candidate cut.
 -- * Claims serialise on the advisory lock 'claim:verification'. Without it parallel claimers cannot
 --   see each other's uncommitted turns and all take the same org's job, and claims of several jobs
 --   can deadlock on turn rows locked in different orders. Under READ COMMITTED each statement of
 --   this function takes a new snapshot, so a claim that waited reads the committed turns.
 -- * The orgs with open jobs are found by a skip scan of verification_jobs_org_open_idx (one probe
 --   per org), not by reading every open job.
+-- * One call handles at most p_limit jobs, claimed and given up together (as before), so it can
+--   return fewer rows than p_limit, or none, when it gave jobs up.
 -- * Unchanged: the arguments and columns, the lease, the give-up after five claims, the public
 --   checks' own lane (ADR-038 §2.7).
 REVOKE ALL ON "org_claim_turns" FROM PUBLIC;
@@ -42,7 +44,7 @@ DECLARE
   now_ timestamptz;
   lease timestamptz;
   token uuid;
-  n integer := 0;
+  handled integer := 0;
   moved boolean;
 BEGIN
   IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 100
@@ -73,7 +75,7 @@ BEGIN
          AND orgs.id <> '00000000-0000-4000-8000-000000000038'
        ORDER BY t.last_claimed_at NULLS FIRST, orgs.id
     LOOP
-      EXIT WHEN n >= p_limit;
+      EXIT WHEN handled >= p_limit;
       SELECT * INTO j FROM public.verification_jobs x
        WHERE x.org_id = o.org AND x.status IN ('queued', 'claimed')
          AND ((x.status = 'queued' AND x.run_after <= now_)
@@ -83,6 +85,12 @@ BEGIN
        FOR UPDATE OF x SKIP LOCKED;
       CONTINUE WHEN NOT FOUND;
       moved := true;
+      handled := handled + 1;
+      -- A given-up job uses the org's turn too, or one org's spent jobs would hold the others back.
+      INSERT INTO public.org_claim_turns AS t (lane, org_id, last_claimed_at)
+      VALUES ('verification', j.org_id, now_)
+      ON CONFLICT (lane, org_id) DO UPDATE
+        SET last_claimed_at = greatest(t.last_claimed_at, EXCLUDED.last_claimed_at);
       IF j.claims >= 5 THEN
         PERFORM public.verification_give_up(j.id);
         CONTINUE;
@@ -91,19 +99,14 @@ BEGIN
       UPDATE public.verification_jobs x
          SET status = 'claimed', lease_until = lease, claim_token = token, claims = j.claims + 1
        WHERE x.id = j.id;
-      INSERT INTO public.org_claim_turns AS t (lane, org_id, last_claimed_at)
-      VALUES ('verification', j.org_id, now_)
-      ON CONFLICT (lane, org_id) DO UPDATE
-        SET last_claimed_at = greatest(t.last_claimed_at, EXCLUDED.last_claimed_at);
       SELECT * INTO v FROM public.verifications y WHERE y.id = j.verification_id;
       job_id := j.id; claim_token := token; lease_until := lease; claims := j.claims + 1;
       verification_id := v.id; org_id := v.org_id; type := v.type; provider := v.provider;
       account_id := v.account_id; object_id := v.object_id; since := v.since; tier := v.tier;
       payload := v.payload;
-      n := n + 1;
       RETURN NEXT;
     END LOOP;
-    EXIT WHEN n >= p_limit OR NOT moved;
+    EXIT WHEN handled >= p_limit OR NOT moved;
   END LOOP;
 END
 $$;
