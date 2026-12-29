@@ -2566,7 +2566,7 @@
       "checkConstraints": {
         "auth_events_kind_known": {
           "name": "auth_events_kind_known",
-          "value": "\"auth_events\".\"kind\" IN ('account_created', 'signed_in', 'signed_out', 'api_key_created', 'api_key_revoked', 'account_locked', 'account_unlocked', 'receipt_published', 'receipt_withdrawn', 'client_added', 'session_client_switched', 'user_linked', 'two_step_enabled', 'two_step_disabled', 'two_step_replaced', 'two_step_reset', 'recovery_codes_replaced', 'recovery_code_used', 'two_step_required_set', 'sessions_revoked')"
+          "value": "\"auth_events\".\"kind\" IN ('account_created', 'signed_in', 'signed_out', 'api_key_created', 'api_key_revoked', 'account_locked', 'account_unlocked', 'receipt_published', 'receipt_withdrawn', 'client_added', 'session_client_switched', 'user_linked', 'two_step_enabled', 'two_step_disabled', 'two_step_replaced', 'two_step_reset', 'recovery_codes_replaced', 'recovery_code_used', 'two_step_required_set', 'sessions_revoked', 'second_step_cap_reached')"
         },
         "auth_events_key_expiry_on_create": {
           "name": "auth_events_key_expiry_on_create",
@@ -2574,7 +2574,7 @@
         },
         "auth_events_kind_refs": {
           "name": "auth_events_kind_refs",
-          "value": "(\"auth_events\".\"kind\" NOT IN ('signed_in', 'signed_out', 'client_added', 'session_client_switched', 'user_linked') OR \"auth_events\".\"user_id\" IS NOT NULL) AND (\"auth_events\".\"kind\" NOT IN ('api_key_created', 'api_key_revoked') OR \"auth_events\".\"api_key_id\" IS NOT NULL)"
+          "value": "(\"auth_events\".\"kind\" NOT IN ('signed_in', 'signed_out', 'client_added', 'session_client_switched', 'user_linked', 'two_step_enabled', 'two_step_disabled', 'two_step_replaced', 'two_step_reset', 'recovery_codes_replaced', 'recovery_code_used', 'two_step_required_set', 'sessions_revoked', 'second_step_cap_reached') OR \"auth_events\".\"user_id\" IS NOT NULL) AND (\"auth_events\".\"kind\" NOT IN ('api_key_created', 'api_key_revoked') OR \"auth_events\".\"api_key_id\" IS NOT NULL)"
         }
       },
       "isRLSEnabled": false
@@ -15129,6 +15129,86 @@
         "rule_packs_valid_range": {
           "name": "rule_packs_valid_range",
           "value": "\"rule_packs\".\"valid_to\" IS NULL OR \"rule_packs\".\"valid_to\" > \"rule_packs\".\"valid_from\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.second_step_mails": {
+      "name": "second_step_mails",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "person_id": {
+          "name": "person_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sent_at": {
+          "name": "sent_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "second_step_mails_unsent_idx": {
+          "name": "second_step_mails_unsent_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"second_step_mails\".\"sent_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "second_step_mails_person_id_people_id_fk": {
+          "name": "second_step_mails_person_id_people_id_fk",
+          "tableFrom": "second_step_mails",
+          "tableTo": "people",
+          "columnsFrom": [
+            "person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "second_step_mails_kind_known": {
+          "name": "second_step_mails_kind_known",
+          "value": "\"second_step_mails\".\"kind\" IN ('two_step_enabled', 'two_step_disabled', 'two_step_replaced', 'two_step_reset', 'recovery_codes_replaced', 'recovery_code_used', 'second_step_cap_reached')"
         }
       },
       "isRLSEnabled": false

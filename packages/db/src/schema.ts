@@ -1941,6 +1941,8 @@ export const AUTH_EVENT_KINDS = [
   "recovery_code_used",
   "two_step_required_set",
   "sessions_revoked",
+  // ADR-041 §2.4 point 7: the person's daily cap of tries was reached (once per person, org, day).
+  "second_step_cap_reached",
 ] as const;
 
 /**
@@ -1968,11 +1970,11 @@ export const authEvents = pgTable(
       "auth_events_key_expiry_on_create",
       sql`${t.keyExpiresAt} IS NULL OR ${t.kind} = 'api_key_created'`,
     ),
-    // An event can be attributed: a sign-in, sign-out, client add or switch and a link name their
-    // user, a key event its key.
+    // An event can be attributed: a sign-in, sign-out, client add or switch, a link and a person's
+    // second-step event (ADR-041 §3) name their user, a key event its key.
     check(
       "auth_events_kind_refs",
-      sql`(${t.kind} NOT IN ('signed_in', 'signed_out', 'client_added', 'session_client_switched', 'user_linked') OR ${t.userId} IS NOT NULL) AND (${t.kind} NOT IN ('api_key_created', 'api_key_revoked') OR ${t.apiKeyId} IS NOT NULL)`,
+      sql`(${t.kind} NOT IN ('signed_in', 'signed_out', 'client_added', 'session_client_switched', 'user_linked', 'two_step_enabled', 'two_step_disabled', 'two_step_replaced', 'two_step_reset', 'recovery_codes_replaced', 'recovery_code_used', 'two_step_required_set', 'sessions_revoked', 'second_step_cap_reached') OR ${t.userId} IS NOT NULL) AND (${t.kind} NOT IN ('api_key_created', 'api_key_revoked') OR ${t.apiKeyId} IS NOT NULL)`,
     ),
     index("auth_events_org_idx").on(t.orgId, t.occurredAt),
   ],
@@ -6335,6 +6337,41 @@ export const personRecoveryCodes = pgTable(
       sql`octet_length(${t.codeSealed}) BETWEEN 30 AND 200 AND ${t.keyId} ~ '^[a-z0-9_-]{1,32}$'`,
     ),
     check("person_recovery_codes_used", sql`${t.usedAt} IS NULL OR ${t.usedAt} >= ${t.createdAt}`),
+  ],
+);
+
+export const SECOND_STEP_MAIL_KINDS = [
+  "two_step_enabled",
+  "two_step_disabled",
+  "two_step_replaced",
+  "two_step_reset",
+  "recovery_codes_replaced",
+  "recovery_code_used",
+  "second_step_cap_reached",
+] as const;
+
+/**
+ * ADR-041 §2.3 (proposed): a mail owed to a person about their second step, written by
+ * two_step_event in the transaction of the change and sent by a worker job. It holds the person
+ * and the kind only: no address, no code (the worker reads the address when it sends). RLS on, no
+ * policy, no grant.
+ */
+export const secondStepMails = pgTable(
+  "second_step_mails",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    personId: uuid("person_id")
+      .notNull()
+      .references(() => people.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    createdAt: tstz("created_at").notNull(),
+    sentAt: tstz("sent_at"),
+  },
+  (t) => [
+    oneOf("second_step_mails", t.kind, "kind", SECOND_STEP_MAIL_KINDS),
+    index("second_step_mails_unsent_idx")
+      .on(t.createdAt)
+      .where(sql`${t.sentAt} IS NULL`),
   ],
 );
 

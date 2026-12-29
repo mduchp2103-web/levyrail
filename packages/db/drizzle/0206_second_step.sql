@@ -26,6 +26,15 @@ CREATE TABLE "person_second_steps" (
 	CONSTRAINT "person_second_steps_last_step" CHECK ("person_second_steps"."last_step" >= 0)
 );
 --> statement-breakpoint
+CREATE TABLE "second_step_mails" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"person_id" uuid NOT NULL,
+	"kind" text NOT NULL,
+	"created_at" timestamp with time zone NOT NULL,
+	"sent_at" timestamp with time zone,
+	CONSTRAINT "second_step_mails_kind_known" CHECK ("second_step_mails"."kind" IN ('two_step_enabled', 'two_step_disabled', 'two_step_replaced', 'two_step_reset', 'recovery_codes_replaced', 'recovery_code_used', 'second_step_cap_reached'))
+);
+--> statement-breakpoint
 CREATE TABLE "second_step_tickets" (
 	"id" uuid PRIMARY KEY NOT NULL,
 	"ticket_hash" text NOT NULL,
@@ -51,18 +60,22 @@ CREATE TABLE "second_step_tickets" (
 );
 --> statement-breakpoint
 ALTER TABLE "auth_events" DROP CONSTRAINT "auth_events_kind_known";--> statement-breakpoint
+ALTER TABLE "auth_events" DROP CONSTRAINT "auth_events_kind_refs";--> statement-breakpoint
 ALTER TABLE "organizations" ADD COLUMN "require_two_step" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "sessions" ADD COLUMN "second_step_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "sessions" ADD COLUMN "signed_in_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "sessions" ADD COLUMN "second_step_via" text;--> statement-breakpoint
 ALTER TABLE "person_recovery_codes" ADD CONSTRAINT "person_recovery_codes_person_id_person_second_steps_person_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."person_second_steps"("person_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "person_second_steps" ADD CONSTRAINT "person_second_steps_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "second_step_mails" ADD CONSTRAINT "second_step_mails_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "second_step_tickets" ADD CONSTRAINT "second_step_tickets_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "second_step_tickets" ADD CONSTRAINT "second_step_tickets_org_id_organizations_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "second_step_tickets" ADD CONSTRAINT "second_step_tickets_user_of_org" FOREIGN KEY ("person_id","org_id") REFERENCES "public"."users"("person_id","org_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "second_step_mails_unsent_idx" ON "second_step_mails" USING btree ("created_at") WHERE "second_step_mails"."sent_at" IS NULL;--> statement-breakpoint
 CREATE INDEX "second_step_tickets_person_idx" ON "second_step_tickets" USING btree ("person_id");--> statement-breakpoint
 CREATE INDEX "second_step_tickets_created_idx" ON "second_step_tickets" USING btree ("created_at");--> statement-breakpoint
-ALTER TABLE "auth_events" ADD CONSTRAINT "auth_events_kind_known" CHECK ("auth_events"."kind" IN ('account_created', 'signed_in', 'signed_out', 'api_key_created', 'api_key_revoked', 'account_locked', 'account_unlocked', 'receipt_published', 'receipt_withdrawn', 'client_added', 'session_client_switched', 'user_linked', 'two_step_enabled', 'two_step_disabled', 'two_step_replaced', 'two_step_reset', 'recovery_codes_replaced', 'recovery_code_used', 'two_step_required_set', 'sessions_revoked'));--> statement-breakpoint
+ALTER TABLE "auth_events" ADD CONSTRAINT "auth_events_kind_known" CHECK ("auth_events"."kind" IN ('account_created', 'signed_in', 'signed_out', 'api_key_created', 'api_key_revoked', 'account_locked', 'account_unlocked', 'receipt_published', 'receipt_withdrawn', 'client_added', 'session_client_switched', 'user_linked', 'two_step_enabled', 'two_step_disabled', 'two_step_replaced', 'two_step_reset', 'recovery_codes_replaced', 'recovery_code_used', 'two_step_required_set', 'sessions_revoked', 'second_step_cap_reached'));--> statement-breakpoint
+ALTER TABLE "auth_events" ADD CONSTRAINT "auth_events_kind_refs" CHECK (("auth_events"."kind" NOT IN ('signed_in', 'signed_out', 'client_added', 'session_client_switched', 'user_linked', 'two_step_enabled', 'two_step_disabled', 'two_step_replaced', 'two_step_reset', 'recovery_codes_replaced', 'recovery_code_used', 'two_step_required_set', 'sessions_revoked', 'second_step_cap_reached') OR "auth_events"."user_id" IS NOT NULL) AND ("auth_events"."kind" NOT IN ('api_key_created', 'api_key_revoked') OR "auth_events"."api_key_id" IS NOT NULL));--> statement-breakpoint
 ALTER TABLE "organizations" ADD CONSTRAINT "organizations_two_step_on_account" CHECK ("organizations"."require_two_step" = false OR "organizations"."kind" = 'platform');--> statement-breakpoint
 ALTER TABLE "sessions" ADD CONSTRAINT "sessions_second_step" CHECK (("sessions"."second_step_at" IS NULL) = ("sessions"."second_step_via" IS NULL) AND ("sessions"."second_step_via" IS NULL OR "sessions"."second_step_via" IN ('app', 'recovery')));--> statement-breakpoint
 -- ADR-041 §3 at dc92b79e (proposed, NOT accepted; this branch stays unmerged until it is). Above: what drizzle
@@ -89,13 +102,17 @@ ALTER TABLE "sessions" ADD CONSTRAINT "sessions_second_step" CHECK (("sessions".
 --   copies it (and the second step), so a switch never makes an old sign-in look fresh.
 -- * confirm, disable and an operator reset end every live ticket of the person.
 -- * The person comes from the ticket, the session or the first step, never from an argument.
-REVOKE ALL ON "person_second_steps", "person_recovery_codes", "second_step_tickets" FROM PUBLIC;
+REVOKE ALL ON "person_second_steps", "person_recovery_codes", "second_step_tickets", "second_step_mails" FROM PUBLIC;
 --> statement-breakpoint
 ALTER TABLE "person_second_steps" ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
 ALTER TABLE "person_recovery_codes" ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
 ALTER TABLE "second_step_tickets" ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+-- §2.3: the mails owed to a person (person id and kind; no address, no code). No policy, no grant:
+-- two_step_event writes them, the mail worker's function (a later ticket) reads them.
+ALTER TABLE "second_step_mails" ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
 CREATE FUNCTION two_step_db_step() RETURNS bigint
 LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
@@ -112,11 +129,17 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
      WHERE u.person_id = p_person AND a.kind = 'platform' AND a.require_two_step)
 $$;
 --> statement-breakpoint
--- One event per org the person has a user in (§3), in the caller's transaction.
+-- One event per org the person has a user in (§3), and for the kinds the person is told of by
+-- mail (§2.3) one mail row, all in the caller's transaction. The account rule and the revoked
+-- sessions are not mailed.
 CREATE FUNCTION two_step_event(p_person uuid, p_kind text, p_at timestamptz) RETURNS void
 LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
   INSERT INTO public.auth_events (id, org_id, kind, user_id, occurred_at)
-  SELECT gen_random_uuid(), u.org_id, p_kind, u.id, p_at FROM public.users u WHERE u.person_id = p_person
+  SELECT gen_random_uuid(), u.org_id, p_kind, u.id, p_at FROM public.users u WHERE u.person_id = p_person;
+  INSERT INTO public.second_step_mails (person_id, kind, created_at)
+  SELECT p_person, p_kind, p_at
+   WHERE p_kind IN ('two_step_enabled', 'two_step_disabled', 'two_step_replaced', 'two_step_reset',
+                    'recovery_codes_replaced', 'recovery_code_used', 'second_step_cap_reached');
 $$;
 --> statement-breakpoint
 -- Revokes every live session of the person except p_keep (null: all); writes sessions_revoked.
@@ -192,9 +215,14 @@ $$;
 --> statement-breakpoint
 -- Counts one try in the person's class p_class: 'ok', 'throttled' (sixth in 15 minutes) or
 -- 'spent' (21st of the day; no daily cap for the confirm class). Fixed windows, ADR-005 §2.5.
+-- The first 'spent' of a person's UTC day (the day window is 86400 s from the epoch, so a UTC day)
+-- writes second_step_cap_reached with its mail (§2.4 point 7, §3): once per person, org and day,
+-- across the sign-in and the session classes. Both callers return the status and commit, so the
+-- event commits with the refusal; the day bucket's row lock, held to commit, orders two parallel
+-- tries of one person, and the second sees the first's mail row.
 CREATE FUNCTION two_step_count(p_class text, p_person uuid, p_at timestamptz) RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-DECLARE q integer; dd integer;
+DECLARE q integer; dd integer; r text;
 BEGIN
   INSERT INTO public.rate_limit_buckets AS b (bucket, window_seconds, window_start, count)
     VALUES (p_class || ':' || p_person, 900,
@@ -208,8 +236,15 @@ BEGIN
     ON CONFLICT (bucket, window_seconds, window_start)
       DO UPDATE SET count = CASE WHEN b.count < 2147483647 THEN b.count + 1 ELSE b.count END
     RETURNING b.count INTO dd;
-  RETURN CASE WHEN q > 5 THEN 'throttled' WHEN dd > 20 AND p_class <> 'second_step_confirm' THEN 'spent'
-              ELSE 'ok' END;
+  r := CASE WHEN q > 5 THEN 'throttled' WHEN dd > 20 AND p_class <> 'second_step_confirm' THEN 'spent'
+            ELSE 'ok' END;
+  IF r = 'spent' AND NOT EXISTS (
+       SELECT 1 FROM public.second_step_mails m
+        WHERE m.person_id = p_person AND m.kind = 'second_step_cap_reached'
+          AND m.created_at >= date_trunc('day', p_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') THEN
+    PERFORM public.two_step_event(p_person, 'second_step_cap_reached', p_at);
+  END IF;
+  RETURN r;
 END
 $$;
 --> statement-breakpoint
@@ -1280,8 +1315,9 @@ BEGIN
   GET DIAGNOSTICS n = ROW_COUNT;
   c := c || jsonb_build_object('sessions_deleted', n);
   -- 0206 (ADR-041 §3 "Erasure"): the person's second sign-in step (its recovery codes go by the
-  -- cascade), the sign-in tickets of the person and of the orgs, and the try counters that hold
-  -- the person's id. The counters are not counted: a try can add one between the two passes.
+  -- cascade), the sign-in tickets of the person and of the orgs, the try counters that hold the
+  -- person's id and the person's mail rows. The counters and the mails are not counted: a try can
+  -- add one between the two passes.
   DELETE FROM public.second_step_tickets t WHERE t.person_id = p_person OR t.org_id = ANY (p_orgs);
   GET DIAGNOSTICS n = ROW_COUNT;
   c := c || jsonb_build_object('second_step_tickets_deleted', n);
@@ -1291,6 +1327,7 @@ BEGIN
   DELETE FROM public.rate_limit_buckets b
     WHERE b.bucket IN ('second_step:' || p_person, 'second_step_session:' || p_person,
                        'second_step_confirm:' || p_person);
+  DELETE FROM public.second_step_mails m WHERE m.person_id = p_person;
   DELETE FROM public.magic_link_tokens m
     WHERE m.email = mail
        OR (m.identity_provider, m.identity_subject) IN
