@@ -133,6 +133,13 @@ Levyrail members:
   `alg` `EdDSA` and a 32-byte `x` is used; any other is treated as absent, and so is one that lists
   a private member `d`, a `use` other than `sig`, or `key_ops` other than exactly `["verify"]`. A `status` a
   verifier does not know counts as `revoked`.
+- A listed key counts from its `activated_at`: until then a verifier treats it as absent
+  (`unknown_kid`), by its own clock with five minutes allowed, never by a time in the payload,
+  which the signer chooses. Levyrail signs nothing with a key that is only announced. A revoked key
+  gives `key_revoked`, also one revoked before its time. A saved copy of the JWKS needs no update
+  once the time has passed. A key whose `activated_at` is not an RFC 3339 time is absent. A single
+  key that a caller passes to a verifier directly, already trusted, may omit `activated_at` and is
+  taken as given; every key of a published JWKS names one.
 - Staging and production never share a key: each key belongs to one issuer.
 
 ## 5. Verifying one JWS
