@@ -2898,6 +2898,7 @@ export interface components {
             /** Format: date-time */
             expires_at: string;
             locked: boolean;
+            second_step?: boolean;
         };
         ClientList: {
             clients: {
@@ -2924,6 +2925,7 @@ export interface components {
             /** Format: date-time */
             expires_at: string;
             locked: boolean;
+            second_step?: boolean;
             csrf_token: string;
         };
         CreatedClient: {

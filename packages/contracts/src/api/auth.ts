@@ -72,7 +72,17 @@ export type VerifyResponse = z.infer<typeof VerifyResponse>;
 const SessionMember = SessionUser.extend({ role: MemberRole.optional() }).strict();
 
 export const SessionResponse = z
-  .object({ user: SessionMember, org: SessionOrg, expires_at: OutRfc3339, locked: z.boolean() })
+  .object({
+    user: SessionMember,
+    org: SessionOrg,
+    expires_at: OutRfc3339,
+    locked: z.boolean(),
+    /**
+     * Whether a second step made this session (ADR-041 §2.8, proposed; `planned`), and nothing
+     * else of it. Absent until the route sends it.
+     */
+    second_step: z.boolean().optional(),
+  })
   .strict();
 export type SessionResponse = z.infer<typeof SessionResponse>;
 
