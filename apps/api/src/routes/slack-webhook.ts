@@ -38,6 +38,7 @@ import { AuthConfigError } from "../auth/config.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import { readCapped } from "../read-capped.js";
+import { sqlState } from "../sql-state.js";
 import type { ChatRouteDeps } from "./chat.js";
 import { CHAT_CODE_ALPHABET, CHAT_CODE_LENGTH, chatCodeHmac, normalizeChatLinkCode } from "./chat-code.js"; // prettier-ignore
 import { decideChatPress } from "./chat-press.js";
@@ -195,8 +196,7 @@ export function registerSlackWebhook(
       return await handle(c, raw);
     } catch (cause) {
       // Only the database's error code: its message may quote a value of the request.
-      const code = (cause as { code?: unknown } | null)?.code;
-      deps.logger?.error("slack webhook: database error", typeof code === "string" ? code : undefined); // prettier-ignore
+      deps.logger?.error("slack webhook: database error", sqlState(cause));
       return nothing(c);
     }
   });
