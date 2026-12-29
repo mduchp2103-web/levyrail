@@ -5963,6 +5963,10 @@ export const evidencePackSignJobs = pgTable(
       .on(sql`coalesce(${t.actionId}, ${t.verificationId})`, t.audience)
       .where(sql`${t.status} = 'claimed'`),
     index("evidence_pack_sign_jobs_due_idx").on(t.status, t.runAfter),
+    // the oldest waiting jobs of each org: the orgs take turns (claim_evidence_pack_sign_job, 0204)
+    index("evidence_pack_sign_jobs_turn_idx")
+      .on(t.orgId, t.runAfter, t.id)
+      .where(sql`${t.status} = 'queued'`),
     // the latest job of a receipt and audience: whether its build was given up (evidence_pack_pending)
     index("evidence_pack_sign_jobs_ended_idx")
       .on(sql`coalesce(${t.actionId}, ${t.verificationId})`, t.audience, t.createdAt)
