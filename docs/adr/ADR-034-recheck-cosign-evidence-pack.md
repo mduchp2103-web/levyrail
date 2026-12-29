@@ -2,7 +2,8 @@
 
 - Status: **Accepted** on 23/12/2026 (levyrail-ops #4, 7987562826); §8 records the maintainer's
   decisions, one of which changes §2.4. §9 (29/12/2026, F4-8 and R4-6) is proposed and needs
-  maintainer approval. Proposed on 23/12/2026. This is pre-debut must-haves 5, 6 and 7 (levyrail-ops #4, 7886360251).
+  maintainer approval. Proposed on 23/12/2026. This is pre-debut must-haves 5, 6 and 7
+  (levyrail-ops #4, 7886360251).
 - Date: 2026-12-23
 - Ticket: pre-Product-Hunt items 5 (re-check), 6 (co-signed receipts) and 7 (evidence pack) · hard
   rules 2, 3, 5, 6, 7, 10 and 16
