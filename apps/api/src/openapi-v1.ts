@@ -199,6 +199,8 @@ const REQUESTS = {
   ConfirmationViewRequest: api.ConfirmationViewRequest,
   ConfirmationConfirmRequest: api.ConfirmationConfirmRequest,
   UndoActionRequest: api.UndoActionRequest,
+  SettleHeldCostRequest: api.SettleHeldCostRequest,
+  ClearBudgetBlockRequest: api.ClearBudgetBlockRequest,
   CreateVerificationRequest: api.CreateVerificationRequest,
 } as const;
 const RESPONSES = {
@@ -209,6 +211,9 @@ const RESPONSES = {
   ReportResultResponse: api.ReportResultResponse,
   ResolveUnknownResponse: api.ResolveUnknownResponse,
   BudgetStatus: api.BudgetStatus,
+  OpenBudget: api.OpenBudget,
+  SettleHeldCostResponse: api.SettleHeldCostResponse,
+  ClearBudgetBlockResponse: api.ClearBudgetBlockResponse,
   PolicyVersion: api.PolicyVersion,
   PublishPolicyResponse: api.PublishPolicyResponse,
   PolicyPreviewResponse: api.PolicyPreviewResponse,
@@ -301,6 +306,7 @@ const QUERIES = {
   ListApiKeysQuery: api.ListApiKeysQuery,
   ReportQuery: api.ReportQuery,
   ListWebhookDeliveriesQuery: api.ListWebhookDeliveriesQuery,
+  OpenBudgetQuery: api.OpenBudgetQuery,
   OAuthCallbackQuery: api.OAuthCallbackQuery,
   WoocommerceConnectReturnQuery: api.WoocommerceConnectReturnQuery,
   VerifiedRateQuery: api.VerifiedRateQuery,
@@ -738,6 +744,14 @@ const operation = (d: Def): Json => {
 const ADMIN_WRITE_403 =
   "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (ADR-017 §2.2: below admin; required_role names it) or account_locked";
 const ACTION_ID = pathParam("id");
+const BUDGET_OPERATION_ID = pathParam(
+  "operation_id",
+  undefined,
+  "The `operation_id` of a held cost, as `GET /v1/budget/open` gives it.",
+);
+const BUDGET_BLOCK_ID = pathParam("block_id", undefined, "The `block_id` of a budget block.");
+const BUDGET_OPEN_403 =
+  "csrf_failed (a write), wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below owner; required_role names it) or account_locked";
 const CONFIRM_403 =
   "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below approver in the receipt's client org; required_role names it), not_agency_member (no row in the account org; no required_role) or account_locked";
 const CONFIRM_EMAIL_403 =
@@ -1259,6 +1273,53 @@ const DEFS: readonly Def[] = [
     ],
     ok: [["200", "Budget", "BudgetStatus"]],
     errors: { "404": "not_found (no budget in that currency)" },
+  },
+  {
+    method: "get",
+    path: "/v1/budget/open",
+    id: "getOpenBudget",
+    status: "implemented",
+    summary:
+      "The budget blocks in force and the held costs a person can settle, oldest first, paged (session, owner; spec §4.4a)",
+    credential: "session",
+    audience: "dashboard",
+    query: "OpenBudgetQuery",
+    forbiddenCodes: BUDGET_OPEN_403,
+    ok: [["200", "What waits for an owner", "OpenBudget"]],
+  },
+  {
+    method: "post",
+    path: "/v1/budget/held/{operation_id}/settle",
+    id: "settleHeldCost",
+    status: "implemented",
+    summary:
+      "An owner says whether a held cost was charged; the same decision again is the stored answer (session, owner; spec §4.4a)",
+    credential: "session",
+    audience: "dashboard",
+    params: [BUDGET_OPERATION_ID],
+    request: "SettleHeldCostRequest",
+    forbiddenCodes: BUDGET_OPEN_403,
+    ok: [["200", "The stored decision", "SettleHeldCostResponse"]],
+    errors: {
+      "404": "not_found (generic body: another org's operation or no such id)",
+      "409":
+        "cost_already_settled (another decision, or a report, came first) or execution_open (the execution is open, or a generation call started less than an hour ago)",
+    },
+  },
+  {
+    method: "post",
+    path: "/v1/budget/blocks/{block_id}/clear",
+    id: "clearBudgetBlock",
+    status: "implemented",
+    summary:
+      "An owner clears one block of a budget; the budget opens with the last one (session, owner; spec §4.4a)",
+    credential: "session",
+    audience: "dashboard",
+    params: [BUDGET_BLOCK_ID],
+    request: "ClearBudgetBlockRequest",
+    forbiddenCodes: BUDGET_OPEN_403,
+    ok: [["200", "The stored clearing", "ClearBudgetBlockResponse"]],
+    errors: { "404": "not_found (generic body: another org's block or no such id)" },
   },
   {
     method: "get",

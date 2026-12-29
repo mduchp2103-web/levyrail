@@ -316,6 +316,9 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/actions/{id}/result`                      | agent   | `actions:write`                                     | `implemented` | C1 · ADR-007 §2.5 (§4.3)                  |
 | `POST /v1/actions/{id}/resolution`                  | human   | `approvals:decide`                                  | `implemented` | C1 · ADR-007 §2.4 (§4.7)                  |
 | `GET /v1/budget`                                    | any     | `actions:read`                                      | `implemented` | C3 · ADR-007 §2.7 (§4.4)                  |
+| `GET /v1/budget/open`                               | session | role `owner`                                        | `implemented` | C15 · ADR-004d (§4.4a)                    |
+| `POST /v1/budget/held/{operation_id}/settle`        | session | role `owner`                                        | `implemented` | C15 · ADR-004d (§4.4a)                    |
+| `POST /v1/budget/blocks/{block_id}/clear`           | session | role `owner`                                        | `implemented` | C15 · ADR-004d (§4.4a)                    |
 | `GET /v1/policy`                                    | any     | `actions:read`                                      | `implemented` | C1 · ADR-008 (§4.5)                       |
 | `POST /v1/policy/versions`                          | human   | `policies:write`                                    | `implemented` | C1 · ADR-008 §2.1 (§4.5)                  |
 | `PUT /v1/policy`                                    | human   | `policies:write`                                    | `implemented` | C1 · ADR-026 §2.5 (§4.5b)                 |
@@ -952,6 +955,33 @@ columns are unbounded). Only `available_micros` can be negative, after an overag
 true exactly when `blocked_reason` is set, and `period.end` is after `period.start`. Rounding: `spent` and `held` round **up**, `available` rounds **down**, so a client never
 believes it has more than it has. No budget in that currency is `404 not_found`.
 
+### 4.4a What waits for an owner in the budget (ADR-004d, `implemented`)
+
+A person with the role `owner`, signed in (session; the writes with the CSRF header). Any key is refused,
+an admin gets `403 insufficient_role`, and another org's id is the generic `404`.
+
+- **`GET /v1/budget/open`** (`limit` 1 to 100, 25 by default, and `cursor`): `{ "blocks", "held", "next_cursor" }`, over the
+  real and the sandbox budgets of every currency. `blocks` is every block in force, always complete:
+  `block_id`, `currency`, `sandbox`, `since`, `reason`, and the `operation_id` and `action_id` that caused
+  it (null for none, or for a block older than this record). `held` is the page, oldest first:
+  `operation_id`, `action_id` and `action_type` (null for a generation step), `currency`, `sandbox`,
+  `held_micros` (**an estimate, never a cost**), `metered_micros` (what was reported so far), `since`, and
+  `reason`: `no_cost_reported` or `usage_held_elsewhere`. An action whose execution is open is not in it,
+  nor a generation step within one hour of its call.
+- **`POST /v1/budget/held/{operation_id}/settle`** `{ "decision": "not_charged" | "charged_at_cap", "note" }`:
+  `200 { "operation_id", "decision", "cost_status": "released" | "metered", "note", "decided_at",
+"decided_by_user_id" }`. `not_charged` releases the hold; when part of the cost was reported already, that
+  part stays and only the rest was not charged (`metered`). `charged_at_cap` makes the cost the held
+  amount, or what was reported when that is more. The same decision again is a `200` with the stored
+  answer. `409 cost_already_settled`: another decision, or a report, came first. `409 execution_open`: the cost may
+  still be reported.
+- **`POST /v1/budget/blocks/{block_id}/clear`** `{ "note" }`: `200 { "block_id", "note", "cleared_at",
+"cleared_by_user_id", "budget_open" }`. It clears this block only; the budget opens with the last one. A
+  block cleared before is a `200` with the stored clearing. Clearing changes no amount: the next proposal
+  can still be `budget_exceeded`, and the next overage blocks again.
+
+A `note` follows the rule of §4.7 (1 to 1000 characters) and is stored with the person and the time.
+
 ### 4.5 Policy
 
 Policy is one document per org in immutable versions; no policy means `REQUIRE_APPROVAL` for
@@ -1336,6 +1366,8 @@ Codes marked ◇ are named by an ADR; the others are C3's, confirmed by C1. All 
 | `action_not_executable`          | 409    | no        | Token requested in a state that does not allow it.                                                                     |
 | `hold_expired`                   | 409    | no        | The budget hold of the action expired before the token was requested.                                                  |
 | `not_unknown`                    | 409    | no        | Resolution requested for an action that is not `UNKNOWN`.                                                              |
+| `cost_already_settled` ◇         | 409    | no        | `POST /v1/budget/held/{operation_id}/settle`: another decision, or a report, settled the cost first (§4.4a).           |
+| `execution_open` ◇               | 409    | yes       | The execution of the held cost is still open, or its generation call is less than an hour old (§4.4a).                 |
 | `not_undoable` ◇                 | 409    | no        | The action cannot be undone; the problem has `reason` (§4.1b).                                                         |
 | `undo_exists` ◇                  | 409    | no        | The action already has a live undo (§4.1b).                                                                            |
 | `target_busy` ◇                  | 409    | no        | An undo was proposed while another action on the same post is open (§4.1b, ADR-020 §2.1).                              |

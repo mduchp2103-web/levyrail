@@ -87,6 +87,49 @@ export async function settleUnknown(tx: Db, s: OperatorSettlement): Promise<void
   }
 }
 
+export interface StoredSettlement {
+  readonly decision: (typeof OPERATOR_SETTLEMENTS)[number];
+  readonly costStatus: "RELEASED" | "METERED";
+  readonly note: string;
+  readonly decidedAt: Date;
+  readonly decidedByUserId: string;
+}
+
+/**
+ * The decision a person took about an operation of the org of the session; null when a report settled
+ * it, or nobody did, or the org has no such operation.
+ */
+export async function storedSettlement(
+  tx: Db,
+  operationId: string,
+): Promise<StoredSettlement | null> {
+  const r: unknown = await tx.execute(
+    sql`select e.reason, e.to_status, e.data->>'note' as note, e.occurred_at::text as at, e.actor_user_id
+          from cost_events e
+         where e.operation_id = ${operationId}::uuid and e.org_id = app_current_org_id()
+           and e.from_status = 'PENDING' and e.actor_kind = 'user'`,
+  );
+  const row = (
+    r as {
+      rows: {
+        reason: string;
+        to_status: "RELEASED" | "METERED";
+        note: string | null;
+        at: string;
+        actor_user_id: string;
+      }[];
+    }
+  ).rows[0];
+  if (row === undefined) return null;
+  return {
+    decision: row.reason === "operator_charged_at_cap" ? "charged_at_cap" : "not_charged",
+    costStatus: row.to_status,
+    note: row.note ?? "",
+    decidedAt: new Date(row.at),
+    decidedByUserId: row.actor_user_id,
+  };
+}
+
 export interface ClearedBlock {
   readonly blockId: string;
   readonly clearedAt: Date;

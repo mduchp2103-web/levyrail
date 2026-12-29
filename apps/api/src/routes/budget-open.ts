@@ -1,0 +1,182 @@
+// ADR-004d §2.2 (docs/api-spec-v1.md §4.4a): what waits for an owner in the org's budgets, and the
+// owner's two decisions. Session only: a person with the role `owner`; the org and the person come from
+// the session (hard rule 2). The database checks the owner again and refuses an open execution itself.
+// Nothing here is a cost read from a provider: an amount is what was held or what was reported.
+import { type ProblemCode, normalizeText } from "@levyrail/contracts";
+import {
+  ClearBudgetBlockRequest,
+  ClearBudgetBlockResponse,
+  OpenBudget,
+  OpenBudgetQuery,
+  SettleHeldCostRequest,
+  SettleHeldCostResponse,
+} from "@levyrail/contracts/api";
+import {
+  type HeldCost,
+  SettlementError,
+  clearBudgetBlock,
+  heldCosts,
+  openBudgetBlocks,
+  settleUnknown,
+  storedSettlement,
+  withOrg,
+} from "@levyrail/db";
+import type { Hono } from "hono";
+import { z } from "zod";
+import type { Env } from "../auth.js";
+import { requireRole } from "../auth/member-role.js";
+import type { ApiDeps } from "../deps.js";
+import { problemResponse } from "../problems.js";
+import { notFound, parseBody } from "./actions.js";
+import { signedInPerson } from "./person-session.js";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DEFAULT_LIMIT = 25;
+
+const CursorBody = z.tuple([
+  // A real instant, to the microsecond: anything else would be an error of the database.
+  z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/)
+    .refine((s) => !Number.isNaN(Date.parse(s))),
+  z.uuid(),
+]);
+type Place = Pick<HeldCost, "since" | "operationId">;
+const encodeCursor = (h: Place): string =>
+  Buffer.from(JSON.stringify([h.since, h.operationId])).toString("base64url");
+function decodeCursor(raw: string): Place | null {
+  try {
+    const body = CursorBody.safeParse(JSON.parse(Buffer.from(raw, "base64url").toString("utf8")));
+    return body.success ? { since: body.data[0], operationId: body.data[1] } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The database's refusals as the codes of the contract. */
+const REFUSED: Partial<Record<SettlementError["code"], ProblemCode>> = {
+  outcome_not_unknown: "execution_open",
+  hold_not_pending: "cost_already_settled",
+};
+
+export function registerBudgetOpenRoutes(app: Hono<Env>, deps: ApiDeps): void {
+  app.get("/v1/budget/open", async (c) => {
+    const state = await signedInPerson(c, deps, { csrf: false });
+    if (state instanceof Response) return state;
+    const refused = requireRole(c, state.session.role, "owner");
+    if (refused !== null) return refused;
+    if (Object.values(c.req.queries()).some((v) => v.length !== 1))
+      return problemResponse(c, "validation_failed", { detail: "a query parameter is repeated" });
+    const q = OpenBudgetQuery.safeParse(c.req.query());
+    if (!q.success) return problemResponse(c, "validation_failed", { detail: "limit is 1 to 100" });
+    const after = q.data.cursor === undefined ? undefined : decodeCursor(q.data.cursor);
+    if (after === null)
+      return problemResponse(c, "validation_failed", { detail: "invalid cursor" });
+    const limit = q.data.limit === undefined ? DEFAULT_LIMIT : Number(q.data.limit);
+    const { blocks, held } = await withOrg(deps.db, state.session.orgId, async (tx) => ({
+      blocks: await openBudgetBlocks(tx),
+      // One more than asked says whether another page exists.
+      held: await heldCosts(tx, { limit: limit + 1, after }),
+    }));
+    const page = held.slice(0, limit);
+    const last = page.at(-1);
+    const body: OpenBudget = OpenBudget.parse({
+      blocks: blocks.map((b) => ({
+        block_id: b.blockId,
+        currency: b.currency,
+        sandbox: b.sandbox,
+        since: b.since.toISOString(),
+        reason: b.reason,
+        operation_id: b.operationId,
+        action_id: b.actionId,
+      })),
+      held: page.map((h) => ({
+        operation_id: h.operationId,
+        action_id: h.actionId,
+        action_type: h.actionType,
+        currency: h.currency,
+        sandbox: h.sandbox,
+        held_micros: h.heldMicros.toString(),
+        metered_micros: h.meteredMicros.toString(),
+        since: new Date(h.since).toISOString(),
+        reason: h.reason,
+      })),
+      next_cursor: held.length > limit && last !== undefined ? encodeCursor(last) : null,
+    });
+    return c.json(body, 200, { "Cache-Control": "no-store" });
+  });
+
+  app.post("/v1/budget/held/:operation_id/settle", async (c) => {
+    const state = await signedInPerson(c, deps, { csrf: true });
+    if (state instanceof Response) return state;
+    const { orgId, userId, role } = state.session;
+    const refused = requireRole(c, role, "owner");
+    if (refused !== null) return refused;
+    const body = await parseBody(c, SettleHeldCostRequest);
+    if (body instanceof Response) return body;
+    const operationId = c.req.param("operation_id").toLowerCase();
+    if (!UUID.test(operationId)) return notFound();
+    const { decision } = body;
+    let settled: SettlementError["code"] | null = null;
+    try {
+      await withOrg(deps.db, orgId, (tx) =>
+        settleUnknown(tx, { operationId, userId, decision, note: normalizeText(body.note) }),
+      );
+    } catch (e) {
+      if (!(e instanceof SettlementError)) throw e;
+      settled = e.code;
+    }
+    if (settled === "operation_not_found") return notFound();
+    if (settled === "not_owner")
+      return problemResponse(c, "insufficient_role", { required_role: "owner" });
+    // Settled before: the same decision is the stored answer, anything else is `409`.
+    const stored =
+      settled === null || settled === "hold_not_pending"
+        ? await withOrg(deps.db, orgId, (tx) => storedSettlement(tx, operationId))
+        : null;
+    if (stored?.decision !== decision) {
+      const code = settled === null ? undefined : REFUSED[settled];
+      if (code === undefined) throw new Error(`budget settle: ${settled ?? "no stored decision"}`);
+      return problemResponse(c, code);
+    }
+    const res: SettleHeldCostResponse = SettleHeldCostResponse.parse({
+      operation_id: operationId,
+      decision,
+      cost_status: stored.costStatus === "RELEASED" ? "released" : "metered",
+      note: stored.note,
+      decided_at: stored.decidedAt.toISOString(),
+      decided_by_user_id: stored.decidedByUserId,
+    });
+    return c.json(res, 200);
+  });
+
+  app.post("/v1/budget/blocks/:block_id/clear", async (c) => {
+    const state = await signedInPerson(c, deps, { csrf: true });
+    if (state instanceof Response) return state;
+    const { orgId, userId, role } = state.session;
+    const refused = requireRole(c, role, "owner");
+    if (refused !== null) return refused;
+    const body = await parseBody(c, ClearBudgetBlockRequest);
+    if (body instanceof Response) return body;
+    const blockId = c.req.param("block_id").toLowerCase();
+    if (!UUID.test(blockId)) return notFound();
+    try {
+      const cleared = await withOrg(deps.db, orgId, (tx) =>
+        clearBudgetBlock(tx, { blockId, userId, note: normalizeText(body.note) }),
+      );
+      const res: ClearBudgetBlockResponse = ClearBudgetBlockResponse.parse({
+        block_id: cleared.blockId,
+        note: cleared.note,
+        cleared_at: cleared.clearedAt.toISOString(),
+        cleared_by_user_id: cleared.clearedByUserId,
+        budget_open: cleared.budgetOpen,
+      });
+      return c.json(res, 200);
+    } catch (e) {
+      if (e instanceof SettlementError && e.code === "block_not_found") return notFound();
+      if (e instanceof SettlementError && e.code === "not_owner")
+        return problemResponse(c, "insufficient_role", { required_role: "owner" });
+      throw e;
+    }
+  });
+}

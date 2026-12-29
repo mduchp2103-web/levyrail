@@ -36,6 +36,7 @@ import { registerVerificationRoutes, verifySyncBudgetMs } from "./routes/verific
 import { registerExecutionResultRoute } from "./routes/execution-result.js";
 import { registerResolutionRoute } from "./routes/resolution.js";
 import { registerBudgetRoute } from "./routes/budget.js";
+import { registerBudgetOpenRoutes } from "./routes/budget-open.js";
 import { registerExecutionTokenRoute } from "./routes/execution-token.js";
 import { registerUsageRoute } from "./routes/usage.js";
 import { registerPolicyRoutes } from "./routes/policy.js";
@@ -331,6 +332,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerExecutionResultRoute(app, deps);
   registerResolutionRoute(app, deps);
   registerBudgetRoute(app, deps);
+  registerBudgetOpenRoutes(app, deps);
   registerUsageRoute(app, deps);
   registerPolicyRoutes(app, deps);
   registerKillSwitchRoutes(app, deps);
