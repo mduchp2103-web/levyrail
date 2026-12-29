@@ -53,9 +53,11 @@ import { DiscordReadConfigError, discordReaderFromEnv } from "./verify/discord-r
 import { GoogleConnectClientError, googleConnectClientFromEnv } from "./verify/google-client.js";
 import { TeamsReadConfigError, teamsReaderFromEnv } from "./verify/teams-read.js";
 import { boundedViesClient } from "./vat.js";
+import { stallLimitMs, watchdog } from "./watchdog.js";
 import { wordPressFactory } from "./wordpress.js";
-import { DEFAULT_REGISTRY } from "./run.js";
+import { DEFAULT_REGISTRY, UNDO_SETTLE_MS } from "./run.js";
 import { type VerifyDeps, connectorPortFor } from "./verify/run.js";
+import { publicCheckOn, publicCheckPass } from "./verify/public-check-pass.js";
 import { type VerifyPassDeps, runVerifyPass, verifyLeaseSeconds } from "./verify/verify-pass.js";
 
 /**
@@ -83,6 +85,14 @@ export function startupDiagnostic(e: unknown): string {
 export const CONNECT_TIMEOUT_MS = 10_000;
 
 /**
+ * How long a connection in use may be silent before the worker ends it: over the 60 s after which the
+ * database ends any transaction of this login (`transaction_timeout`, docs/lev-005/deploy-spec.md), and well
+ * under the watchdog's five minutes, so one lost path costs a query and not the process: the connections that
+ * waited in the pool meanwhile are closed by then (idle for 10 s).
+ */
+export const SILENT_CONNECTION_MS = 90_000;
+
+/**
  * The worker's connection pool. Every connection pins DateStyle and TimeZone (issue #374): the
  * worker compares lease and expiry times it reads through node-postgres, which is right only
  * for ISO text, whatever the database or role was set to.
@@ -92,6 +102,7 @@ export function createWorkerPool(
   connectTimeoutMs = CONNECT_TIMEOUT_MS,
   max = 10,
   env?: RuntimeEnv,
+  silentMs = SILENT_CONNECTION_MS,
 ): pg.Pool {
   // node-postgres lets the URL's own `options` replace the one below: the worker would then run
   // as the login (often a superuser in development) and nothing would say so. Refused instead.
@@ -100,11 +111,12 @@ export function createWorkerPool(
   // Without a bound, a connect to a host that accepts and never answers (a failover half-way)
   // waits for ever: no claim, no heartbeat, no line in the log. With it the query that needed
   // the connection rejects, the loop says so and asks again one poll later (issue #237). The
-  // bound covers the connect and the start-up handshake (and the wait for a free client), not
-  // a server that answers the handshake and then stalls inside a query.
+  // bound covers the connect and the start-up handshake (and the wait for a free client);
+  // `silentMs` covers a server or a path that answers the handshake and then stalls inside a query.
   const pool = createPinnedPool({
     connectionString: url,
     connectionTimeoutMillis: connectTimeoutMs,
+    silentMs,
     max,
     // ADR-015 §2.4, development only: one URL for every process, so each connection takes the
     // worker's role before any query runs (as the API's auth pool does with levyrail_auth). A
@@ -170,6 +182,8 @@ export async function main(
     // Absent Teams pair: a Teams read ends `no_credential` (ADR-030 §2.1).
     teams: teamsReaderFromEnv(env, publicCheck),
   };
+  // Ends the process when the loop has stopped moving (F14-27); it counts from the first step.
+  const dog = watchdog(stallLimitMs(config));
   const stop = new AbortController();
   const onSignal = () => {
     stop.abort();
@@ -191,7 +205,7 @@ export async function main(
         publicCheck,
         connector,
         // Two of the longest deadlines (read + write, or read-back + public page) plus 5 s.
-        jobBudgetMs: 2 * config.cmsDeadlineMs + 5_000,
+        jobBudgetMs: 2 * config.cmsDeadlineMs + 5_000 + UNDO_SETTLE_MS,
         // VAT information (ADR-012 §2.4): VIES at its fixed host, the table shipped in the package.
         vat: { vies: boundedViesClient({ env }), rates: RATES },
         // Receipt signing (ADR-018a §2.2): off until the key's row checks out; only the kid and
@@ -210,6 +224,7 @@ export async function main(
       // and the chat deliveries are sent by it (F2 spec §5).
       {
         ...config,
+        progress: dog.progress,
         housekeeping: {},
         anomaly: {},
         chat: chatSendSettings(config),
@@ -229,15 +244,30 @@ export async function main(
         // ...and the verify-only reads (ADR-032 §3.4): always on, because a job exists only once
         // the API stored a verification; each read uses the org's own pinned account.
         verify: verifyLoopSettings(db, publicCheck, connector, config.leaseSeconds),
+        // ...and the checks of public pages (ADR-038): with the switch off it only ends what waits.
+        publicChecks: publicCheckLane(env),
       },
       stop.signal,
     );
   } finally {
+    dog.stop();
     process.off("SIGTERM", onSignal);
     process.off("SIGINT", onSignal);
     await pool.end();
   }
 }
+
+/** The checks of public pages (ADR-038 §2.7): off, unless the switch holds exactly `on`. */
+export const publicCheckLane = (
+  env: Readonly<Record<string, string | undefined>>,
+): VerifyLoopSettings => ({
+  run: publicCheckPass({
+    on: publicCheckOn(env),
+    log: (l) => {
+      console.error(l);
+    },
+  }),
+});
 
 /** The verify-only pass (ADR-032 §3.4) over the process's connector readers and the registry. */
 export function verifyLoopSettings(
@@ -331,9 +361,9 @@ export function chatSendSettings(
   // The edits of decided prompts (0103) ride in the same single-flight pass, after the sends:
   // they never fail the pass and log their own counts.
   return {
-    run: async (db) => {
+    run: async (db, stopped) => {
       try {
-        return await sendChatDeliveries({ db, telegram, email, dashboardOrigin });
+        return await sendChatDeliveries({ db, telegram, email, dashboardOrigin, stopped });
       } finally {
         await editPassLogged({ db, telegram: editor });
       }
@@ -460,7 +490,7 @@ export function webhookSendSettings(
   // `appOrigin` is set by `loadConfig` (a string or `null`); a caller that leaves it out (tests of
   // the stop check) gets the stored event as it is.
   const appOrigin = config.appOrigin === undefined ? {} : { appOrigin: config.appOrigin };
-  return { run: (db) => sendWebhooks({ db, kek, send, stop, ...appOrigin }) };
+  return { run: (db, stopped) => sendWebhooks({ db, kek, send, stop, stopped, ...appOrigin }) };
 }
 
 /** Public-page check settings: the configured CMS timeout is its deadline (Codex, #121). */

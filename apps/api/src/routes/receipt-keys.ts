@@ -27,13 +27,6 @@ export function registerReceiptKeysRoute(app: Hono<Env>, deps: ApiDeps): void {
     }
     try {
       const rows = await listReceiptSigningKeys(deps.db, issuer);
-      // A revoked key cannot meet the contract before #1401 (no `untrusted_from`): the answer is
-      // 503, never a partial list (a verifier would read the missing key as unknown) and never a
-      // guessed value (spec §6.6d). No key is revoked before that column exists.
-      if (rows.some((k) => k.status === "revoked")) {
-        deps.logger?.error("receipt keys: a revoked key cannot be listed yet");
-        return sendProblem(problem("service_unavailable"), { ...NO_STORE, ...RETRY });
-      }
       const body = ReceiptKeysResponse.safeParse({ issuer, keys: rows.map(publicKeyJwk) });
       // A key that does not meet the contract is a defect to see, never a wrong body to serve.
       if (!body.success) {

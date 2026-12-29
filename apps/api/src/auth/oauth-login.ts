@@ -20,6 +20,7 @@ import {
   authorizeUrl,
   flowNonce,
   isLoginProvider,
+  MAX_PROVIDER_ANSWER,
   newState,
   pkceChallenge,
   pkceVerifier,
@@ -28,12 +29,14 @@ import {
   readIdentity,
   sameToken,
   sha256Hex,
+  textUpTo,
 } from "@levyrail/oauth-core";
 import type { Context, Hono } from "hono";
 import { readBounded } from "../routes/actions.js";
-import { clientIp, keyedHash, newToken, normalizeEmail, tokenHash } from "./identity.js";
+import { keyedHash, newToken, normalizeEmail, tokenHash } from "./identity.js";
 import type { AuthDeps } from "./magic-link.js";
-import { createCounter, ipSubject, positiveInt, tooMany } from "./rate-limit.js";
+import { createCounter, ipSubject, ipSubjectHash, positiveInt, tooMany } from "./rate-limit.js";
+import { requestClientIp } from "./request-address.js";
 
 /** One provider's app: the client id (not secret) and its secret (`LEVYRAIL_OAUTH_<P>_…`, §2.7). */
 export interface OAuthClient {
@@ -49,6 +52,12 @@ export interface OAuthLoginDeps {
   readonly fetch?: FetchLike;
   /** The clock of ID-token checks; default: the system clock. */
   readonly now?: () => Date;
+  /**
+   * One deadline for the whole exchange with a provider (the token call, the key set, the identity
+   * calls), ms. Default 8 000, below the request's own limit, so a provider that hangs ends in the
+   * `303` the route promises, with `provider_unavailable` (F16-55), not in the request's 503.
+   */
+  readonly exchangeDeadlineMs?: number;
 }
 
 export const OAUTH_COOKIE = "__Host-levyrail_oauth";
@@ -57,6 +66,7 @@ export const FLOW_TTL_SECONDS = 600;
 /** The one-time sign-in token and its browser binding live 60 seconds (ADR-011 §2.2 step 4). */
 export const TOKEN_TTL_SECONDS = 60;
 const PROVIDER_TIMEOUT_MS = 10_000;
+export const EXCHANGE_DEADLINE_MS = 8_000;
 const MAX_BODY = 4 * 1024;
 const HOUR = 3600;
 
@@ -172,7 +182,12 @@ export function registerOAuthLoginStart(
     if (humanToken === null || keys.length !== 1)
       return problemJson("validation_failed", "expected turnstile_token only");
 
-    const ip = clientIp(c.req.header("X-Forwarded-For"), socketAddress(c), hops);
+    const ip = requestClientIp(c, {
+      source: auth.clientAddress,
+      hops,
+      socketAddress: socketAddress(c),
+      logger: auth.logger,
+    });
     if (ip === null) {
       auth.logger?.error("oauth start: client address unavailable");
       return problemJson("service_unavailable", "try again later");
@@ -194,7 +209,7 @@ export function registerOAuthLoginStart(
       await oauthBeginLogin(auth.authDb, {
         provider,
         stateHash,
-        ipHmac: keyedHash(auth.ipHashKey, "ip", ip),
+        ipHmac: ipSubjectHash(auth.ipHashKey, ip),
         ttlSeconds: FLOW_TTL_SECONDS,
       });
     } catch {
@@ -239,14 +254,18 @@ export function oauthCookie(header: string | undefined): string | undefined {
   return undefined;
 }
 
-/** `fetch` bounded in time, following no redirect (what `providerJson` expects of its caller). */
-const boundedFetch: FetchLike = async (url, init) => {
+/** `fetch` bounded in time (each call, and the exchange's deadline), following no redirect (what `providerJson` expects of its caller). */
+const boundedFetch = async (
+  url: string,
+  init: Parameters<FetchLike>[1],
+  deadline: AbortSignal,
+): ReturnType<FetchLike> => {
   const res = await fetch(url, {
     ...init,
     redirect: "manual",
-    signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
+    signal: AbortSignal.any([deadline, AbortSignal.timeout(PROVIDER_TIMEOUT_MS)]),
   });
-  return { status: res.status, text: () => res.text() };
+  return { status: res.status, text: () => textUpTo(res, MAX_PROVIDER_ANSWER) };
 };
 
 /**
@@ -263,7 +282,6 @@ export function registerOAuthLoginCallback(
 ): void {
   const hops = auth.trustedProxyHops ?? 0;
   const socketAddress = auth.socketAddress ?? nodeSocketAddress;
-  const providerFetch = oauth.fetch ?? boundedFetch;
   const clock = oauth.now ?? (() => new Date());
   const to = (location: string, cookie: string) =>
     new Response(null, {
@@ -288,37 +306,64 @@ export function registerOAuthLoginCallback(
     if (error !== undefined)
       return failed(error === "access_denied" ? "oauth_denied" : "oauth_failed");
     if (code === undefined) return failed("oauth_failed");
-    const ip = clientIp(c.req.header("X-Forwarded-For"), socketAddress(c), hops);
+    const ip = requestClientIp(c, {
+      source: auth.clientAddress,
+      hops,
+      socketAddress: socketAddress(c),
+      logger: auth.logger,
+    });
     if (ip === null) {
       auth.logger?.error("oauth callback: client address unavailable");
       return failed("provider_unavailable");
     }
 
-    // 2. Who it is, from the provider. Its tokens live only in this block.
+    // 2. Who it is, from the provider. Its tokens live only in this block. One deadline for the
+    // whole block: the default fetch stops with it, and the block is left at once whatever the
+    // fetch does, so a provider that hangs sends the person back to the sign-in page (F16-55).
+    const deadline = new AbortController();
+    const timer = setTimeout(() => {
+      deadline.abort();
+    }, oauth.exchangeDeadlineMs ?? EXCHANGE_DEADLINE_MS);
+    const callProvider: FetchLike =
+      oauth.fetch ?? ((url, init) => boundedFetch(url, init, deadline.signal));
+    const expired = new Promise<never>((_resolve, reject) => {
+      deadline.signal.addEventListener("abort", () => {
+        reject(new OAuthError("provider_unavailable"));
+      });
+    });
+    expired.catch(() => undefined); // read only through the race below
     let identity: { subject: string; email: string | null };
     try {
-      const tokens = await exchangeCode(
-        provider,
-        {
-          clientId: client.clientId,
-          clientSecret: client.clientSecret,
-          code,
-          redirectUri: oauthCallbackUrl(auth.appOrigin, provider),
-          codeVerifier: pkceVerifier(sessionSecret, state),
-        },
-        providerFetch,
-      );
-      identity = await readIdentity(provider, tokens, {
-        fetch: providerFetch,
-        now: clock(),
-        clientId: client.clientId,
-        nonce: flowNonce(sessionSecret, state),
-      });
+      identity = await Promise.race([
+        (async () => {
+          const tokens = await exchangeCode(
+            provider,
+            {
+              clientId: client.clientId,
+              clientSecret: client.clientSecret,
+              code,
+              redirectUri: oauthCallbackUrl(auth.appOrigin, provider),
+              codeVerifier: pkceVerifier(sessionSecret, state),
+            },
+            callProvider,
+          );
+          return readIdentity(provider, tokens, {
+            fetch: callProvider,
+            now: clock(),
+            clientId: client.clientId,
+            nonce: flowNonce(sessionSecret, state),
+          });
+        })(),
+        expired,
+      ]);
     } catch (e) {
       if (e instanceof OAuthError) return failed(e.code);
       auth.logger?.error("oauth callback: provider error");
       return failed("provider_unavailable");
+    } finally {
+      clearTimeout(timer);
     }
+
     // 3. No verified address, no sign-in (§2.3): never an account from an unverified one.
     const email = identity.email === null ? null : normalizeEmail(identity.email);
     if (email === null) return failed("email_not_verified");
@@ -337,7 +382,7 @@ export function registerOAuthLoginCallback(
         email,
         tokenHash: hash,
         bindingHash: sha256Hex(binding),
-        ipHmac: keyedHash(auth.ipHashKey, "ip", ip),
+        ipHmac: ipSubjectHash(auth.ipHashKey, ip),
         tokenTtlSeconds: TOKEN_TTL_SECONDS,
       });
     } catch {

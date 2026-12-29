@@ -46,7 +46,7 @@ it("a site's receipt: its rows, the time of its approval and never the person or
     Receipt: ID,
     Target: "nord.example, site s-1, post 17, draft version 2",
     "Snapshot hash": "ab".repeat(32),
-    "Evidence level": "Verified: Levyrail read the result itself and stored the evidence",
+    "Evidence level": "Verified: Levyrail read the target itself, found what was declared, and stored the evidence", // prettier-ignore
     Approved: "24 Dec 2026, 21:40 UTC",
     Executed: "24 Dec 2026, 21:40 UTC",
     Verified: "24 Dec 2026, 21:40 UTC",
@@ -307,4 +307,68 @@ it("the stamp's authority reads as its common name, else its organisation, else 
     ["CN=\\FF,C=PL", "CN=\\FF,C=PL"],
   ] as const)
     expect(from(tsa)).toBe(name);
+});
+
+it("a signature or a confirmation whose only keys are revoked says so, and is no proof the verifier accepts (#1401)", () => {
+  const jws = (kid: string) => `${b64({ kid })}.${b64({ receipt_version: 3 })}.s`;
+  const keys = {
+    keys: [
+      { kid: "old", revoked_at: AT },
+      { kid: "new", revoked_at: null },
+    ],
+  };
+  const line = (signatures: string[]) => summary(receipt, { signatures, keys });
+  const revoked = line([jws("old")]);
+  expect(revoked.signature.map((x) => x.text)).toEqual(["Signed by Levyrail · key", "old", "· Version 3", "· key revoked 24 Dec 2026, 21:40 UTC"]); // prettier-ignore
+  expect(revoked.proof).not.toContain("Levyrail's signature on the receipt");
+  // signed again by a good key: nothing to say
+  const again = line([jws("old"), jws("new")]);
+  expect(again.signature.map((x) => x.text)).toEqual(["Signed by Levyrail · key", "new", "· Version 3"]); // prettier-ignore
+  expect(again.proof).toContain("Levyrail's signature on the receipt");
+
+  const c = (kids: string[]): ListedConfirmationRow => ({ id: ID, receiptVersion: 3, as: "agency", withdraws: null, confirmedAt: new Date(AT), addressChangedSinceConfirmation: false, state: "active", signatures: kids.map((kid) => ({ kid, jws: "x" }) as never) }); // prettier-ignore
+  const said = (kids: string[]) =>
+    summary(receipt, { signatures: [jws("new")], keys, facts: { confirmations: [c(kids)] } }).confirmations[0]?.lines; // prettier-ignore
+  expect(said(["old"])).toEqual(["Confirmed by the agency, 24 Dec 2026, 21:40 UTC · version 3 · signed by a key revoked since."]); // prettier-ignore
+  // the proof sentence names only what a verifier accepts: a confirmation that a good key signed
+  const proof = (...all: string[][]) =>
+    summary(receipt, { signatures: [jws("new")], keys, confirmations: [{ id: ID, signatures: [jws("old")] }] as never, facts: { confirmations: all.map(c) } }).proof; // prettier-ignore
+  expect(proof(["old"])).not.toContain("the signed confirmations");
+  expect(proof(["old"], ["old", "new"])).toContain("the signed confirmations");
+  expect(said(["old", "new"])).toEqual(["Confirmed by the agency, 24 Dec 2026, 21:40 UTC · version 3."]); // prettier-ignore
+});
+
+it("the proof line never takes an earlier signature or confirmation for one of the current receipt (F8-4)", () => {
+  const c = (over: Partial<ListedConfirmationRow> = {}): ListedConfirmationRow => ({ id: ID, receiptVersion: 3, as: "agency", withdraws: null, confirmedAt: new Date(AT), addressChangedSinceConfirmation: false, state: "active", signatures: [{ kid: "k", jws: "x" } as never], ...over }); // prettier-ignore
+  const proof = (
+    unsigned_reason: string | null,
+    all: ListedConfirmationRow[] = [],
+    over: Over = {},
+  ) =>
+    summary({ ...receipt, unsigned_reason }, { confirmations: all.length === 0 ? [] : ([{ id: ID, signatures: [JWS] }] as never), facts: { confirmations: all }, ...over }) // prettier-ignore
+      .proof.replace(/^.*verifier: /, "");
+  const list = "the signed list of files.";
+  const [now, older] = ["Levyrail's signature on the receipt", "Levyrail's signature on an earlier version of the receipt"]; // prettier-ignore
+  const [good, past] = ["the signed confirmations", "the signed confirmations (withdrawn or of an earlier version)"]; // prettier-ignore
+
+  // the receipt: signed as it is, or changed since
+  expect(proof(null)).toBe(`${now} and ${list}`);
+  for (const reason of ["not_signed_yet", "held_for_review", "a_new_reason"])
+    expect(proof(reason)).toBe(`${older} and ${list}`);
+  // changed since, and the earlier signature is by a revoked key: no verifier accepts it
+  const keys = { keys: [{ kid: "lr-202612-0a1b2c3d", revoked_at: AT }] };
+  expect(proof("not_signed_yet", [], { keys })).toBe(list);
+
+  // the confirmations: one that stands, of the version shown, makes the plain words true
+  const withdrawal = c({ withdraws: ID, state: null });
+  const gone = c({ state: "withdrawn" });
+  const early = c({ receiptVersion: 2 });
+  expect(proof(null, [c()])).toBe(`${now}, ${good} and ${list}`);
+  expect(proof(null, [early, withdrawal, gone, c()])).toBe(`${now}, ${good} and ${list}`);
+  for (const all of [[early], [gone, withdrawal], [early, gone]])
+    expect(proof(null, all)).toBe(`${now}, ${past} and ${list}`);
+  // of the version that was signed, while the content shown is not
+  expect(proof("not_signed_yet", [c()])).toBe(`${older}, ${past} and ${list}`);
+  // one that stands but is not signed yet lends its words to no other
+  expect(proof(null, [c({ signatures: [] }), gone])).toBe(`${now}, ${past} and ${list}`);
 });

@@ -1,3 +1,4 @@
+import { ServiceMark } from "./ServiceMark.js";
 import { type SyntheticEvent, useEffect, useId, useRef, useState } from "react";
 import { ApiProblem, isDefiniteRefusal } from "./api.js";
 import type { ConnectorAccount } from "./connectors.js";
@@ -126,66 +127,76 @@ export function MailchimpConnect({
   return (
     <div className="mailchimp-slot">
       <Card
-        title="Connect Mailchimp"
+        title={
+          <>
+            <ServiceMark service="mailchimp" />
+            Connect Mailchimp
+          </>
+        }
         description="Paste an API key from your Mailchimp account and name the audiences an agent may draft for."
       >
-        <p id={ids.note} className="mailchimp-note">
-          {GUARD_5}
-        </p>
-        <form className="mailchimp-form" onSubmit={(e) => void submit(e)} noValidate>
-          <label htmlFor={ids.label}>Name</label>
-          <input
-            id={ids.label}
-            type="text"
-            autoComplete="off"
-            maxLength={80}
-            value={label}
-            onChange={(e) => {
-              setLabel(e.target.value);
-            }}
-          />
-          <label htmlFor={ids.secret}>API key</label>
-          <input
-            id={ids.secret}
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="…-us21"
-            value={secret}
-            onChange={(e) => {
-              setSecret(e.target.value);
-            }}
-          />
-          <label htmlFor={ids.audiences}>Audience ids</label>
-          <input
-            id={ids.audiences}
-            type="text"
-            autoComplete="off"
-            spellCheck={false}
-            aria-describedby={ids.audiencesHelp}
-            value={audiences}
-            onChange={(e) => {
-              setAudiences(e.target.value);
-            }}
-          />
-          <span id={ids.audiencesHelp} className="mailchimp-help">
-            Up to 20, separated by commas. Find them in Mailchimp under Audience, Settings.
-          </span>
-          <label className="mailchimp-ack">
+        {/* The form opens on "Connect", as the other cards act on theirs (coordinator 8113982825
+            item 4); its fields stay in the page, so what was typed survives a close. */}
+        <details className="mailchimp-open">
+          <summary className={buttonClass("primary")}>Connect Mailchimp</summary>
+          <p id={ids.note} className="mailchimp-note">
+            {GUARD_5}
+          </p>
+          <form className="mailchimp-form" onSubmit={(e) => void submit(e)} noValidate>
+            <label htmlFor={ids.label}>Name</label>
             <input
-              type="checkbox"
-              aria-describedby={ids.note}
-              checked={acknowledged}
+              id={ids.label}
+              type="text"
+              autoComplete="off"
+              maxLength={80}
+              value={label}
               onChange={(e) => {
-                setAcknowledged(e.target.checked);
+                setLabel(e.target.value);
               }}
             />
-            I read the note: this key can do more than Levyrail uses, including sending email.
-          </label>
-          <button type="submit" className={buttonClass("secondary")} disabled={busy}>
-            Connect Mailchimp
-          </button>
-        </form>
+            <label htmlFor={ids.secret}>API key</label>
+            <input
+              id={ids.secret}
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="…-us21"
+              value={secret}
+              onChange={(e) => {
+                setSecret(e.target.value);
+              }}
+            />
+            <label htmlFor={ids.audiences}>Audience ids</label>
+            <input
+              id={ids.audiences}
+              type="text"
+              autoComplete="off"
+              spellCheck={false}
+              aria-describedby={ids.audiencesHelp}
+              value={audiences}
+              onChange={(e) => {
+                setAudiences(e.target.value);
+              }}
+            />
+            <span id={ids.audiencesHelp} className="mailchimp-help">
+              Up to 20, separated by commas. Find them in Mailchimp under Audience, Settings.
+            </span>
+            <label className="mailchimp-ack">
+              <input
+                type="checkbox"
+                aria-describedby={ids.note}
+                checked={acknowledged}
+                onChange={(e) => {
+                  setAcknowledged(e.target.checked);
+                }}
+              />
+              I read the note: this key can do more than Levyrail uses, including sending email.
+            </label>
+            <button type="submit" className={buttonClass("primary")} disabled={busy}>
+              Connect Mailchimp
+            </button>
+          </form>
+        </details>
         {result}
       </Card>
     </div>

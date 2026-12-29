@@ -273,7 +273,7 @@ describe("where the button is", () => {
   const pack: PackApi = { downloadPack: () => new Promise(() => undefined) };
 
   it.each(ORGS)(
-    "/v/$verification with a verdict and the pack: the button, in the top actions row",
+    "/v/$verification with a verdict and the pack: the button, under the facts in 'Check it yourself'",
     async (o) => {
       render(
         <VerificationPage
@@ -284,7 +284,8 @@ describe("where the button is", () => {
         />,
       );
       const button = await screen.findByRole("button", { name: /Download evidence pack/ });
-      expect(button.closest(".lr-page-header-actions")).not.toBeNull();
+      expect(button.closest(".lr-page-header-actions")).toBeNull();
+      expect(button.closest("section")?.querySelector("h2")?.textContent).toBe("Check it yourself");
     },
   );
 
@@ -331,9 +332,10 @@ describe("where the button is", () => {
       );
       render(<PublicReceiptPage client={c} publicId={publicId} />);
       const button = await screen.findByRole("button", { name: /Download evidence pack/ });
-      // Beside the title, as on /v (C12 8050227041): one header row holds both.
-      const row = button.closest(".lr-page-header-row");
-      expect(row?.querySelector("h1")?.textContent).toBe("Levyrail receipt");
+      // In the closing block, after what the page is (R7-12d, C12 8135942890).
+      const block = button.closest("section");
+      expect(block?.querySelector("h2")?.textContent).toBe("Check it yourself");
+      expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Levyrail receipt");
       fireEvent.click(button);
       await waitFor(() => {
         expect(calls).toContain(`/public/receipts/${publicId}/evidence-pack`);

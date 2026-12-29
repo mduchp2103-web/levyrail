@@ -12,7 +12,11 @@ import {
   httpRequestAdapter as adapter,
 } from "../src/index.js";
 
-const plain = { method: "POST", url: "https://api.example.com/v1/orders", summary: "Create order" };
+const plain = {
+  method: "POST",
+  url: "https://shop.example.com/v1/orders",
+  summary: "Create order",
+};
 const check = {
   check: "http_check",
   url: "https://shop.example.com/orders/1234",

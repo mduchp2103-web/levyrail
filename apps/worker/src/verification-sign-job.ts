@@ -18,6 +18,7 @@ import {
 import { canonicalBytes, canonicalize, verifyVerificationReceipt } from "@levyrail/sdk";
 import { MAX_PAYLOAD_BYTES, SIGNING_OFF_DEFER_MS, type SigningDeps } from "./receipt-sign-job.js";
 import type { SigningKey } from "./receipt-signing.js";
+import { runJwsSignPass } from "./jws-sign-job.js";
 
 /**
  * The verification signing job (ADR-032 §3.6): read `verification_sign_input`, add `iss`,
@@ -257,38 +258,29 @@ export async function runVerificationSign(
   }
 }
 
-/** The longest lease `claim_verification_sign_job` grants (0162). */
-const MAX_LEASE_SECONDS = 600;
-
 /**
  * One pass of verification signing, in the worker loop's cadence right after its batch: claims due
  * `verification_sign_jobs` only while the signing gate is on (as `kindsFor` does for the
- * `receipt_sign` kinds: no growing claim count while off), and signs each. A job that throws is
- * reported and left to its lease (a lapse: the database cancels a job at its 10th); the rest still
- * run. Returns how many jobs were claimed: the loop waits its poll interval only when this and its
- * own batch are both 0.
+ * `receipt_sign` kinds: no growing claim count while off), and signs each. A job claimed but not
+ * started, at a stop or behind a slow one, goes back at once with no lapse (F4-1), as in the other
+ * signing passes. A job that throws is reported and left to its lease (a lapse: the database cancels
+ * a job at its 10th); the rest still run. Returns how many jobs were claimed: the loop waits its
+ * poll interval only when this and its own batch are both 0.
  */
-export async function runVerificationSignPass(
+export const runVerificationSignPass = (
   deps: { readonly db: Db; readonly signing?: SigningDeps | undefined; readonly now: () => Date },
   leaseSeconds: number,
   batch: number,
   onError: (e: unknown) => void,
-  stopped: () => boolean = () => false,
-): Promise<number> {
-  const signing = deps.signing;
-  if (signing?.gate.on !== true) return 0;
-  const claimed = await claimVerificationSignJobs(
-    deps.db,
-    Math.min(Math.max(1, batch), 100),
-    Math.min(Math.max(1, leaseSeconds), MAX_LEASE_SECONDS),
+  stopped?: () => boolean,
+): Promise<number> =>
+  runJwsSignPass(
+    deps,
+    (d, limit, lease) => claimVerificationSignJobs(d, limit, lease),
+    (d, signing, job, now) => runVerificationSign(d, signing, job, now),
+    (d, job, seconds) => releaseVerificationSignJob(d, job, seconds),
+    leaseSeconds,
+    batch,
+    onError,
+    stopped,
   );
-  for (const job of claimed) {
-    if (stopped()) break;
-    try {
-      await runVerificationSign(deps.db, signing, job, deps.now);
-    } catch (e) {
-      onError(e);
-    }
-  }
-  return claimed.length;
-}

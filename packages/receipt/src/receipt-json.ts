@@ -11,6 +11,7 @@ import {
   ActionReceiptV1,
   ActionStatusV1,
   type CostLineV1,
+  PublicHost,
   type CostV1,
   type MoneyAmountV1,
 } from "@levyrail/contracts/api";
@@ -33,6 +34,7 @@ import {
   priceVersions,
   publishAttempts,
   readVatReceipt,
+  receiptTargetHost,
   type UndoLink,
   users,
   verificationResults,
@@ -285,11 +287,41 @@ export function verificationItem(
     addressClass: string | null;
   },
   checkedAt: string,
+  /** The action is the undo of a CMS post: its read-back answers another question. */
+  undo = false,
 ): Item[] {
   const e = obj(r.evidence);
   const base = { result_id: r.id, result: resultValue(r.result), checked_at: checkedAt } as const;
   if (r.check === "rest_readback") {
     const c = obj(e.checks);
+    const read = {
+      fetched_at: time(e.fetched_at, checkedAt),
+      post_id: pattern(e.post_id, /^\d{1,20}$/),
+      status: pattern(e.status, /^[a-z0-9_-]{1,32}$/),
+      modified_gmt: wpTime(e.modified_gmt),
+    };
+    // The read-back of an undo has a token time and checks of its own (ADR-020 §3.2).
+    if (undo) {
+      const checks =
+        typeof c.post_id === "boolean" &&
+        typeof c.draft === "boolean" &&
+        typeof c.content === "boolean" &&
+        typeof c.after_token === "boolean"
+          ? { post_id: c.post_id, draft: c.draft, content: c.content, after_token: c.after_token }
+          : null;
+      const error =
+        e.error === "same_second_as_token" || e.error === "no_undo_target"
+          ? e.error
+          : restCode(e.error);
+      const token_at = typeof e.token_at === "string" ? time(e.token_at, checkedAt) : null;
+      return [
+        {
+          ...base,
+          check: "rest_readback",
+          evidence: { ...read, token_at, checks, error },
+        },
+      ];
+    }
     const checks =
       typeof c.post_id === "boolean" &&
       typeof c.published === "boolean" &&
@@ -301,10 +333,7 @@ export function verificationItem(
         ...base,
         check: "rest_readback",
         evidence: {
-          fetched_at: time(e.fetched_at, checkedAt),
-          post_id: pattern(e.post_id, /^\d{1,20}$/),
-          status: pattern(e.status, /^[a-z0-9_-]{1,32}$/),
-          modified_gmt: wpTime(e.modified_gmt),
+          ...read,
           content_hash: hex64(e.content_hash),
           expected_content_hash: hex64(e.expected_content_hash),
           checks,
@@ -796,7 +825,7 @@ export async function buildReceipt(
           checked_at: iso(r.checkedAt),
           evidence: null,
         }))
-      : rows.flatMap((r) => verificationItem(r, iso(r.checkedAt)));
+      : rows.flatMap((r) => verificationItem(r, iso(r.checkedAt), a.type === "cms.unpublish_post"));
   // A cited row with no evidence type is refused, not dropped (spec §3.2 rule 7): a receipt
   // that left it out would show a status on less evidence than the database holds.
   if (results.length !== rows.length)
@@ -975,9 +1004,10 @@ export async function buildReceipt(
   // An erased org's receipt carries neither field (ADR-018a §2.8: its signatures are deleted with the
   // marker, and the reader refuses it, so there is no erasure oracle).
   // A failed read of them must not make the receipt unreadable: it is served as before signing existed
-  // (neither field, which the contract admits), and the failure is reported without detail. It is the
-  // last read of this function, so a database error that aborts the snapshot transaction costs nothing
-  // more (the caller's commit of an aborted read-only transaction is a rollback).
+  // (neither field, which the contract admits), and the failure is reported without detail. Only the
+  // host read below follows it, and it fails the same way and is caught, so a database error that
+  // aborts the snapshot transaction costs nothing more (the caller's commit of an aborted read-only
+  // transaction is a rollback).
   let signing: Awaited<ReturnType<typeof readSigningFields>> = null;
   if (erasedAt === null) {
     try {
@@ -986,12 +1016,22 @@ export async function buildReceipt(
       onSigningError?.();
     }
   }
-  if (signing === null) return checked(ActionReceiptV1, receipt, "receipt");
-  // `target.host` of a CMS post is the host that was signed (ADR-018a §2.5), never recomputed from
-  // the site's address; an unsigned receipt has none (the field is optional and `planned`).
+  // `target.host` of a CMS post (ADR-018a §2.5): when a version is signed, the host of its payload
+  // alone (none if that payload names no public host); with nothing signed, the one the payload
+  // builder gives now (`receipt_target_host`, 0191; R10-F2). Never recomputed here from the site's
+  // address. An erased org, or a failed read (reported without detail): none.
+  const signedRows = signing?.fields.signatures.length ?? 0;
+  let host = signing?.targetHost ?? null;
+  if (cms !== null && signedRows === 0 && erasedAt === null) {
+    try {
+      const read = PublicHost.safeParse(await receiptTargetHost(tx, a.id));
+      host = read.success ? read.data : null;
+    } catch {
+      onSigningError?.();
+      host = null;
+    }
+  }
   const withHost =
-    cms === null || signing.targetHost === null
-      ? receipt
-      : { ...receipt, target: { ...receipt.target, host: signing.targetHost } };
-  return checked(ActionReceiptV1, { ...withHost, ...signing.fields }, "receipt");
+    cms === null || host === null ? receipt : { ...receipt, target: { ...receipt.target, host } };
+  return checked(ActionReceiptV1, { ...withHost, ...(signing?.fields ?? {}) }, "receipt");
 }

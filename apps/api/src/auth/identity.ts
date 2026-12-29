@@ -1,10 +1,12 @@
 import { ActionReceiptV1 } from "@levyrail/contracts/api";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { isIP } from "node:net";
+import { domainToASCII, domainToUnicode } from "node:url";
 
 /**
  * Normalises an e-mail address (ADR-005 §2.1 step 3): trimmed, lower case, at most 254
- * bytes of UTF-8 (the database counts bytes), exactly one `@` with something on both sides, no whitespace or control character.
+ * bytes of UTF-8 (the database counts bytes), exactly one `@` with something on both sides, no whitespace or control character,
+ * none of `< > ( ) [ ] \ , ; : "` or `=?` in the local part, no invisible code point, and a domain of canonical IDNA labels (ADR-005 §7 item 3).
  * Sub-addresses (`+tag`) are kept. Returns null for anything else; the database applies the same
  * check again.
  */
@@ -18,8 +20,30 @@ export function normalizeEmail(raw: unknown): string | null {
   if (/[\s\p{Cc}\p{Cf}]/u.test(email)) return null;
   const at = email.indexOf("@");
   if (at <= 0 || at !== email.lastIndexOf("@") || at === email.length - 1) return null;
+  // One plain address (ADR-005 §7 item 3): the characters that end or change an address when a mail provider
+  // reads `to` (an address list, a display name, a comment, a quoted name) are refused, also in their
+  // compatibility forms (NFKC) and as an RFC 2047 encoded word; the domain is dot-separated labels that are
+  // already in the canonical IDNA form, so that one mailbox is one string and one set of limits.
+  if (INVISIBLE.test(email)) return null;
+  const compat = email.normalize("NFKC");
+  const local = email.slice(0, at);
+  const compatAt = compat.indexOf("@");
+  if (compatAt !== compat.lastIndexOf("@") || compatAt <= 0) return null;
+  for (const part of [local, compat.slice(0, compatAt)])
+    if (ADDRESS_SPECIALS.test(part) || part.includes("=?") || DOT_MISUSE.test(part)) return null;
+  const domain = email.slice(at + 1);
+  if (!DOMAIN.test(domain)) return null;
+  const ascii = domainToASCII(domain);
+  if (ascii === "" || domainToUnicode(ascii) !== domain) return null;
+  if (ascii.length > 253 || ascii.split(".").some((label) => label.length > 63)) return null;
   return email;
 }
+
+const ADDRESS_SPECIALS = /[<>()[\]\\,;:"]/u;
+const DOT_MISUSE = /^\.|\.$|\.\./u;
+const INVISIBLE = /\p{Default_Ignorable_Code_Point}/u;
+const LABEL = "[\\p{L}\\p{N}\\p{M}](?:[\\p{L}\\p{N}\\p{M}-]*[\\p{L}\\p{N}\\p{M}])?";
+const DOMAIN = new RegExp(`^${LABEL}(?:\\.${LABEL})*$`, "u");
 
 /**
  * A user's name as the public contract has it (#441): `null` when there is none. `users.display_name`

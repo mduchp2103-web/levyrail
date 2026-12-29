@@ -95,7 +95,7 @@ def test_a_proposal_is_sent_with_a_key_and_is_never_called_permission(
 
 
 def test_a_reply_that_is_not_a_proposal_answer_is_still_the_answer(fake: Fake) -> None:
-    r = tools.run_tool(client(fake, reply(201, ["x"])), "propose_action", ARGS)
+    r = tools.run_tool(client(fake, reply(201, {"x": 1})), "propose_action", ARGS)
     assert not r.is_error
     assert "treat as not allowed" in r.content
 
@@ -284,6 +284,33 @@ def test_a_value_the_sdk_refuses_is_invalid_request(
     assert (err["code"], err["attempts"]) == ("invalid_request", 0)
 
 
+@pytest.mark.parametrize(
+    ("detail", "told"),
+    [("invalid_title", True), ("requires scope actions:read", False), ("a" * 65, False)],
+)
+def test_a_refused_payload_names_the_code_of_its_field_and_no_sentence(
+    fake: Fake, detail: str, told: bool
+) -> None:
+    c = client(fake, problem(422, "invalid_payload", False, detail=detail))
+    err = first_line(tools.run_tool(c, "propose_action", ARGS))
+    assert err["code"] == "invalid_payload"
+    assert err.get("detail") == (detail if told else None)
+
+
+@pytest.mark.parametrize("kind", ["deep", "inf"])
+def test_a_payload_that_cannot_be_json_is_invalid_request_and_nothing_is_sent(
+    fake: Fake, kind: str
+) -> None:
+    bad: Any = float("inf")
+    if kind == "deep":
+        for _ in range(100_000):
+            bad = [bad]
+    args = {**ARGS, "payload": {**ARGS["payload"], "n": bad}}
+    err = first_line(tools.run_tool(client(fake), "propose_action", args))
+    assert (err["code"], err["attempts"]) == ("invalid_request", 0)
+    assert fake.seen == []
+
+
 def test_a_reply_with_a_fractional_number_is_still_the_answer(fake: Fake) -> None:
     # the transport reads numbers as Decimal: the action exists, so this must not raise
     body = {"action_id": ID, "policy": {"decision": "ALLOW"}, "r": 0.5, "big": 1e30}
@@ -318,3 +345,9 @@ def test_a_key_that_is_not_a_string_is_refused(fake: Fake) -> None:
     r = tools.run_tool(client(fake), "propose_action", {**ARGS, "payload": {1: "a", "1": "b"}})
     assert first_line(r)["code"] == "invalid_arguments"
     assert fake.seen == []
+
+
+def test_the_check_is_listed_first_where_the_api_serves_it() -> None:
+    names = [t["name"] for t in tools.definitions(verify=True)]
+    assert names[:3] == ["verify", "get_verification", "propose_action"]
+    assert names[2:] == [t["name"] for t in tools.definitions()]

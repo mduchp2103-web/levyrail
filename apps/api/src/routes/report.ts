@@ -42,6 +42,9 @@ export function registerReportRoutes(app: Hono<Env>, deps: ApiDeps): void {
         failed: r.totals.failed,
         unknown: r.totals.unknown,
         in_progress: r.totals.inProgress,
+        invalidated: r.totals.invalidated,
+        expired: r.totals.expired,
+        verification_failed: r.totals.verificationFailed,
         succeeded_by_evidence: {
           verified: r.totals.succeededByEvidence.verified,
           observed: r.totals.succeededByEvidence.observed,
@@ -86,6 +89,7 @@ export function registerReportRoutes(app: Hono<Env>, deps: ApiDeps): void {
         approval: x.approval,
         outcome: x.outcome,
         evidence_level: x.evidenceLevel,
+        verification: x.verification,
         settled_by_customer: x.settledByCustomer,
         cost:
           x.cost.state === "metered" || x.cost.state === "reconciled"

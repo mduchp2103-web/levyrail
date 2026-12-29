@@ -199,7 +199,7 @@ def err(status: int, code: str) -> LevyrailError:
         (err(422, "object_required"), "rejected", "object_required"),
         (err(422, "sandbox_not_verifiable"), "rejected", "sandbox_not_verifiable"),
         (err(429, "quota_exceeded"), "quota_exceeded", "quota_exceeded"),
-        (err(429, "rate_limited"), "levyrail_unavailable", None),
+        (err(429, "rate_limited"), "rate_limited", "rate_limited"),
         (err(503, "service_unavailable"), "levyrail_unavailable", None),
         (err(418, "teapot"), "rejected", "teapot"),
         (

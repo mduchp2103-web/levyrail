@@ -130,6 +130,9 @@ client the credential does not allow is the same generic 404 (§6.3a).
   spelling and an idempotent retry has one fingerprint; `"00"`, `"-0"`, `"1e3"` and `" 1"` are
   `400`. Response amounts can be negative where the field says so (an overdrawn `available`).
 - Text is normalised to NFC with LF line ends before length limits apply and before it is hashed.
+  In a proposal, a run of more than 64 combining marks in a row, as sent or after NFC, is
+  refused: in a managed `title` or `content` it is `400 validation_failed`, and in any string or
+  key of a generic payload `422 invalid_payload`. Other free text is not limited this way.
 - **Requests are strict:** an unknown field is `400 validation_failed`. **Responses may gain
   fields** (§1.9): clients must ignore response fields they do not know.
 
@@ -217,6 +220,10 @@ The `retryable` flag says whether the **same** request may succeed later. A clie
   `retryable: true`;
 - `POST /v1/kill-switch`, which is idempotent by state (§1.6): after a network error, a timeout or
   `503 kill_switch_busy` (nothing was changed).
+
+A request that runs out of time is `503 service_unavailable` "request timed out", with no
+`Retry-After`; the database may still write it after the answer. Read the state before sending
+such a request again.
 
 A client must **never** resend any other request that changes state and has no idempotency key (a policy publish among them: it would create another version), and must
 not resend after an `UNKNOWN` outcome: an action whose execution is `UNKNOWN` is settled by
@@ -535,8 +542,8 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     turned an `UNKNOWN` into `SUCCEEDED` (source `reconcile`), never as `FAILED`.
 13. **A check passes only on its evidence, and `VERIFIED` is every planned check passing.**
     `verification.planned_checks` lists the checks planned for what was approved (for a managed
-    WordPress action **exactly** `rest_readback` and `public_url`, whatever has been checked so
-    far; those of the adapter's plan for a delegated one; empty:
+    WordPress action **exactly** `rest_readback` and `public_url`, for its undo `rest_readback`,
+    whatever has been checked so far; those of the adapter's plan for a delegated one; empty:
     the action cannot be verified and its verification stays `NOT_CHECKED`). Any status other than
     `NOT_CHECKED` cites at least one stored result. `VERIFIED` has a `pass` for each planned check,
     no other result of a planned check, and no `fail` anywhere; a result of a check that was not
@@ -544,7 +551,13 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     result is shown once. A `rest_readback` passes with no error and every check true, and it
     read **this** post back (`post_id` is the target's), `status` is `publish`, and the content
     hash is the approved one (`content_hash` equals a non-null `expected_content_hash`); it fails
-    with no error and a check that is false. A `public_url` passes with no error, a 2xx page, both
+    with no error and a check that is false. The **undo** of a WordPress post
+    (`cms.unpublish_post`, ADR-020 §3.2) is a managed action with a `cms_post` target too: it plans
+    `rest_readback` alone, and the `checks` of that read are `post_id`, `draft`, `content` and
+    `after_token` (no `published`). A pass read this post, a `draft`, with a `modified_gmt` in a
+    later second than `token_at`, the start of the undo's attempt; the same second is `unknown`
+    with the error `same_second_as_token`, and an earlier one is a fail (`after_token` false). That evidence has no content hash and no link; it is a variant of
+    its own, told apart by the key `token_at`. A `public_url` passes with no error, a 2xx page, both
     markers true and an address class, and fails on a 2xx page whose markers are those of another
     post (`postid_class: "other"`); anything else it cannot decide is `unknown`. An
     `http_check` with no error, the **expected status** (`checks.status` is true exactly when the
@@ -995,8 +1008,13 @@ A document that fails any of this is `422 invalid_policy` on publish. Only the c
 - **A condition that cannot be evaluated is read against the caller:** it does not match an `ALLOW`
   rule and it matches a `DENY` or `REQUIRE_APPROVAL` rule. For `url_prefixes` that is a target URL
   whose path contains an encoded `.`, `/`, `\` or `%`, a backslash, a `;`, a `%` not followed by two
-  hex digits or an empty segment (`//`): a server may read such a path as another one, so no prefix
-  is trusted to have matched it (a `DENY` prefix still holds). Host entries are evaluated anyway.
+  hex digits, an escaped control character (`%00` to `%1f`, `%7f`), escapes that are not valid
+  UTF-8 (an overlong `%c0%ae` is `.` to a broken decoder), an escaped `?`, `#` or `;`, a path
+  segment that starts or ends with a space or ends with a dot (`/admin%20` and `/admin.` are
+  `/admin` to a server that trims), or an empty segment (`//`): a server may
+  read such a path as another one, so no prefix is trusted to have matched it (a `DENY` prefix
+  still holds). A stored prefix whose path holds one of these forms can match no target by prefix,
+  and its plain text says so. Host entries are evaluated anyway.
 - A path is compared byte for byte after the one normalisation above, so `/Admin` is not `/admin`;
   a `DENY` for a server that treats paths case-insensitively is written as a host rule. A host
   entry names the host on every port.
@@ -1018,11 +1036,12 @@ exactly as a publish checks it (§4.5), before anything is read: a bad draft is 
 `200`: `{ "data": [Row], "totals": [{ "then", "draft", "count" }], "require_approval_net", "more" }`.
 Each `Row` is `action_id`, `type`, `created_at`, `decision_then` (what the active policy decided at
 the time), `decision_draft` (`ALLOW`, `REQUIRE_APPROVAL`, `DENY`, or `unreadable` when the stored
-action cannot be evaluated) and `matched_rule_ids` (the draft's rule ids, never payload text). Sandbox
-actions are listed too, and each row carries `sandbox` (§4.16). Newest
-first, at most 500; `more` says rows exist beyond them. `totals` holds only the pairs whose count is
-above 0. `require_approval_net` is the number of actions the draft would send to a person minus the
-number the active policy did, so it may be negative. The replay evaluates each action as of its own
+action cannot be evaluated; an undo is never `ALLOW`: it always needs a person, §4.1b) and
+`matched_rule_ids` (the draft's rule ids, never payload text). Sandbox actions are listed too,
+and each row carries `sandbox` (§4.16). Newest first, at most 500; `more` says rows exist
+beyond them. `totals` holds only the pairs whose count is above 0. `require_approval_net` is the
+number of actions the draft would send to a person minus the number the active policy did, so it
+may be negative. The replay evaluates each action as of its own
 `created_at`; a difference of a few milliseconds at the edge of a time window is possible and is
 stated on the screen.
 
@@ -1355,19 +1374,43 @@ receipt leaves such a host out (§6.6). The `estimate` is the customer's declare
 `missing_field`, `invalid_method`, `invalid_url`, `invalid_summary`, `invalid_hash` or
 `invalid_verification`.
 
+**A check that can verify** (ADR-006 §7, amendment A1, accepted; `planned` until the deploy of 28/12).
+`verification` makes the action verifiable only when it is **eligible**:
+
+- the host name of `verification.url` equals the host name of `url` (canonical, without the port,
+  one trailing dot removed; exact, so `www.example.com` is not `example.com`);
+- `expect` declares `body_contains` and/or `body_sha256`.
+
+Any other declared check is still accepted with the rules above and kept in the payload and the
+snapshot hash, so the approver sees it. Its stored plan is empty: verification stays `NOT_CHECKED`,
+the evidence `self_reported`, and the receipt is not publishable. The status object and the
+receipt carry `verification.check_ineligible`: `check_not_on_target` or `check_status_only`. It is
+null when no check is declared, the check is eligible or the content is erased. It is additive and
+optional: absent on an older answer, read as null. It is not in the signed payload.
+
+An observation takes an `http.request` out of `UNKNOWN` only after a result report of `unknown`
+made while its token was live. After an unused, expired or revoked token, or a late report, a
+`present` read is stored and the action waits for a person (ADR-006 §7.2 item 3).
+
 ### 4.12 `GET /v1/report` — the month, counted by the database
 
 `GET /v1/report?month=YYYY-MM` (a **session** of a person of the org; a key is `403 session_required`)
 returns one calendar month in UTC of the session's client (the client the session is bound to,
 chosen with `POST /v1/session/client`, §6.3a), counted by the database in **one snapshot**: the page adds
 nothing (docs/debut/f3-whitelabel-report-spec.md §2, §4). The query is closed: `month` only, and a
-month that is not `YYYY-MM` is `400 validation_failed`.
+month that is not `YYYY-MM`, or is in the year `0000` or is `9999-12` (months the database cannot
+read), is `400 validation_failed`.
 
 `200`: `month`, `generated_at`, then:
 
 - `totals`: plain integers: `proposed`, `approved_by_person`, `refused_by_person`, `refused_by_policy`,
   `succeeded`, `failed`, `unknown` (the ledger's end states, never merged), `in_progress`, and
   `succeeded_by_evidence` (`verified`, `observed`, `self_reported`).
+  ADR-027 §7, A2 (accepted 26/12/2026), served: `invalidated` and `expired` (the rows whose `approval`
+  says so; neither is also in `in_progress`) and `verification_failed` (the successes whose own
+  independent read did not match: a part of `succeeded`, not next to it). The contract still has the three
+  as optional keys; they become required in the next change (ADR-027 §7.3), after which the route's
+  self-check refuses a body without them.
 - `cost`: one element per currency, `metered_micros`, `self_reported_micros`, `measured_micros`,
   `reconciled_micros` (integer strings) and `pending_actions` (a count). **The cost belongs to the
   month of the action, not of the entry**, so the total matches the rows and the receipts. A figure
@@ -1387,8 +1430,12 @@ month that is not `YYYY-MM` is `400 validation_failed`.
 - `budget`: for the current month exactly the body of `GET /v1/budget` (§4.4); `null` for a past one.
 - `rows` and `more`: newest first, at most 500. A row has `action_id`, `created_at`, `type`, `target`
   (a host or a site name, no path or query, or `null`), `agent_name`, `policy_decision`, `approval`
-  (`approved`, `refused`, `waiting` or `null` when no person was needed), `outcome` (`SUCCEEDED`,
-  `FAILED`, `UNKNOWN` or `null`), `evidence_level` (or `null`), `settled_by_customer` and `cost`:
+  (`approved`, `refused`, `waiting`, or, by ADR-027 §7.2 item 1, `invalidated` or `expired`
+  when a person was needed or decided and the authorization ended so; `null` when no person was
+  needed or a request was withdrawn before any decision), `outcome` (`SUCCEEDED`,
+  `FAILED`, `UNKNOWN` or `null`), `evidence_level` (or `null`), `verification` (ADR-027
+  §7.2 item 2: `VERIFIED`, `FAILED`, `UNKNOWN` or `NOT_CHECKED`, the action's verification state; a
+  success whose read failed is `SUCCEEDED` with `FAILED`), `settled_by_customer` and `cost`:
   `{ "state": "pending" | "metered" | "reconciled" | "not_applicable", "amount": { "amount_micros",
 "currency", "self_reported_micros" } | null }`, where `amount` is `null` exactly when the state is
   `pending` or `not_applicable`, and `self_reported_micros` is the self-reported part of
@@ -1415,7 +1462,8 @@ client org**, the session's client (§6.3a). The body never names an org or a cl
 - **Who:** a session of a person of the org; `PUT` also needs the CSRF header (§6.3).
   - An agent key is `403 wrong_principal_kind`; a human key is `403 session_required`.
   - Sessions carry no scopes. F3 §3's "scope `policies:write`" therefore means a person, never an
-    agent; any person of the org may change it, as for connector accounts (§6.6a).
+    agent. Any person of the org may read it; `PUT` needs the role `admin` or above (ADR-017 §2.2),
+    checked before the body is read; a `viewer` or an `approver` is `403 insufficient_role` (§6.3b).
 - **`GET`** answers `200 { "branding": ReportBranding | null }`. `null` means it was never saved.
 - **`PUT`** takes the whole object and answers `200` with the stored `ReportBranding`. The body is
   closed: an unknown or missing field is `400 validation_failed`, and so is a body over 8 KiB.
@@ -1448,12 +1496,14 @@ never a client from the query) as one CSV file (ADR-027 §2.7, §2.8).
   month with no action gives the header row only.
 - **The rows** are all of §4.12's `rows` for the month (not 500), newest first, from one database
   snapshot, with the columns `action_id`, `created_at`, `type`, `target`, `agent_name`,
-  `policy_decision`, `approval`, `outcome`, `evidence_level`, `settled_by_customer`, `cost_state`,
-  `cost_amount_micros`, `cost_self_reported_micros`, `cost_currency`, `policy_version` and
+  `policy_decision`, `approval`, `outcome`, `evidence_level`, `verification`, `settled_by_customer`,
+  `cost_state`, `cost_amount_micros`, `cost_self_reported_micros`, `cost_currency`, `policy_version` and
   `matched_rules` (rule ids joined by a space). Amounts are the integer micro-unit strings of the
   API (hard rule 1); an unknown cost is an empty amount with `cost_state` `pending`, never `0`
   (hard rule 7); `cost_currency` is empty exactly when the amount is; `null` is an empty field;
   times are RFC 3339 in UTC with milliseconds. The settle note is not exported.
+  ADR-027 §7.2 item 4: the `verification` column (`VERIFIED`, `FAILED`, `UNKNOWN` or
+  `NOT_CHECKED`, never empty) follows `evidence_level`, and the `approval` cells may hold `invalidated` and `expired`.
 - **The file.** RFC 4180, every field quoted, `CRLF` between rows, a header row, UTF-8 with a byte
   order mark. Control, bidirectional, separator and tag characters become `U+FFFD` first; then a
   field whose first character that is not a space (`U+0020`, `U+00A0`, `U+3000`) or a tab is `=`,
@@ -1517,7 +1567,8 @@ binds an agent that asks first, and a key used outside Levyrail is outside it. T
 and verification stays `NOT_CHECKED` (hard rule 6).
 
 **Atomic amounts.** An amount of a token in its smallest unit is a decimal string matching
-`^(0|[1-9][0-9]{0,77})$` (an unsigned 256-bit integer), never a JSON number. It is **not** a cost
+`^(0|[1-9][0-9]{0,77})$` (an unsigned 256-bit integer; a reported amount above 2^256 - 1 is
+`400 validation_failed`), never a JSON number. It is **not** a cost
 micro-amount: it is never added to a cost, never converted to a currency, and two atomic amounts
 compare only within one asset.
 
@@ -1554,8 +1605,11 @@ no hold, no event. It is a `409`, and never shows another wallet's or tenant's f
 The limit is checked again at the approval and at the token, against the row as it is then: a
 recipient removed, a lower per-payment limit or a closed wallet (every limit zero) invalidates the
 action, with the closed reason `wallet_limit_changed`, and releases the hold. **Once a token is
-issued the agent may pay, and a limit lowered after that moment cannot recall it.** What each
-caller gets:
+issued the agent may pay, and a limit lowered after that moment cannot recall it.** The day and month
+totals are **not** compared again. So amounts proposed on several days can all be paid on one day, each
+within the limit of its own day, and a day or month limit that is lowered, but not to zero, stops new
+proposals only, not the amounts already held. To stop those, lower the per-payment limit, close the
+wallet or use the kill switch. What each caller gets:
 
 - _At the token_ (`POST /v1/actions/{id}/execution-token`, §4.2): `409 action_not_executable` with
   `detail` `wallet_limit_changed`. The `INVALIDATED` status and the `RELEASED` hold are **committed**
@@ -2024,6 +2078,15 @@ The agents of a client org never appear in the agency's answer, nor the reverse.
   - `denied_by_policy`, `rejected`, `invalidated` and `lapsed` are outside the rate: they are the
     control working, not the agent failing. `pending` and `sandbox` are outside it too (ADR-016
     §2.3).
+  - **What the rate does not say.** It counts each action's current verification state, nothing
+    after it: an action that Levyrail's undo later reversed (ADR-020) stays `verified`, and the undo
+    is itself an action of the same agent, counted in its own class (a verified undo adds one more
+    `verified`). An authorized delegated action whose agent never takes its execution token stays
+    `pending` until it is cancelled or expires (at its `expires_at`, at most 7 days after the
+    proposal), then `lapsed`: outside the rate either way. An agent that runs only the calls it
+    expects to work is never marked down for the others; a token taken and never reported ends
+    `unknown`, which does count against it. Read the rate beside `pending` and `lapsed`, never
+    alone. These are the org's own numbers: the route is session only, never public.
 - **Counts are integers**, a JSON number each. They are counts, not money (rule 1 does not apply).
 - **Order and paging:** by `agent_name`, then `agent_id`. This read is a deliberate exception to the
   cursor convention of §1.9: one answer holds every agent of the org. A cursor would be an
@@ -2488,9 +2551,10 @@ routes need a role that depends on the request, so they check it later:
 The two callbacks that finish a connect or an install (`GET /v1/connectors/oauth/{provider}/callback`,
 `GET /v1/chat/slack/install/callback`) check the role when they complete and answer
 `303 …?error=insufficient_role` (§6.6b, §4.15), not a problem body. An agent key holds no role and
-is unchanged: it never approves (ADR-001 §10). Today's operations do not answer `insufficient_role`
-yet, so their OpenAPI `403` text does not name it: it is added to each gated operation with C2's
-route PR, which turns this section `implemented`.
+is unchanged: it never approves (ADR-001 §10). The check is served on the routes of the `admin`
+row and on `POST /v1/clients` (ADR-017 §2.2; the drift test `apps/api/test/role-admin-row.pg.test.ts`);
+the other rows follow with their route PRs. Where it is served, the problem carries `required_role`;
+the OpenAPI `403` text of some of these operations does not name `insufficient_role` yet.
 
 **Adding a client** (`POST /v1/clients`, §6.3a) needs an `owner` **who is the account's holder**
 (ADR-017 §2.5). An owner who is not the holder (every owner, while the account has no holder) is
@@ -2533,6 +2597,14 @@ their codes. The receipt does not change (ADR-017 §2.7).
 | `POST /v1/api-keys`             | Body `{ "kind": "agent", "agent_name", "sandbox"? }` or `{ "kind": "human" }`. `201` an `ApiKey` plus `key`, **shown once**. No `Idempotency-Key`. |
 | `POST /v1/api-keys/{id}/revoke` | `200` the `ApiKey` with `revoked_at`; already revoked → `200`, same body; another org's id → the generic `404`. Revocation is immediate.           |
 
+Revoking a key also cancels the actions it proposed that have not started, except a person's undo:
+one cancel each, with its own event, as the signed-in person, in bounded batches inside the
+request's time budget. This is best effort: an action already claimed by the worker, dispatching
+or holding an execution token is not cancelled, and the same `200` comes when the bound, the
+deadline or a failed batch left actions open. A second `revoke` of a key already revoked goes on
+with what the first left, and each action can also be cancelled on its own (§3.3). The request
+and the answer do not change (ADR-005 §19).
+
 `ApiKey`: `id`, `prefix` (`lr_live_xxxxxxxx` or `lr_test_xxxxxxxx`), `kind` (`agent` or `human`),
 `agent_name` (agent keys) or `user` (`{ id, display_name }`, human keys), `scopes`, `created_at`,
 `revoked_at` (null while live), and `sandbox` (§4.16: a boolean, always present; `true` only on a
@@ -2540,6 +2612,14 @@ sandbox agent key). Scopes are fixed by kind, never chosen: agent `actions:write
 `actions:read`, `receipts:read`; human `actions:read`, `receipts:read`, `approvals:decide`,
 `policies:write`, `kill_switch:write`. A Bearer key on these routes is `403 session_required`;
 more than `LEVYRAIL_FREE_MAX_KEYS` live keys is `409 key_limit_reached`.
+
+**Trial keys** (ADR-005 §10, `planned` until the route serves them). The agent body may add
+`"trial": true`: a key that stops working 24 hours after it is made, for the install prompt.
+`trial` on a human key or `trial` that is not a boolean is `400 validation_failed` and makes no
+key; `false` or absent is an ordinary key, and a sandbox key may also be a trial key (ADR-014).
+Every `ApiKey` then carries `expires_at`: `created_at` plus 24 hours on a trial key, set by the
+server, never changed; `null` on every other key. An expired key answers as a revoked one does
+(`401`), is not revoked in the list, and does not count toward `LEVYRAIL_FREE_MAX_KEYS`.
 
 `agent_name` (proposal for C2 to confirm) matches `^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`. A key's
 `scopes` are exactly the ones of its kind, each once, in any order; a request that names `scopes`,
@@ -2599,13 +2679,18 @@ The answer is the state that stands, so a second call changes nothing:
 | `"public": false` | public                    | `200`, `public_id: null`; the link stops working at once                                                         |
 | `"public": false` | not public (or never was) | `200`, `public_id: null`; nothing is written                                                                     |
 
+When the database is busy (a lock or statement timeout, a serialisation failure or a
+deadlock), the answer is the retryable `503 service_unavailable` with `Retry-After: 1`, and
+nothing was written.
+
 Eligible (ADR-005 §2.11, read again at every public read): execution `SUCCEEDED`, verification
 `VERIFIED` with `evidence_level` `verified`, not a sandbox action, the org's content not erased;
 every check the latest verification cites passed; every cited check that has an address class has
 `public` (`dev_allowed` is never public), and at least one has one, **or** (ADR-037 §2,
 `planned`) at least one passing `connector_read` whose reading account is the action's org's and
 was live at the time of the read (a later revoke or reconnect does not end the page); an action
-verified only by `rest_readback` is not eligible; a `cms_post` also needs a
+verified only by `rest_readback` is not eligible; `planned` (ADR-006 §7.2 item 6): an
+`http.request` also needs an eligible `http_check` (§4.11); a `cms_post` also needs a
 passing `rest_readback` and a passing `public_url` (docs/lev-002/api-spec.md §4.3). `planned`
 (§4.14a): a `chain_payment` row has the address class `public`, and an action on a test network is
 not eligible. Another org's action, an unknown one and a malformed id are the generic `404`.
@@ -2624,6 +2709,14 @@ is built by copying an allowlist, never by deleting from the private receipt:
 | `verification.checks`           | `[{ "check", "result": "pass", "checked_at" }]`, public passing checks only, at least one and at most 50; `check` is a label as in `planned_checks` (`^[a-z][a-z0-9_]{0,63}$`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `signatures`, `unsigned_reason` | The action's own signatures and whether its current content is signed (§6.6d); `planned`: absent until signing runs on production                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `anchors`                       | Each signature's place in a day's Merkle tree and that tree's record on chain, salt included (§6.6e); `planned`: absent until production anchors on mainnet                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+
+`confirmations` (ADR-034 §3.2, `planned`: absent until the projection serves it): the list of
+`GET /v1/actions/{id}/confirmations` (§6.6j), `{ "data", "state" }`, every row of this action's
+receipt. On a connector receipt that does not show its host (no `target`; `host_private`, §6.6d,
+is one) it is instead an array of `{ "as", "confirmed_at", "status",
+"address_changed_since_confirmation" }`, one per confirmation, signed or not: no JWS and no anchor
+entry, since a confirmation's JWS holds a hash of the payload that names the owner's host. No
+person and no address in either form.
 
 Never: tenant, user, agent or key ids, payload, cost, policy, request headers, credentials. A
 **connector receipt** (ADR-037 §3, `planned`: every shown check is `connector_read`) adds exactly
@@ -2652,19 +2745,19 @@ generic fields above keep their meaning. Every field is copied from an allowed r
 action (lev-002 §4.3 "Provenance"); a field that cannot be shown that way is left out, never sent
 empty.
 
-| Field                   | Notes                                                                                                                                                                                                                                                                                                            |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `snapshot.schema`       | `levyrail.cms_publish.v1`                                                                                                                                                                                                                                                                                        |
-| `snapshot.title`        | The snapshot title, only when the passing `rest_readback` row matched the content hash (`checks.content` true; lev-002 §4.3). Otherwise absent.                                                                                                                                                                  |
-| `target.host`           | As above (public host only).                                                                                                                                                                                                                                                                                     |
-| `target.post_id`        | `post_id` of the passing `rest_readback` row, a string of digits.                                                                                                                                                                                                                                                |
-| `target.link`           | `url` of the passing `public_url` row, rebuilt as `https://` + host (+ `:port` if not 443) + path; no userinfo, query or fragment. Its host is `target.host`.                                                                                                                                                    |
-| `authorization`         | `{ "status": "AUTHORIZED", "approval": null \| { "decision": "approve", "decided_at", "approved_by": "client_approver" } }`. `approval` is `null` when policy allowed it.                                                                                                                                        |
-| `execution`             | `{ "status": "SUCCEEDED", "closed_at", "attempts": [{ "started_at", "outcome" }] }`; the number of attempts is the array's length.                                                                                                                                                                               |
-| `verification.status`   | `VERIFIED`                                                                                                                                                                                                                                                                                                       |
-| `verification.checks[]` | As above, plus `url` on a `public_url` row (its `url`, rebuilt as `target.link`) and `content_match` on a `rest_readback` row (its `checks.content`).                                                                                                                                                            |
-| `cost`                  | `{ "currency", "lines": [{ "kind", "cost_status", "amount" }], "total" }`, the amounts of §4.9 (strings of micro-units, tagged). A line keeps the status table of §4.9 for its `amount` and the total is pending exactly when a line is (§3.2 rule 3), so a pending cost is never shown as 0. No `operation_id`. |
-| `events[]`              | `{ "seq", "axis", "from", "to", "actor": { "kind" }, "source", "reason", "occurred_at" }`; `reason` only when `actor.kind` is `system` (a code the server wrote), else `null`.                                                                                                                                   |
+| Field                   | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `snapshot.schema`       | `levyrail.cms_publish.v1`                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `snapshot.title`        | The snapshot title, only when the passing `rest_readback` row matched the content hash (`checks.content` true; lev-002 §4.3). Otherwise absent.                                                                                                                                                                                                                                                                                                                |
+| `target.host`           | As above (public host only).                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `target.post_id`        | `post_id` of the passing `rest_readback` row, a string of digits.                                                                                                                                                                                                                                                                                                                                                                                              |
+| `target.link`           | `url` of the passing `public_url` row, rebuilt as `https://` + host (+ `:port` if not 443) + path; no userinfo, query or fragment. Its host is `target.host`.                                                                                                                                                                                                                                                                                                  |
+| `authorization`         | `{ "status": "AUTHORIZED", "approval": null \| { "decision": "approve", "decided_at", "approved_by": "client_approver" } }`. `approval` is `null` when policy allowed it. `approved_by` names a role, never a person or an employer: someone who held the approver role or above in the client org when deciding (ADR-017 §2.2). That can be an agency member with a role in the client org (ADR-034 §3.2), so the value never means "the client's own staff". |
+| `execution`             | `{ "status": "SUCCEEDED", "closed_at", "attempts": [{ "started_at", "outcome" }] }`; the number of attempts is the array's length.                                                                                                                                                                                                                                                                                                                             |
+| `verification.status`   | `VERIFIED`                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `verification.checks[]` | As above, plus `url` on a `public_url` row (its `url`, rebuilt as `target.link`) and `content_match` on a `rest_readback` row (its `checks.content`).                                                                                                                                                                                                                                                                                                          |
+| `cost`                  | `{ "currency", "lines": [{ "kind", "cost_status", "amount" }], "total" }`, the amounts of §4.9 (strings of micro-units, tagged). A line keeps the status table of §4.9 for its `amount` and the total is pending exactly when a line is (§3.2 rule 3), so a pending cost is never shown as 0. No `operation_id`.                                                                                                                                               |
+| `events[]`              | `{ "seq", "axis", "from", "to", "actor": { "kind" }, "source", "reason", "occurred_at" }`; `reason` only when `actor.kind` is `system` (a code the server wrote), else `null`.                                                                                                                                                                                                                                                                                 |
 
 Never in it, besides the list above: `workflow_id`, `site_id`, `draft_version`, the snapshot
 content, the approver's name or id, HTTP statuses, error classes, raw responses, IPs,
@@ -2941,6 +3034,12 @@ JWKS (RFC 7517) of this deployment's issuer only:
   `active`. It is an open set: a verifier treats a status it does not know as `revoked`, and a key
   of any other shape as absent. An `active` key may have an `activated_at` in the future: it is
   listed from `created_at`. Retired and revoked keys stay listed for ever.
+- A key of this document counts from its `activated_at` (ADR-018 §6, amended for C13-S1): until then
+  a verifier treats it as absent (`unknown_kid`), by the reader's own clock with five minutes
+  allowed, never by a time in the payload. A revoked key gives `key_revoked`, also one revoked
+  before its time. A saved copy needs no update once the time has passed. A key whose `activated_at`
+  is not an RFC 3339 time is absent. A key with no `activated_at` is taken as given; every key
+  Levyrail serves names one.
 - The verifier libraries never fetch this document on their own and never follow a URL in a JWS
   (ADR-018 §6); they take a saved copy and the issuer the caller expects.
 
@@ -3290,13 +3389,12 @@ filename="levyrail-evidence-<id>.zip"` (`<id>` is the action or verification id;
   The files, the meaning codes, the verifier's steps and its results (`EvidencePackResult`) are
   ADR-034 §4.2's; this section does not repeat them.
 - **What a pack proves**, and what the EU DSS validator checks in it, is ADR-034 §4.4's.
-- **A revoked key:** while a key that signed the receipt is revoked, the contract cannot list it
-  before its `untrusted_from` (#1401), so the pack is not built: `503 service_unavailable` with
-  `Retry-After: 60` and `Cache-Control: no-store`. The answer and the log name neither the key nor
-  the id. If only the key of the **stored list** is revoked, the pack is built without that list:
-  it is served unsigned (the stored signature is not served) and a new list is queued. The same
-  `503` answers while the issuer is not configured, but only for a receipt the caller may read: any
-  other id is the generic `404`.
+- **A revoked key:** when a key that signed the receipt or a confirmation is revoked, the pack is served
+  as before: its `jwks.json` lists the key as `revoked` with `untrusted_from`, and `summary.pdf` says
+  so. If the key of the **stored list** is revoked, that list is not served: the pack is served
+  unsigned and a new list is queued.
+- **No issuer configured:** `503 service_unavailable` with `Retry-After: 60` and `Cache-Control:
+no-store`, but only for a receipt the caller may read: any other id is the generic `404`.
 - `pack_too_large` is added to the problem codes with the routes.
 
 ### 6.6j Confirmations by agency and client (ADR-034 §3; the client's part is `planned`)
@@ -3312,9 +3410,13 @@ verification of its own. The contracts are in `packages/contracts/src/api/confir
   in the account org and a row of `approver` or above in the receipt's client org, both read at
   each call. `{ "withdraws": <id> }` withdraws an agency confirmation; it is a new row,
   never an edit. A second agency confirmation while one is active is `409 already_confirmed`; a
-  `withdraws` that names no active agency confirmation is `409 not_withdrawable`. A role below
+  `withdraws` that names no active agency confirmation is `409 not_withdrawable`. A version the agency
+  confirmed ten times, or a client org with 1,000 agency confirmations, in the last 24 hours is `429 rate_limited` with `Retry-After: 86400`; a
+  withdrawal is never refused for it. A role below
   `approver` is `403 insufficient_role`, and a person with no row in the account org is
-  `403 not_agency_member` (no `required_role`), both before the receipt is read.
+  `403 not_agency_member` (no `required_role`), both before the receipt is read. When the database is busy (a lock or statement timeout, a serialisation failure or a
+  deadlock), the answer is the retryable `503 service_unavailable` with `Retry-After: 1`, and
+  nothing was written.
 - **As the client:** an agency person asks with `POST …/confirmation-requests` and `{}` or no body.
   The client is the receipt's own org and is never named in a request. Levyrail e-mails the client
   org's checked address a single-use link, valid 7 days, with a 128-bit token in the URL fragment.
@@ -3327,9 +3429,11 @@ created_at, expires_at }`: no address, no token, no link. The route sends no mai
   limit of 20 per org per hour is `429 rate_limited` with `Retry-After: 3600` (the window, since the
   database says only "refused"; it can be late, never early). The per-session limit answers
   `429 rate_limited` too, with its own `Retry-After`. A malformed id and another org's receipt are the generic `404`.
+  A busy database is `503 service_unavailable` with `Retry-After: 1`, and nothing was written.
 - **The address** (`admin` only, `implemented`): `PUT /v1/client-org/confirmation-email` stores it
   unchecked and e-mails a 6-digit code; `POST …/confirmation-email/check` checks it (30 minutes, 5
-  attempts). A wrong, an expired and an exhausted code give the same `409 code_invalid`. Both answer
+  attempts). A wrong, an expired and an exhausted code give the same `409 code_invalid`. A busy
+  database is `503 service_unavailable` with `Retry-After: 1` on both, and nothing was written. Both answer
   `200` with `{ email, status }`: the `PUT` `unchecked` (or `checked` when it was the checked
   address already: nothing is sent and nothing changes), the `check` `checked`. The address is
   stored as typed after the sign-in's normalisation (NFC, trimmed, lower case) and must be printable
@@ -3338,7 +3442,9 @@ created_at, expires_at }`: no address, no token, no link. The route sends no mai
   and the same `PUT` sends a new code. The person (`not_agency_member`, `insufficient_role`) is
   decided before the body and before any limit counts. The limits are 5 code e-mails per client org
   and 3 per address an hour across all orgs (`429 rate_limited` with `Retry-After`); each `PUT` with a
-  valid address counts, one that ends `unchanged` too. The code's stored form is the HMAC-SHA-256
+  valid address counts, one that ends `unchanged` too. The per-address limit counts the whole
+  normalised address: addresses that differ by a `+tag` are separate buckets (the per-org limit
+  still holds). The code's stored form is the HMAC-SHA-256
   of the org and the code under an HKDF key of the session secret with its own label (ADR-034 §3.2).
 - **The link page** sends the token in a `POST` body only. `POST /public/confirmations/view` returns
   its own allowlist: the type, the verdict, each check's `check`, `result` and `checked_at`, the
@@ -3403,8 +3509,11 @@ an unknown one and a malformed id are the generic `404`.
 
 **Eligible** (read again at every public read): `done`, verdict `VERIFIED`, not a re-check
 (`rechecks_of` is `null`), signed by a key that is not revoked (with every key revoked the page is the `404`, and the same
-`public_id` answers again once the verification is signed again), and the org's content not erased.
-Otherwise `"public": true` is `409 not_publishable`, a signature still `"pending"` included. A later
+`public_id` answers again once the verification is signed again), and the org's content not erased;
+for `web.page_contains` also: its retention time has not passed (ADR-038 §2.6).
+Otherwise `"public": true` is `409 not_publishable`, a signature still `"pending"` included. When the database is busy (a lock or statement timeout, a serialisation failure or a
+deadlock), the answer is the retryable `503 service_unavailable` with `Retry-After: 1`, and
+nothing was written. A later
 re-check does not end a page. Each publication or withdrawal records `verify_only.published` or
 `verify_only.unpublished` in the ledger; neither is sent as a webhook. `planned`:
 `GET /v1/verifications/{id}` (§4.20) gains `public` and `public_id` (optional in
@@ -3425,11 +3534,17 @@ another tenant's: the **same generic `404`**. The body `PublicVerificationV1` is
 | `object_sha256`                                        | Plain sha256 of `<provider>:<id>`: it binds the object and does not hide a short id                                          |
 | `signature`                                            | `{ "kid", "jws" }`: the newest stored signature whose `kid` is not revoked, checked offline with `verifyVerificationReceipt` |
 | `published_at`                                         | The `occurred_at` of the publishing row that stands (never `since`)                                                          |
+| `host`                                                 | Only for `web.page_contains`, and **not signed** (below)                                                                     |
 
-Never: `external`, `expected`, the object's id or URL, the account, or any tenant, client, user,
-agent, key or site id. Not in this version: `anchors` (none before January 2027), `confirmations`
-and a public evidence pack. The JWS shows its whole signed payload (ADR-032 §3.6a lists what that
-adds), and the publish dialog says so before the person confirms.
+For `web.page_contains`, `object_sha256` is the sha256 of `web:<url>` (ADR-038 §2.5), not of
+`<provider>:<id>`. `host` (ADR-038 §2.5): the host of the checked address, lower case, an IDN in
+its `xn--` form, absent once the address is cleared. The signature covers a hash of the full
+address, not the host.
+
+Never: `external`, `expected`, the object's id or URL (a page check's `host` is the one exception), the account, or any tenant, client, user,
+agent, key or site id. Not in this version: `anchors` (none while anchoring is off, until January
+2027), `confirmations` and a public evidence pack. The JWS shows its whole signed payload
+(ADR-032 §3.6a lists what that adds), and the publish dialog says so before the person confirms.
 
 ### 6.7 Problem codes of ADR-005
 

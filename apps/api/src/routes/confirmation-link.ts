@@ -15,6 +15,7 @@ import {
   ConfirmationViewV1,
 } from "@levyrail/contracts/api";
 import { ConfirmationDbError, confirmByLink, viewConfirmationLink } from "@levyrail/db";
+import { confirmationAgencyName } from "@levyrail/notify";
 import type { Context, Hono } from "hono";
 import type { Env } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
@@ -86,7 +87,8 @@ export function registerConfirmationLinkRoutes(app: Hono<Env>, deps: ApiDeps): v
         checked_at: k.checkedAt,
       })),
       signature_status: "signed",
-      agency_display_name: v.agencyName,
+      // by the e-mail's rule: a name that reads like a link is withheld (audit A4-2)
+      agency_display_name: confirmationAgencyName(v.agencyName),
       client_confirmed_version: v.clientConfirmedVersion,
     });
     return Response.json(out, { status: 200 });

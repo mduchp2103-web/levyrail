@@ -156,7 +156,7 @@ describePg("the six-digit sign-in code on real Postgres", () => {
     expect((await verifyCode(app, ann, first.code)).status).toBe(200); // now a known address
     const again = await request(app, ann);
     const other = await request(app, fresh("bob"));
-    const shapeOf = (t: string) => t.replace(/\d{6}/, "<code>").replace(/#token=\S+/, "#token=<t>");
+    const shapeOf = (t: string) => t.replace(/#token=\S+/, "#token=<t>").replace(/\d{6}/, "<code>");
     expect(shapeOf(first.text)).toBe(shapeOf(again.text));
     expect(shapeOf(first.text)).toBe(shapeOf(other.text));
     expect(first.text.indexOf("#token=")).toBeLessThan(first.text.indexOf(first.code));

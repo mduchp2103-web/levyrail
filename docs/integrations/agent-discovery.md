@@ -19,19 +19,19 @@
 
 ## 1. What exists today
 
-| Part                          | Today                                                                                                                                                                                    |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `llms.txt`                    | `infra/landing/public/llms.txt`: 17 lines about the propose-first product and the about page. No API, no MCP, no verify                                                                  |
-| `llms-full.txt`               | None                                                                                                                                                                                     |
-| Public OpenAPI                | `apps/api/openapi.json`; its public projection is served at `GET /openapi.json`                                                                                                          |
-| MCP server                    | `@levyrail/mcp-server` 0.1.0, unpublished. Its tools propose first (`propose_action`, `report_result`, …); `verify` and `get_verification` are offered once the API serves verifications |
-| MCP registry entry            | A draft description in `listings.md` §3, held until 7/1/2027. No `server.json`                                                                                                           |
-| A2A agent card                | None                                                                                                                                                                                     |
-| x402 Bazaar                   | Nothing: there is no paid resource to list (ADR-032 §9 point 3)                                                                                                                          |
-| npm and PyPI keywords, topics | None set                                                                                                                                                                                 |
-| "Verified by Levyrail" badge  | None                                                                                                                                                                                     |
-| Measuring agent-led adoption  | Nothing. Page views are not measured per org (ADR-022 §3)                                                                                                                                |
-| Docs pages                    | Flat pages on the landing: `/docs`, `/docs-api`, `/docs-mcp`, `/docs-python`, `/docs-quickstart`, `/docs-receipts`                                                                       |
+| Part                          | Today                                                                                                                                                                       |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `llms.txt`                    | `infra/landing/public/llms.txt`: 17 lines about the propose-first product and the about page. No API, no MCP, no verify                                                     |
+| `llms-full.txt`               | None                                                                                                                                                                        |
+| Public OpenAPI                | `apps/api/openapi.json`; its public projection is served at `GET /openapi.json`                                                                                             |
+| MCP server                    | `@levyrail/mcp-server` 0.1.0, unpublished. Its tools are `propose_action`, `report_result`, …; `verify` and `get_verification` come first once the API serves verifications |
+| MCP registry entry            | A draft description in `listings.md` §3, held until 7/1/2027. No `server.json`                                                                                              |
+| A2A agent card                | None                                                                                                                                                                        |
+| x402 Bazaar                   | Nothing: there is no paid resource to list (ADR-032 §9 point 3)                                                                                                             |
+| npm and PyPI keywords, topics | None set                                                                                                                                                                    |
+| "Verified by Levyrail" badge  | None                                                                                                                                                                        |
+| Measuring agent-led adoption  | Nothing. Page views are not measured per org (ADR-022 §3)                                                                                                                   |
+| Docs pages                    | Flat pages on the landing: `/docs`, `/docs-api`, `/docs-mcp`, `/docs-python`, `/docs-quickstart`, `/docs-receipts`                                                          |
 
 ## 2. Rules for every machine-readable text
 
@@ -56,8 +56,8 @@ it from its description alone:
 
 ```
 verify: Ask Levyrail to check at the source that a write you made with another tool really
-happened. Call it after a tool created, changed, published, sent or paid for something Levyrail
-can read (a Notion page, a Slack message, a Shopify product, a refund), and before you tell the
+happened. Call it after a tool created, changed, published or refunded something Levyrail can
+read through a source connected to Levyrail (such as a Notion page), and before you tell the
 user it is done. Do not call it for a write you proposed to Levyrail with propose_action and
 reported with report_result: Levyrail checks those already.
 Give `since`: the time just before you made the write. Use the time your host gives you; if you
@@ -103,6 +103,14 @@ the lines name only the type:
 | `429`                                                         | `[levyrail] Verification limit reached. Not confirmed.`                                                                                            |
 | Network failure, outcome unknown                              | `[levyrail] Could not reach Levyrail (idempotency key <key>). Not confirmed. Retry verify with the same idempotency key; do not repeat the write.` |
 | Any other answer (`400`, `404`, `409`, any status not listed) | `[levyrail] Levyrail cannot verify this: <status> <code>. Not confirmed.`                                                                          |
+
+`(idempotency key <key>)` stands in the line only for a key of 1 to 36 letters, digits, `_` and `-`:
+the agent may choose the key, and no text of its own belongs in a fixed line. Any other key is only in
+the JSON below the line.
+
+A reply about another verification than the one asked for (`get_verification`), about another type than
+the one asked for (`verify`), or in an unknown `state` gives
+`[levyrail] No verdict for <type>. Not confirmed. Do not repeat the write; report it as not confirmed.`
 
 `<phrase>` comes from ADR-033 §2.5's closed table of codes. Every line other than `VERIFIED` says
 "not confirmed" and never invites the write again (rule 5).

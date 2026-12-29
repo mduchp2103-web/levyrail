@@ -14,9 +14,25 @@ import type { WeeklyQueueReport } from "./weekly-report.js";
 import type { KillSwitchEventsReport } from "./kill-switch-events.js";
 import type { WebhookSendReport } from "./webhook-send.js";
 import { errorFrames, errorLabel } from "./error-label.js";
+import { SITE_READ_KINDS, noteSite } from "./site-note.js";
 import { type WorkerDeps, assertJobBudget, enoughLeaseLeft, kindsFor, runJob } from "./run.js";
 import { runConfirmationSignPass } from "./confirmation-sign-job.js";
 import { runVerificationSignPass } from "./verification-sign-job.js";
+
+/**
+ * F14-26, F16-48, L1-1: an org whose site reads (dispatch, reconcile, verify) took longer than
+ * this in one lease, summed, has its other site jobs left alone for the rest of the lease, and
+ * stays suspect until one of its reads is fast again: until then it gets one probe a lease across
+ * every suspect org, so a site that never answers costs every other org at most one slow read
+ * per lease.
+ */
+export const SLOW_ORG_MS = 5_000;
+
+/** A site read at most this long is a working site's answer: it never counts toward SLOW_ORG_MS. */
+export const QUICK_READ_MS = 2_000;
+
+/** runJob results of a job that stopped before reading the site. */
+const NO_READ: ReadonlySet<string> = new Set(["skipped", "claim_lost", "paused", "refused"]);
 
 /** The longest the loop waits for one heartbeat write before going on to its jobs. */
 export const HEARTBEAT_WAIT_MS = 2_000;
@@ -80,7 +96,7 @@ export const CHAT_SEND_STOP_WAIT_MS = 15_000;
 /** The sender of chat deliveries (docs/debut/f2-chat-approval-spec.md §3 and §5). */
 export interface ChatSendSettings {
   /** One pass over the due deliveries (`sendChatDeliveries` with the process's bot). */
-  readonly run: (db: Db) => Promise<ChatSendReport>;
+  readonly run: (db: Db, stopped?: () => boolean) => Promise<ChatSendReport>;
   /** Replaced only in tests; default `CHAT_SEND_STOP_WAIT_MS`. */
   readonly stopWaitMs?: number;
 }
@@ -123,7 +139,7 @@ export const WEBHOOK_SEND_STOP_WAIT_MS = 15_000;
 /** The sender of outbound webhooks (ADR-028 §2.5). */
 export interface WebhookSendSettings {
   /** One pass over the due deliveries (`sendWebhooks` with the process's key and poster). */
-  readonly run: (db: Db) => Promise<WebhookSendReport>;
+  readonly run: (db: Db, stopped?: () => boolean) => Promise<WebhookSendReport>;
   /** Replaced only in tests; default `WEBHOOK_SEND_STOP_WAIT_MS`. */
   readonly stopWaitMs?: number;
 }
@@ -165,6 +181,11 @@ export interface LoopSettings {
   readonly leaseSeconds: number;
   readonly pollMs: number;
   readonly batch: number;
+  /**
+   * Called at every step of the loop: a poll and each job. The watchdog of the process
+   * (`watchdog.ts`) ends it when the steps stop. Not the passes beside the loop: they gate nothing.
+   */
+  readonly progress?: () => void;
   /**
    * When set, the loop records a heartbeat before a claim, at most once per `pollMs`: an idle
    * worker beats on every poll, a busy one about once per interval.
@@ -216,6 +237,8 @@ export interface LoopSettings {
    * wait for it: a `sync` caller of the API gets its answer within a poll or two.
    */
   readonly verify?: VerifyLoopSettings;
+  /** When set, the checks of public pages (ADR-038 §2.7), a lane of their own, started the same way. */
+  readonly publicChecks?: VerifyLoopSettings;
 }
 
 /** Resolves after `ms`, or at once when `signal` aborts. */
@@ -250,7 +273,9 @@ function report(
     | "weekly queue"
     | "signing"
     | "anchor"
-    | "verify-only",
+    | "verify-only"
+    | "public check"
+    | "note",
   e: unknown,
   kind?: string,
 ): void {
@@ -281,6 +306,36 @@ export async function runLoop(
 ): Promise<{ readonly jobs: number }> {
   assertJobBudget(deps, settings.leaseSeconds);
   let jobs = 0;
+  // F14-26, F16-48, L1-1: org → the time (ms, deps.now) until which its site-reading jobs
+  // (dispatch, reconcile, verify) are left untouched. They stay claimed and are handed out again
+  // when their lease ends; nothing was attempted. The entry stays after that time, until one of
+  // the org's site reads is fast: until then each read of it is a probe, one a lease across every
+  // slow org (lastProbe), so healthy orgs wait at most one probe whatever the number of slow ones.
+  const slowUntil = new Map<string, number>();
+  let lastProbe = Number.NEGATIVE_INFINITY;
+  // org → the note owed to the database (true: slow; false: fast again). A note names a job the
+  // worker holds, and a job that has run holds no claim any more, so it is made with the org's
+  // next site job this worker holds: before that job runs, or as it is left untouched.
+  const owed = new Map<string, { readonly slow: boolean; readonly at: number }>();
+  const note = async (job: Awaited<ReturnType<typeof claimJobs>>[number]) => {
+    const o = owed.get(job.orgId);
+    if (o === undefined) return;
+    // A note owed for longer than a lease is stale: the org may have recovered since, and a late
+    // "slow" would hold back its new work. It is dropped.
+    if (deps.now().getTime() - o.at > settings.leaseSeconds * 1000) {
+      owed.delete(job.orgId);
+      return;
+    }
+    const r = await noteSite(deps.db, job, o.slow, deps.now(), settings.leaseSeconds);
+    // "held": the job holds no claim any more (it has ended); the note waits for the org's next
+    // held job. An error: only the order of later claims depends on the note, and this worker's
+    // own skip stands, so it is reported and dropped.
+    if (r === "held") return;
+    owed.delete(job.orgId);
+    if ("error" in r) report("note", r.error, job.kind);
+    else if (r.until !== null)
+      slowUntil.set(job.orgId, Math.max(slowUntil.get(job.orgId) ?? 0, r.until.getTime()));
+  };
   // A function, so the check reads the signal now (it can abort while a job runs).
   const stopped = () => signal.aborted;
   let lastBeat: number | undefined;
@@ -335,32 +390,42 @@ export async function runLoop(
         storingSwitch = undefined;
       });
   };
-  // The verify-only pass: single flight, never a gate for the jobs, started like the kill switch
-  // pass. Reads only, so a pass cut off by a stop leaves its jobs to be read again (rule 5).
-  let verifying: Promise<void> | undefined;
-  let lastVerify: number | undefined;
-  const startVerifyPass = (): void => {
-    const vo = settings.verify;
-    if (vo === undefined || verifying !== undefined || stopped()) return;
-    const at = deps.now().getTime();
-    if (lastVerify !== undefined && at - lastVerify < settings.pollMs && at >= lastVerify) return;
-    lastVerify = at;
-    verifying = vo
-      .run(deps.db, stopped)
-      .then((n) => {
-        if (n > 0) console.log(`worker verify-only: jobs=${String(n)}`);
-      })
-      .catch((e: unknown) => {
-        report("verify-only", e);
-      })
-      .finally(() => {
-        verifying = undefined;
-      });
+  // The verify-only pass and the lane of the public checks: each single flight, never a gate for the
+  // jobs or for the other, started like the kill switch pass. Reads only (rule 5): a stop that cuts
+  // a pass off leaves a verify-only job to be read again, and ends a public check unread.
+  const readPass = (what: "verify-only" | "public check", vo: VerifyLoopSettings | undefined) => {
+    const pass: { running?: Promise<void> | undefined; last?: number; start: () => void } = {
+      start: () => {
+        if (vo === undefined || pass.running !== undefined || stopped()) return;
+        const at = deps.now().getTime();
+        if (pass.last !== undefined && at - pass.last < settings.pollMs && at >= pass.last) return;
+        pass.last = at;
+        pass.running = vo
+          .run(deps.db, stopped)
+          .then((n) => {
+            if (n > 0) console.log(`worker ${what}: jobs=${String(n)}`);
+          })
+          .catch((e: unknown) => {
+            report(what, e);
+          })
+          .finally(() => {
+            pass.running = undefined;
+          });
+      },
+    };
+    return pass;
+  };
+  const verify = readPass("verify-only", settings.verify);
+  const publicChecks = readPass("public check", settings.publicChecks);
+  const startReadPasses = (): void => {
+    verify.start();
+    publicChecks.start();
   };
   let lastAnchor: number | undefined;
   // The anchor pass in flight, if any: single flight, so two passes never hold anchor claims at once.
   let anchoring: Promise<void> | undefined;
   while (!stopped()) {
+    settings.progress?.();
     const anc = settings.anchor;
     if (anc !== undefined && anchoring === undefined) {
       const at = deps.now().getTime();
@@ -379,7 +444,7 @@ export async function runLoop(
       }
     }
     startSwitchPass();
-    startVerifyPass();
+    startReadPasses();
     const wh = settings.webhooks;
     if (wh !== undefined && sendingHooks === undefined) {
       const at = deps.now().getTime();
@@ -387,7 +452,7 @@ export async function runLoop(
         lastHooks = at;
         // Counts only: never a URL, a secret or an event's content.
         sendingHooks = wh
-          .run(deps.db)
+          .run(deps.db, stopped)
           .then((r) => {
             if (r.delivered + r.retry + r.failed + r.unknown + r.alreadyClosed + r.unrecorded > 0)
               console.log(
@@ -411,7 +476,7 @@ export async function runLoop(
         // The line holds counts only (never a chat id, a token or a tenant's text) and is
         // written only when a delivery was handled. A failure is said once, by class.
         sending = ch
-          .run(deps.db)
+          .run(deps.db, stopped)
           .then((r) => {
             if (r.sent + r.retry + r.unknown + r.failed + r.unrecorded > 0)
               console.log(
@@ -634,15 +699,45 @@ export async function runLoop(
       await wait(settings.pollMs, signal);
       continue;
     }
+    // Per lease: each org's time in site reads.
+    const siteMs = new Map<string, number>();
     for (const job of claimed) {
       if (stopped()) break;
+      settings.progress?.();
       startSwitchPass();
-      startVerifyPass();
+      startReadPasses();
       // Not enough lease left for this job: leave it untouched; it is handed out again when the
       // lease ends (no attempt was made).
       if (!enoughLeaseLeft(deps, claimedAt, settings.leaseSeconds)) continue;
+      // F14-26, F16-48, L1-1: an org whose site reads took more than SLOW_ORG_MS in this lease
+      // (its site hangs) has its other site jobs left alone for the rest of the lease, and while
+      // it stays slow only one site job of all slow orgs is read per lease, oldest first (claim
+      // order). Every other kind of its jobs (expiry, signing) still runs: they read no site.
+      const site = SITE_READ_KINDS.has(job.kind);
+      if (site) await note(job);
+      const started = deps.now().getTime();
+      const dispatch = job.kind === "dispatch";
+      const until = site ? slowUntil.get(job.orgId) : undefined;
+      const slow = until !== undefined;
+      const probeBefore = lastProbe;
+      if (slow) {
+        // Still slow, slow in this lease already, or this lease's probe made: left untouched.
+        const leaseMs = settings.leaseSeconds * 1000;
+        if (until > started || (siteMs.get(job.orgId) ?? 0) > SLOW_ORG_MS) continue;
+        if (started - lastProbe < leaseMs) continue;
+        lastProbe = started;
+      }
+      // Only a dispatch that wrote nothing counts: its draft read failed (its claim left in
+      // place, or the offer stopped as expired after it), it stopped, or it threw part-way. A
+      // slow write that ended published, failed or UNKNOWN has moved on, and is not a hang.
+      let wroteNothing = true;
+      // Whether the job read the site at all: a job that stopped before the read (nothing to do,
+      // its claim lost, paused, refused, or it threw) says nothing about the site's speed.
+      let readSite = false;
       try {
-        await runJob(deps, job);
+        const r = await runJob(deps, job);
+        wroteNothing = !["published", "failed", "unknown", "paused"].includes(r);
+        readSite = !NO_READ.has(r);
         jobs++;
       } catch (e) {
         // The job stopped part-way (its transaction lost the connection, say). It is NOT run
@@ -653,6 +748,31 @@ export async function runLoop(
         // not starve the jobs ordered after it; if the database is away, each of them fails in
         // its first transaction, before any attempt.
         report("job", e, job.kind);
+      }
+      if (!site) continue;
+      // A dispatch that wrote something has moved on (published, failed, UNKNOWN): its time is
+      // not a hang. A reconcile or a check is a read: its time counts, but only when it took
+      // longer than a working site needs (QUICK_READ_MS), so many quick reads never add up to a
+      // slow org (C14's gate finding on #2606).
+      const took = deps.now().getTime() - started;
+      const spent = (dispatch && !wroteNothing) || took <= QUICK_READ_MS ? 0 : took;
+      const total = (siteMs.get(job.orgId) ?? 0) + spent;
+      siteMs.set(job.orgId, total);
+      if (total > SLOW_ORG_MS) {
+        const leaseEnd = claimedAt.getTime() + settings.leaseSeconds * 1000;
+        slowUntil.set(job.orgId, Math.max(slowUntil.get(job.orgId) ?? 0, leaseEnd));
+        owed.set(job.orgId, { slow: true, at: deps.now().getTime() });
+        // A read that hung keeps its claim: the note is made with this job at once.
+        await note(job);
+      } else if (slow && readSite && deps.now().getTime() - started <= SLOW_ORG_MS) {
+        // The probe read the site in time: the org is not slow any more.
+        slowUntil.delete(job.orgId);
+        owed.set(job.orgId, { slow: false, at: deps.now().getTime() });
+        // Its slot goes back, so the next suspect org is probed in this lease too (C14's nit).
+        lastProbe = probeBefore;
+      } else if (slow && !readSite) {
+        // The probe read nothing: its slot goes to the next suspect job.
+        lastProbe = probeBefore;
       }
     }
     // ADR-032 §3.6, ADR-034 §3.3: the signing queues, only while the signing gate is on.
@@ -681,13 +801,15 @@ export async function runLoop(
   // and the webhook pass have claimed rows (recorded as `unknown`, hard rule 5) and may be between
   // a provider's answer and its verdict. Each gets its own bounded time, all at once: one after
   // the other they could outlast the platform's shutdown delay. A send cut off after its record
-  // stays unknown and is never sent again; what a pass does not write stays `unknown`.
+  // stays unknown and is never sent again; what a pass does not write stays `unknown`,
+  // and what it had not tried yet it hands back (F16-54).
   const over = new AbortController();
   const bounded = (p: Promise<void> | undefined, ms: number) =>
     p === undefined ? Promise.resolve() : Promise.race([p, pause(ms, over.signal)]);
   await Promise.all([
     bounded(anchoring, settings.anchor?.stopWaitMs ?? ANCHOR_STOP_WAIT_MS),
-    bounded(verifying, settings.verify?.stopWaitMs ?? VERIFY_STOP_WAIT_MS),
+    bounded(verify.running, settings.verify?.stopWaitMs ?? VERIFY_STOP_WAIT_MS),
+    bounded(publicChecks.running, settings.publicChecks?.stopWaitMs ?? VERIFY_STOP_WAIT_MS),
     bounded(sending, settings.chat?.stopWaitMs ?? CHAT_SEND_STOP_WAIT_MS),
     bounded(mailing, settings.confirmationMail?.stopWaitMs ?? CHAT_SEND_STOP_WAIT_MS),
     bounded(packing, settings.evidencePacks?.stopWaitMs ?? EVIDENCE_PACK_STOP_WAIT_MS),

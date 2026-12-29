@@ -5,6 +5,11 @@ import { Root } from "./Root.js";
 import "./design/tokens.css";
 import "./ui/ui.css";
 import "./styles.css";
+import "./v3-shell.css";
+import "./v3-kit.css";
+import "./v3-pages.css";
+import "./v3-dark.css";
+import { followSystemTheme } from "./theme.js";
 
 /**
  * In development only, VITE_LEVYRAIL_FAKE_API=1 answers every request from sample data in
@@ -19,6 +24,8 @@ async function devFake(): Promise<{ client: ApiClient; notice: string } | undefi
     return { client: createFakeClient(undefined, "gallery"), notice: FAKE_NOTICE };
   return { client: createFakeClient(), notice: FAKE_NOTICE };
 }
+
+followSystemTheme();
 
 const root = document.getElementById("root");
 if (root !== null)

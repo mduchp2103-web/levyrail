@@ -1,0 +1,69 @@
+{
+  "prerender": [
+    {
+      "where": {
+        "and": [
+          {
+            "selector_matches": "header a, footer a, .docs-nav a"
+          },
+          {
+            "href_matches": "/*"
+          },
+          {
+            "not": {
+              "href_matches": "/early-access*"
+            }
+          },
+          {
+            "not": {
+              "href_matches": "/api/*"
+            }
+          },
+          {
+            "not": {
+              "href_matches": "/thanks*"
+            }
+          },
+          {
+            "not": {
+              "href_matches": "/try-again*"
+            }
+          }
+        ]
+      },
+      "eagerness": "moderate"
+    }
+  ],
+  "prefetch": [
+    {
+      "where": {
+        "and": [
+          {
+            "href_matches": "/*"
+          },
+          {
+            "not": {
+              "href_matches": "/early-access*"
+            }
+          },
+          {
+            "not": {
+              "href_matches": "/api/*"
+            }
+          },
+          {
+            "not": {
+              "href_matches": "/thanks*"
+            }
+          },
+          {
+            "not": {
+              "href_matches": "/try-again*"
+            }
+          }
+        ]
+      },
+      "eagerness": "moderate"
+    }
+  ]
+}

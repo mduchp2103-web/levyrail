@@ -25,6 +25,13 @@ export interface WeeklyReportTotals {
     readonly observed: number;
     readonly selfReported: number;
   };
+  /**
+   * ADR-027 §7 (A2): approvals that lost their validity before the action ran, counted apart from the
+   * approvals that held, and the successes whose independent read did not match (a part of `succeeded`).
+   */
+  readonly invalidated: number;
+  readonly expired: number;
+  readonly verificationFailed: number;
 }
 
 /** One currency of the week's cost, as the counting function gives it (amounts as integer strings). */
@@ -124,6 +131,9 @@ export function buildWeeklyReportEmail(input: WeeklyReportInput): WeeklyReportEm
     verified: count(t.succeededByEvidence.verified, "verified"),
     observed: count(t.succeededByEvidence.observed, "observed"),
     selfReported: count(t.succeededByEvidence.selfReported, "self-reported"),
+    invalidated: count(t.invalidated, "invalidated"),
+    expired: count(t.expired, "expired"),
+    verificationFailed: count(t.verificationFailed, "read did not match"),
     failed: count(t.failed, "failed"),
     unknown: count(t.unknown, "unknown"),
     inProgress: count(t.inProgress, "in progress"),
@@ -136,6 +146,12 @@ export function buildWeeklyReportEmail(input: WeeklyReportInput): WeeklyReportEm
     reconciled: money(c.reconciledMicros, c.currency),
     pending: count(c.pendingActions, "pending"),
   }));
+  // The three new figures are parts of the others (a read that did not match is a success; an
+  // approval that did not hold is a proposal): a figure above the whole is an inconsistent input.
+  if (Number(n.verificationFailed) > Number(n.succeeded))
+    throw new RangeError("the reads that did not match are a part of the successes");
+  if (Number(n.invalidated) + Number(n.expired) > Number(n.proposed))
+    throw new RangeError("the approvals that did not hold are a part of the proposals");
   if (n.proposed === "0" && (costLines.length > 0 || n.x402 !== "0"))
     throw new RangeError("a week with no action holds no cost and no x402 payment");
   const period = `${from} to ${to} (UTC)`;
@@ -161,9 +177,19 @@ export function buildWeeklyReportEmail(input: WeeklyReportInput): WeeklyReportEm
       `  Refused by a person: ${n.refusedPerson}`,
       `  Refused by policy: ${n.refusedPolicy}`,
       `  Ended SUCCEEDED: ${n.succeeded} (verified ${n.verified}, observed ${n.observed}, self-reported ${n.selfReported})`,
+      // Shown only when above zero (ADR-027 §7.2 item 5): a part of the line above, never beside it.
+      ...(n.verificationFailed === "0"
+        ? []
+        : [
+            `    Of these, Levyrail's check did not find what was declared: ${n.verificationFailed}`,
+          ]),
       `  Ended FAILED: ${n.failed}`,
       `  Ended UNKNOWN: ${n.unknown}`,
       `  Still in progress: ${n.inProgress}`,
+      // The approvals that did not hold are not in "Approved by a person"; they say the action did not
+      // run on its approval, not whether a person answered (ADR-027 §7.2 item 1).
+      ...(n.invalidated === "0" ? [] : [`  Did not run, because it changed: ${n.invalidated}`]),
+      ...(n.expired === "0" ? [] : [`  Did not run in time: ${n.expired}`]),
     );
     lines.push("", "Cost");
     if (costLines.length === 0) lines.push("  No cost recorded.");

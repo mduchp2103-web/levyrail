@@ -11,6 +11,8 @@ const BASIS: Readonly<Record<string, string>> = {
   server_cap: "server cap",
   customer_estimate: "customer estimate",
   customer_reported: "self-reported by the customer",
+  // A person of the workspace settled an unknown outcome at the cap (ADR-004b §3); C9 8155025604.
+  operator_decision: "set at the cap by a person",
 };
 
 /**
@@ -80,9 +82,11 @@ const COLUMNS = [
 
 /** One hint per cost column (walk 18, C9 8040924184); shown on hover, the name stays the label. */
 const HINTS: Partial<Record<(typeof COLUMNS)[number], string>> = {
-  Estimated: "The most this could cost, set before it ran",
+  // F8-13: the cell names its basis (a provider's usage, or the customer's estimate or report), so
+  // the hint claims none.
+  Estimated: "Set before it ran; the cell says on what basis",
   Reserved: "Held from the budget before it ran",
-  Metered: "Computed from the provider's usage",
+  Metered: "Recorded after it ran; the cell says on what basis",
   Reconciled: "Matched against the provider's bill",
   "Best known": "Reconciled if known, else metered",
 };

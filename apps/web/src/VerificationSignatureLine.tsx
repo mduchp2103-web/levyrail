@@ -17,11 +17,14 @@ export function VerificationSignatureLine({
   jws,
   id,
   shown,
+  onWarning,
 }: {
   check: VerificationSignatureApi;
   jws: string;
   id: string;
   shown: ShownFacts;
+  /** Told whether the finished check is a warning, so the key's words above can follow (F16-20). */
+  onWarning?: (warning: boolean) => void;
 }) {
   const { verdict, type, provider, since } = shown;
   // A check that could not run is asked again by the button (C7 nit); the count restarts it.
@@ -41,6 +44,9 @@ export function VerificationSignatureLine({
   }, [check, jws, id, verdict, type, provider, since, attempt]);
   const warning =
     outcome.kind === "bad" || outcome.kind === "key_revoked" || outcome.kind === "differs";
+  useEffect(() => {
+    onWarning?.(warning);
+  }, [onWarning, warning]);
   return (
     <>
       <span

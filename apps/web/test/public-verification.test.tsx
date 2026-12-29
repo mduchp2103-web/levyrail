@@ -258,21 +258,21 @@ describe("public verification: nothing shown unless the signature checks out", (
   );
 });
 
-describe("public verification: /rv/ in Root, behind its build flag", () => {
-  const mount = (path: string, on: boolean, calls: string[]) => {
+describe("public verification: /rv/ in Root", () => {
+  const mount = (path: string, calls: string[]) => {
     window.history.replaceState(null, "", path);
     render(
       <Root
         client={client({ "/public/verifications/pub_b": () => json(404, {}) }, calls)}
         humanCheck={() => Promise.reject(new Error("not used"))}
-        publicPages={{ publicMetrics: false, planReservations: false, publicVerifications: on }}
+        publicPages={{ publicMetrics: false, planReservations: false }}
       />,
     );
   };
 
-  it("on: /rv/<id> is the page, its tab is named, and it reads the public route", async () => {
+  it("/rv/<id> is the page, its tab is named, and it reads the public route", async () => {
     const calls: string[] = [];
-    mount("/rv/pub_b", true, calls);
+    mount("/rv/pub_b", calls);
     await screen.findByRole("heading", { level: 1, name: "Levyrail verification" });
     expect(document.title).toBe(PUBLIC_VERIFICATION_TITLE);
     expect(calls).toContain("/public/verifications/pub_b");
@@ -288,7 +288,7 @@ describe("public verification: /rv/ in Root, behind its build flag", () => {
       <Root
         client={c}
         humanCheck={() => Promise.reject(new Error("not used"))}
-        publicPages={{ publicMetrics: false, planReservations: false, publicVerifications: true }}
+        publicPages={{ publicMetrics: false, planReservations: false }}
       />
     );
     const { rerender } = render(root);
@@ -299,27 +299,19 @@ describe("public verification: /rv/ in Root, behind its build flag", () => {
       <Root
         client={c}
         humanCheck={() => Promise.reject(new Error("not used"))}
-        publicPages={{ publicMetrics: false, planReservations: false, publicVerifications: true }}
+        publicPages={{ publicMetrics: false, planReservations: false }}
       />,
     );
     await new Promise((r) => setTimeout(r, 20));
     expect(calls.filter((u) => u === "/public/verifications/pub_b")).toHaveLength(1);
   });
 
-  it("on: /rv/a/b is the same 404, with no request", async () => {
+  it("/rv/a/b is the same 404, with no request", async () => {
     const calls: string[] = [];
-    mount("/rv/a/b", true, calls);
+    mount("/rv/a/b", calls);
     expect((await screen.findByRole("alert")).textContent).toBe(
       "There is no public verification at this address.",
     );
     expect(calls.filter((c) => c.startsWith("/public/"))).toEqual([]);
-  });
-
-  it("off: the planned route is never asked", async () => {
-    const calls: string[] = [];
-    mount("/rv/pub_b", false, calls);
-    await new Promise((r) => setTimeout(r, 20));
-    expect(calls.filter((c) => c.startsWith("/public/verifications"))).toEqual([]);
-    expect(document.title).not.toBe(PUBLIC_VERIFICATION_TITLE);
   });
 });

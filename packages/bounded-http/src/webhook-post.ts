@@ -2,7 +2,7 @@ import { lookup as dnsLookup } from "node:dns/promises";
 import type { IncomingMessage } from "node:http";
 import { request } from "node:https";
 import { isIP } from "node:net";
-import { classifyHop } from "./bounded.js";
+import { classifyHop, pinnedLookup } from "./bounded.js";
 
 /**
  * The bounded sender of outbound webhooks (ADR-028 §2.5a). It is `bounded()`'s checks for a
@@ -141,6 +141,13 @@ export async function boundedPostWebhook(
     signal.throwIfAborted();
 
     const res = await new Promise<IncomingMessage>((resolve, reject) => {
+      // F13-19: Node answers an upgrade (101) with neither `response` nor `error`, and a later abort
+      // with no event either, so the upgrade settles the call here. The abort listener is a defence:
+      // Node's own `signal` handling has settled every other case tried, before it fires.
+      const onAbort = () => {
+        req.destroy();
+        reject(new Error("aborted"));
+      };
       const req = request(
         url,
         {
@@ -158,14 +165,20 @@ export async function boundedPostWebhook(
             "webhook-signature": headers.signature,
           },
           ...(opts.ca !== undefined ? { ca: opts.ca } : {}),
-          // Pinned to the checked address. Node asks with { all: true } when it races families.
-          lookup: ((_h: string, o: { all?: boolean }, cb: (...args: unknown[]) => void) => {
-            if (o.all === true) cb(null, [{ address: first.address, family: first.family }]);
-            else cb(null, first.address, first.family);
-          }) as never,
+          lookup: pinnedLookup(first.address, first.family),
         },
-        resolve,
+        (r) => {
+          signal.removeEventListener("abort", onAbort);
+          resolve(r);
+        },
       );
+      signal.addEventListener("abort", onAbort, { once: true });
+      req.once("upgrade", (_r, socket) => {
+        signal.removeEventListener("abort", onAbort);
+        socket.destroy();
+        req.destroy();
+        reject(new Error("upgrade"));
+      });
       // Node writes the request as soon as the handshake is done, so this is the last point at
       // which "it did not leave" can be said.
       req.once("socket", (socket) => {
@@ -173,7 +186,10 @@ export async function boundedPostWebhook(
           state.sent = true;
         });
       });
-      req.once("error", reject);
+      req.once("error", (e) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(e);
+      });
       req.end(body);
     });
     const status = res.statusCode ?? 0;

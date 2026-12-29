@@ -36,9 +36,16 @@ export interface MonthlyReportRow {
   readonly target: string | null;
   readonly agentName: string;
   readonly policyDecision: "ALLOW" | "REQUIRE_APPROVAL" | "DENY";
-  /** `waiting` only while the action still waits for a person; null when nobody decided. */
-  readonly approval: "approved" | "refused" | "waiting" | null;
+  /**
+   * ADR-027 A2 (F8-2): when a person was needed or decided, the authorization's end state is read
+   * first: `invalidated` or `expired`, whether or not a person had approved. Otherwise the decision;
+   * `waiting` only while the action still waits for a person; null when no person was needed, or
+   * none decided before the request was withdrawn.
+   */
+  readonly approval: "approved" | "refused" | "waiting" | "invalidated" | "expired" | null;
   readonly outcome: "SUCCEEDED" | "FAILED" | "UNKNOWN" | null;
+  /** ADR-027 A2 (F8-1): Levyrail's own check of the outcome, as the receipt states it. */
+  readonly verification: "VERIFIED" | "FAILED" | "UNKNOWN" | "NOT_CHECKED";
   readonly evidenceLevel: string | null;
   /** A person of the org settled an UNKNOWN end. Their note is not read at all. */
   readonly settledByCustomer: boolean;
@@ -96,13 +103,19 @@ export interface MonthlyReport {
   readonly generatedAt: Date;
   readonly totals: {
     readonly proposed: number;
+    /** Approvals still valid at the end: an invalidated or expired one is counted apart. */
     readonly approvedByPerson: number;
+    /** ADR-027 A2: actions whose `approval` is `invalidated`, and `expired`. */
+    readonly invalidated: number;
+    readonly expired: number;
     readonly refusedByPerson: number;
     readonly refusedByPolicy: number;
     readonly succeeded: number;
     readonly failed: number;
     readonly unknown: number;
     readonly inProgress: number;
+    /** ADR-027 A2: a part of `succeeded`, whose own read by Levyrail did not match. */
+    readonly verificationFailed: number;
     readonly succeededByEvidence: {
       readonly verified: number;
       readonly observed: number;
@@ -131,6 +144,26 @@ export interface MonthlyReport {
 }
 
 const MONTH = /^([0-9]{4})-(0[1-9]|1[0-2])$/;
+
+/**
+ * ADR-027 A2 (F8-2): a row's approval. When a person was needed (REQUIRE_APPROVAL) or decided, an
+ * authorization that ended INVALIDATED or EXPIRED is read first, whatever was decided before.
+ * An action no person had to approve reads null, even when its authorization ended so.
+ */
+function approvalOf(r: {
+  readonly policy_decision: string;
+  readonly authorization_status: string;
+  readonly decision: string | null;
+}): MonthlyReportRow["approval"] {
+  const person = r.policy_decision === "REQUIRE_APPROVAL" || r.decision !== null;
+  if (person && r.authorization_status === "INVALIDATED") return "invalidated";
+  if (person && r.authorization_status === "EXPIRED") return "expired";
+  if (r.decision === "approve") return "approved";
+  if (r.decision === "reject") return "refused";
+  if (r.policy_decision === "REQUIRE_APPROVAL" && r.authorization_status === "PENDING")
+    return "waiting";
+  return null;
+}
 const rowsOf = <T>(r: unknown): T[] => (Array.isArray(r) ? (r as T[]) : (r as { rows: T[] }).rows);
 
 /** The actions of the month with their cost state: shared by the totals and the rows. */
@@ -277,15 +310,25 @@ export async function readReportWindow(
   const [t] = rowsOf<Record<string, number | string | boolean>>(
     await tx.execute(sql`
       WITH a AS (
-        SELECT x.* FROM actions x
+        SELECT x.*,
+               -- ADR-027 A2: a person was needed or decided; then the end state is read first.
+               (x.policy_decision = 'REQUIRE_APPROVAL'
+                  OR EXISTS (SELECT 1 FROM approvals p WHERE p.action_id = x.id)) AS person
+          FROM actions x
          WHERE x.org_id = nullif(current_setting('app.org_id', true), '')::uuid
            AND x.created_at >= ${m0}::timestamptz AND x.created_at < ${m1}::timestamptz
            AND NOT x.sandbox
       )
       SELECT now() AS generated_at,
              count(*)::int AS proposed,
-             (SELECT count(*)::int FROM approvals p JOIN a ON a.id = p.action_id WHERE p.decision = 'approve') AS approved,
-             (SELECT count(*)::int FROM approvals p JOIN a ON a.id = p.action_id WHERE p.decision = 'reject') AS refused,
+             (SELECT count(*)::int FROM approvals p JOIN a ON a.id = p.action_id
+               WHERE p.decision = 'approve'
+                 AND a.authorization_status NOT IN ('INVALIDATED', 'EXPIRED')) AS approved,
+             (count(*) FILTER (WHERE person AND authorization_status = 'INVALIDATED'))::int AS invalidated,
+             (count(*) FILTER (WHERE person AND authorization_status = 'EXPIRED'))::int AS expired,
+             (count(*) FILTER (WHERE execution_status = 'SUCCEEDED' AND verification_status = 'FAILED'))::int AS verification_failed,
+             (SELECT count(*)::int FROM approvals p JOIN a ON a.id = p.action_id WHERE p.decision = 'reject'
+                 AND a.authorization_status NOT IN ('INVALIDATED', 'EXPIRED')) AS refused,
              (count(*) FILTER (WHERE policy_decision = 'DENY'))::int AS denied,
              (count(*) FILTER (WHERE execution_status = 'SUCCEEDED'))::int AS succeeded,
              (count(*) FILTER (WHERE execution_status = 'FAILED'))::int AS failed,
@@ -363,6 +406,7 @@ export async function readReportWindow(
     decision: string | null;
     execution_status: string;
     evidence_level: string | null;
+    verification_status: MonthlyReportRow["verification"];
     settled: boolean;
     policy_version: number | null;
     policy_matched_rules: string[] | null;
@@ -382,7 +426,7 @@ export async function readReportWindow(
              (SELECT g.name FROM action_agents g WHERE g.id = a.agent_id) AS agent_name,
              a.policy_decision, a.authorization_status,
              (SELECT p.decision FROM approvals p WHERE p.action_id = a.id) AS decision,
-             a.execution_status, a.evidence_level,
+             a.execution_status, a.evidence_level, a.verification_status,
              EXISTS (SELECT 1 FROM action_events e
                       WHERE e.action_id = a.id AND e.axis = 'execution' AND e.from_status = 'UNKNOWN'
                         AND e.source = 'operator' AND e.actor_kind = 'user') AS settled,
@@ -427,15 +471,9 @@ export async function readReportWindow(
         r.target_kind === "cms_post" ? host(r.base_url) : (r.target_host?.slice(0, 253) ?? null),
       agentName: r.agent_name,
       policyDecision: r.policy_decision,
-      approval:
-        r.decision === "approve"
-          ? "approved"
-          : r.decision === "reject"
-            ? "refused"
-            : r.policy_decision === "REQUIRE_APPROVAL" && r.authorization_status === "PENDING"
-              ? "waiting"
-              : null,
+      approval: approvalOf(r),
       outcome: outcome ?? null,
+      verification: r.verification_status,
       evidenceLevel: r.evidence_level,
       settledByCustomer: r.settled,
       policyVersion: r.policy_version,
@@ -469,12 +507,15 @@ export async function readReportWindow(
     totals: {
       proposed: n("proposed"),
       approvedByPerson: n("approved"),
+      invalidated: n("invalidated"),
+      expired: n("expired"),
       refusedByPerson: n("refused"),
       refusedByPolicy: n("denied"),
       succeeded: n("succeeded"),
       failed: n("failed"),
       unknown: n("unknown"),
       inProgress: n("in_progress"),
+      verificationFailed: n("verification_failed"),
       succeededByEvidence: {
         verified: n("verified"),
         observed: n("observed"),
@@ -511,8 +552,14 @@ export async function readMonthlyReport(
     throw new RangeError("limit must be an integer from 1 to 1000");
   const year = Number(m[1]);
   const month = Number(m[2]);
-  const from = new Date(Date.UTC(year, month - 1, 1));
-  const to = new Date(Date.UTC(year, month, 1));
+  // The database knows no year 0, and the end of 9999-12 has a year of five digits.
+  if (year === 0 || (year === 9999 && month === 12))
+    throw new RangeError("month must be from 0001-01 to 9999-11");
+  // F8-5: `Date.UTC` reads a year of 0 to 99 as 1900 + year, so the year is set on its own.
+  const from = new Date(0);
+  from.setUTCFullYear(year, month - 1, 1);
+  const to = new Date(0);
+  to.setUTCFullYear(year, month, 1);
   const w = await readReportWindow(tx, { from, to, limit: input.limit });
   // The budget is the current month's only, and only when the org has exactly one budget.
   let budget: BudgetReading | null = null;

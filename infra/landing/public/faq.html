@@ -24,7 +24,7 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-title" content="Levyrail" />
     <meta name="application-name" content="Levyrail" />
-    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/styles.css?v=5729ae188e" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -42,7 +42,7 @@
                 "name": "What is Levyrail?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Levyrail is a control layer for AI agents. Before an agent takes a real action (publishing a post, issuing a refund, paying for an API), Levyrail checks it against your rules and, when needed, asks a person to approve. After the action, Levyrail checks the result itself where it can read it back, and issues a receipt that says whether the work was verified or only reported by the agent."
+                  "text": "Levyrail is a control layer for AI agents. Before an agent takes a real action (publishing a post, issuing a refund, paying for an API), Levyrail checks it against your rules and, when needed, asks a person to approve. After the action, Levyrail reads the result at the source where it can and gives a verdict in a receipt: verified, or only reported by the agent."
                 }
               },
               {
@@ -58,7 +58,7 @@
                 "name": "How is it different from other agent approval tools?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Most tools stop at “approve before”. Levyrail also verifies after: where it can read the outcome back, it does so itself, and each receipt says whether the result was verified or only reported by the agent."
+                  "text": "Most tools stop at “approve before”. Levyrail also checks after: it reads the result at the source where it can and gives a verdict in each receipt, verified or only reported by the agent."
                 }
               },
               {
@@ -66,7 +66,7 @@
                 "name": "How does it work?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Your agent connects through MCP or the Python SDK. Each action is proposed to Levyrail, checked against your policy and spending limits, approved in the dashboard when needed, executed with a short-lived token, then verified. A kill switch refuses every new action of an organisation at once and revokes the tokens already issued."
+                  "text": "Your agent connects through MCP or the Python SDK. After your agent acts, Levyrail reads the result at the source where it can and gives a verdict in a signed receipt. If you want a say before it acts, each action is proposed to Levyrail, checked against your policy and spending limits, approved by a person when needed, executed with a short-lived token, then verified where Levyrail can read the result back. A kill switch refuses every new action of an organisation at once and revokes the tokens already issued."
                 }
               },
               {
@@ -122,8 +122,27 @@
         <a class="brand" href="/" aria-label="Levyrail home"
           ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
         >
+        <nav class="nav" aria-label="Sections">
+          <a href="/#connect">Connect</a>
+          <a href="/#demo">How it works</a>
+          <a href="/integrations">Integrations</a>
+          <a href="/#pricing">Pricing</a>
+          <a href="/docs">Docs</a>
+        </nav>
         <div class="top-end">
           <a class="btn btn-p btn-sm" href="/early-access">Get early access</a>
+          <details class="menu-d">
+            <summary class="menu-btn">
+              <span class="menu-icon" aria-hidden="true"></span><span class="menu-text">Menu</span>
+            </summary>
+            <nav class="menu-panel" aria-label="Menu">
+              <a href="/#connect">Connect</a>
+              <a href="/#demo">How it works</a>
+              <a href="/integrations">Integrations</a>
+              <a href="/#pricing">Pricing</a>
+              <a href="/docs">Docs</a>
+            </nav>
+          </details>
         </div>
       </div>
     </header>
@@ -139,9 +158,9 @@
         <p>
           Levyrail is a control layer for AI agents. Before an agent takes a real action (publishing
           a post, issuing a refund, paying for an API), Levyrail checks it against your rules and,
-          when needed, asks a person to approve. After the action, Levyrail checks the result itself
-          where it can read it back, and issues a receipt that says whether the work was verified or
-          only reported by the agent.
+          when needed, asks a person to approve. After the action, Levyrail reads the result at the
+          source where it can and gives a verdict in a receipt: verified, or only reported by the
+          agent.
         </p>
         <h2 id="q2">Who is it for?</h2>
         <p>
@@ -150,15 +169,17 @@
         </p>
         <h2 id="q3">How is it different from other agent approval tools?</h2>
         <p>
-          Most tools stop at “approve before”. Levyrail also verifies after: where it can read the
-          outcome back, it does so itself, and each receipt says whether the result was verified or
-          only reported by the agent.
+          Most tools stop at “approve before”. Levyrail also checks after: it reads the result at
+          the source where it can and gives a verdict in each receipt, verified or only reported by
+          the agent.
         </p>
         <h2 id="q4">How does it work?</h2>
         <p>
-          Your agent connects through MCP or the Python SDK. Each action is proposed to Levyrail,
-          checked against your policy and spending limits, approved in the dashboard when needed,
-          executed with a short-lived token, then verified. A kill switch refuses every new action
+          Your agent connects through MCP or the Python SDK. After your agent acts, Levyrail reads
+          the result at the source where it can and gives a verdict in a signed receipt. If you want
+          a say before it acts, each action is proposed to Levyrail, checked against your policy and
+          spending limits, approved by a person when needed, executed with a short-lived token, then
+          verified where Levyrail can read the result back. A kill switch refuses every new action
           of an organisation at once and revokes the tokens already issued.
         </p>
         <h2 id="q5">Where is my data?</h2>
@@ -196,54 +217,76 @@
 
     <footer>
       <div class="wrap">
-        <div class="about">
-          <a class="brand" href="/"
-            ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
-          >
-          <p>Trust your agents. Verify their work.</p>
-          <p><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
-        </div>
-        <div>
-          <h2>Product</h2>
-          <ul>
-            <li><a href="/#how">How it works</a></li>
-            <li><a href="/#demo">Demo</a></li>
-            <li><a href="/#pricing">Pricing</a></li>
-            <li><a href="/integrations">Integrations</a></li>
-            <li><a href="/docs">Docs</a></li>
-            <li><a href="/faq">FAQ</a></li>
-            <li><a href="/early-access">Get early access</a></li>
-          </ul>
-        </div>
-        <div>
-          <h2>Company</h2>
-          <ul>
-            <li><a href="/about">About</a></li>
-            <li><a href="/contact">Contact</a></li>
-          </ul>
-        </div>
-        <div>
-          <h2>Learn</h2>
-          <ul>
-            <li><a href="/how-it-works">How Levyrail works</a></li>
-            <li><a href="/levyrail-vs-approval-tools">vs approval tools</a></li>
-            <li><a href="/approve-ai-agent-actions">Approve actions</a></li>
-            <li><a href="/verify-ai-agent-actions">Verify results</a></li>
-            <li><a href="/ai-agents-wordpress">WordPress agents</a></li>
-            <li><a href="/mcp-agent-approval">MCP approval</a></li>
-          </ul>
+        <div class="f-cols">
+          <div>
+            <h2>Product</h2>
+            <ul>
+              <li><a href="/#pricing">Pricing</a></li>
+              <li><a href="/integrations">Integrations</a></li>
+              <li><a href="/compare">Compare</a></li>
+              <li><a href="/faq">FAQ</a></li>
+              <li><a href="/early-access">Get early access</a></li>
+            </ul>
+          </div>
+          <div>
+            <h2>Features</h2>
+            <ul>
+              <li><a href="/#connect">Connect agents</a></li>
+              <li><a href="/#demo">Checks at the source</a></li>
+              <li><a href="/#receipt">Receipts</a></li>
+              <li><a href="/#proof">Proof outside us</a></li>
+              <li><a href="/#how">Rules and approvals</a></li>
+            </ul>
+          </div>
+          <div>
+            <h2>Developers</h2>
+            <ul>
+              <li><a href="/docs">Docs</a></li>
+              <li><a href="/docs-quickstart">Quickstart</a></li>
+              <li><a href="/docs-api">API</a></li>
+              <li><a href="/docs-mcp">MCP server</a></li>
+              <li><a href="/docs-python">Python SDK</a></li>
+            </ul>
+          </div>
+          <div>
+            <h2>Learn</h2>
+            <ul>
+              <li><a href="/how-it-works">How Levyrail works</a></li>
+              <li><a href="/levyrail-vs-approval-tools">vs approval tools</a></li>
+              <li><a href="/approve-ai-agent-actions">Approve actions</a></li>
+              <li><a href="/verify-ai-agent-actions">Verify results</a></li>
+              <li><a href="/ai-agents-wordpress">WordPress agents</a></li>
+              <li><a href="/mcp-agent-approval">MCP approval</a></li>
+            </ul>
+          </div>
+          <div>
+            <h2>Company</h2>
+            <ul>
+              <li><a href="/about">About</a></li>
+              <li><a href="/contact">Contact</a></li>
+              <li><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></li>
+            </ul>
+          </div>
+          <div>
+            <h2>Legal</h2>
+            <ul>
+              <li><a href="/privacy">Privacy</a></li>
+              <li><a href="/terms">Terms</a></li>
+              <li><a href="/security">Security</a></li>
+            </ul>
+          </div>
         </div>
         <div class="f-base">
-          <ul class="f-legal">
-            <li><a href="/privacy">Privacy</a></li>
-            <li><a href="/terms">Terms</a></li>
-            <li><a href="/security">Security</a></li>
-            <li><a href="/status">Status</a></li>
-          </ul>
+          <p class="f-mark">
+            <a class="brand" href="/"
+              ><img src="/logo.svg" alt="" width="20" height="20" />Levyrail</a
+            ><span>© 2026 Levyrail</span>
+          </p>
+          <p class="f-tag">Trust your agents. Verify their work.</p>
+          <p class="f-status"><a href="/status">Status</a></p>
           <p class="fine">
             Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
           </p>
-          <p class="fine">© 2026 Levyrail</p>
         </div>
       </div>
     </footer>

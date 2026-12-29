@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { EmailIn } from "./auth.js";
+import { EmailIn } from "./email.js";
 
 /**
  * The public numbers and the plan reservation of ADR-022 (docs/api-spec-v1.md §6.6c). Both routes

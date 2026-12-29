@@ -1,5 +1,5 @@
 // The comparison of a signed payload with the receipt a reader is shown (ADR-018 §6 "Against a
-// shown receipt", amended by #1388). It reads only the fields listed there, from either receipt
+// shown receipt", as amended). It reads only the fields listed there, from either receipt
 // shape, and names every field that differs. Off-line and pure: no network, no clock.
 import { SIGNED_RECEIPT_V2, type SignedCheck, type SignedReceiptPayload } from "./payload.js";
 
@@ -146,8 +146,9 @@ const privateChecksMatch = (receipt: unknown, checks: readonly SignedCheck[]): b
 /** Each passing check the public receipt shows must be in the payload; the payload may hold more. */
 const publicChecksMatch = (receipt: unknown, checks: readonly SignedCheck[]): boolean => {
   const shown = at(receipt, "verification", "checks");
-  if (shown === undefined) return true;
-  if (!Array.isArray(shown)) return false;
+  // A public receipt shows at least one passing check (spec §6.6): a page with no list, or an empty
+  // one, names no check the signature covers.
+  if (!Array.isArray(shown) || shown.length === 0) return false;
   const want = new Set(signedKeys(checks));
   return shown.every((c) => {
     const k = checkKey(at(c, "check"), at(c, "result"), at(c, "checked_at"));
@@ -183,11 +184,15 @@ export const compareReceipt = (
   differ("undoes", sameUndoes(undoes, at(receipt, "undoes")));
 
   const execution = at(receipt, "execution");
-  // A public receipt shows its execution and verification status exactly for a managed
-  // `cms.publish_post` (spec §6.6); on that type they must be there, so leaving them out cannot
-  // hide a signed `FAILED`. A private receipt always shows both.
-  const cms = at(receipt, "type") === "cms.publish_post";
-  const showsExecution = !isPublic || cms || execution !== undefined;
+  const shownLevel = at(receipt, "verification", "evidence_level");
+  // A public receipt shows its statuses for a managed `cms.publish_post` (spec §6.6); a private
+  // receipt always shows both.
+  const cmsPost = at(receipt, "type") === "cms.publish_post";
+  // A connector receipt (it shows `provider` or `evidence_level`, ADR-037 §3) shows its
+  // verification status, and its execution only once the action finished: the verification status
+  // must be there (ADR-018 §6, as amended), the execution is compared when shown.
+  const connector = isPublic && (at(receipt, "provider") !== undefined || shownLevel !== undefined);
+  const showsExecution = !isPublic || cmsPost || execution !== undefined;
   const final = payload.execution.status === "SUCCEEDED" || payload.execution.status === "FAILED";
   if (showsExecution && (options?.fixedOnly !== true || final)) {
     differ("execution.status", at(execution, "status") === payload.execution.status);
@@ -199,10 +204,19 @@ export const compareReceipt = (
   if (options?.fixedOnly !== true) {
     const v = payload.verification;
     const status = at(receipt, "verification", "status");
-    const showsStatus = !isPublic || cms || status !== undefined;
+    // A signed status that is not VERIFIED must be shown (ADR-018 §6): otherwise a page
+    // that drops `provider`, the level and the status together would match a signed FAILED,
+    // UNKNOWN or NOT_CHECKED on its passing checks alone. The API publishes a public receipt only
+    // for a VERIFIED action, so no honest page changes.
+    const showsStatus =
+      !isPublic || cmsPost || connector || v.status !== "VERIFIED" || status !== undefined;
     if (showsStatus) differ("verification.status", status === v.status);
+    // The private receipt shows the level at its top; the public one inside `verification`, and
+    // only on a connector receipt: whenever it is shown, it is compared.
     if (!isPublic)
       differ("verification.evidence_level", at(receipt, "evidence_level") === v.evidence_level);
+    else if (shownLevel !== undefined)
+      differ("verification.evidence_level", shownLevel === v.evidence_level);
     differ(
       "verification.checks",
       isPublic ? publicChecksMatch(receipt, v.checks) : privateChecksMatch(receipt, v.checks),

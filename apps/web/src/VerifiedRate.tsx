@@ -74,7 +74,26 @@ interface View {
 /** The table's columns; the rate line names the period the rows were read for. */
 const columns = (days: number): readonly Column<AgentRate>[] => [
   { key: "agent", header: "Agent", cell: nameOf },
-  { key: "rate", header: "Verified rate", cell: (a) => rateLine(a, days) },
+  {
+    key: "rate",
+    header: "Verified rate",
+    // The served rate drawn as a small bar beside its words (web-v3, coordinator 8113982825
+    // item 3); the words stay the rate's only text (ADR-016 §2.6: never a bare percentage).
+    cell: (a) => (
+      <span className="vr-rate">
+        {a.verified_rate_bp !== null && (
+          <span className="vr-rate-bar" aria-hidden="true">
+            <span
+              style={{
+                width: `${String(Math.min(10000, Math.max(0, a.verified_rate_bp)) / 100)}%`,
+              }}
+            />
+          </span>
+        )}
+        <span>{rateLine(a, days)}</span>
+      </span>
+    ),
+  },
   {
     key: "all",
     header: "All outcomes",
@@ -151,12 +170,19 @@ export function VerifiedRate({
     <section className="verified-rate-page">
       <PageHeader title="Verified rate" titleId="verified-rate-title" />
       <div className="verified-rate-intro">
-        <p>
-          For each agent: how many of its finished actions an independent read confirmed. Denied,
-          rejected, invalidated and lapsed actions are the controls working and do not count against
-          an agent; actions still in progress and sandbox actions are not counted. Not checked and
-          unknown outcomes count as not verified.
+        {/* One sentence up front, the rest word for word one press away; the claim it is not
+            stays in view (web-v3, coordinator 8113982825 item 3). */}
+        <p className="v3-lead">
+          For each agent: how many of its finished actions an independent read confirmed.
         </p>
+        <details className="v3-more">
+          <summary>How the rate is counted</summary>
+          <p>
+            Denied, rejected, invalidated and lapsed actions are the controls working and do not
+            count against an agent; actions still in progress and sandbox actions are not counted.
+            Not checked and unknown outcomes count as not verified.
+          </p>
+        </details>
         <p>This is not a guarantee, a certification or a compliance claim.</p>
       </div>
       <Card

@@ -13,6 +13,7 @@ import {
 } from "@levyrail/contracts/api";
 import {
   type AgencyConfirmationRefusal,
+  ConfirmationDbError,
   type ConfirmationReceiptKind,
   type Db,
   type VerifiedApiKey,
@@ -35,6 +36,8 @@ import { signedInGate } from "./signed-in.js";
 
 const MAX_BODY = 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** A lock or statement timeout, or a serialisation failure: nothing was written, try again. */
+const BUSY = new Set(["55P03", "57014", "40001", "40P01"]);
 const NO_STORE = { "Cache-Control": "no-store" } as const;
 
 /** Whether the credential may read the receipt (spec §1.4): an agent key its own agent's, a person the org's. */
@@ -100,11 +103,27 @@ async function listOf(
   });
 }
 
+/** `rate_limited` (the limits of 0195, over 24 hours): late, but never early. */
+const CONFIRM_RETRY_AFTER_SECONDS = 86_400;
+
 /** The answer of a refusal of the database; `not_found` is the generic 404 of every other id. */
-const refusal = (c: Context<Env>, why: AgencyConfirmationRefusal): Response =>
-  why === "not_found"
-    ? notFound()
-    : problemResponse(c, why, why === "insufficient_role" ? { required_role: "approver" } : {});
+function refusal(c: Context<Env>, why: AgencyConfirmationRefusal): Response {
+  if (why === "not_found") return notFound();
+  if (why === "rate_limited")
+    return problemResponse(c, why, {}, { "Retry-After": String(CONFIRM_RETRY_AFTER_SECONDS) });
+  return problemResponse(c, why, why === "insufficient_role" ? { required_role: "approver" } : {});
+}
+
+/** What `run` gives, or `503` when the database is busy; any other failure is thrown on. */
+async function orBusy<T>(c: Context<Env>, run: () => Promise<T>): Promise<T | Response> {
+  try {
+    return await run();
+  } catch (e) {
+    if (e instanceof ConfirmationDbError && e.code !== undefined && BUSY.has(e.code))
+      return problemResponse(c, "service_unavailable", {}, { "Retry-After": "1" });
+    throw e;
+  }
+}
 
 /** `GET …/confirmations` of one kind, for a credential whose scope is checked. */
 async function answerList(
@@ -134,12 +153,15 @@ async function answerConfirm(
   const { orgId, userId } = session;
   // Who is not of the agency is told so before the id and the body are read (ADR-034 §3.2). The
   // database answers that before it looks for a receipt, so it is asked about an id that no receipt has.
-  const person = await withOrg(deps.db, orgId, async (tx) => {
-    const none = { userId, kind, receiptId: randomUUID(), withdraws: null };
-    const { outcome } = await confirmReceiptAsAgency(tx, none);
-    if (outcome === "recorded") throw new Error("a confirmation of an unknown receipt");
-    return outcome;
-  });
+  const person = await orBusy(c, () =>
+    withOrg(deps.db, orgId, async (tx) => {
+      const none = { userId, kind, receiptId: randomUUID(), withdraws: null };
+      const { outcome } = await confirmReceiptAsAgency(tx, none);
+      if (outcome === "recorded") throw new Error("a confirmation of an unknown receipt");
+      return outcome;
+    }),
+  );
+  if (person instanceof Response) return person;
   if (person !== "not_found") return refusal(c, person);
 
   const tooLarge = () => problemResponse(c, "validation_failed", { detail: "body too large" });
@@ -159,9 +181,12 @@ async function answerConfirm(
   // Another org's receipt, an unknown one and a malformed id are the same generic 404.
   if (!UUID.test(receiptId)) return notFound();
   // The role and the agency membership are read again here, in the transaction that writes.
-  const said = await withOrg(deps.db, orgId, (tx) =>
-    confirmReceiptAsAgency(tx, { userId, kind, receiptId, withdraws }),
+  const said = await orBusy(c, () =>
+    withOrg(deps.db, orgId, (tx) =>
+      confirmReceiptAsAgency(tx, { userId, kind, receiptId, withdraws }),
+    ),
   );
+  if (said instanceof Response) return said;
   if (said.outcome !== "recorded") return refusal(c, said.outcome);
   const body = ConfirmationV1.parse({
     id: said.confirmationId,

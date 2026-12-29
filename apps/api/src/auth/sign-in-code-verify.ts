@@ -5,7 +5,7 @@ import { z } from "zod";
 import { verifySignInCode } from "@levyrail/db";
 import type { Context, Hono } from "hono";
 import { readBounded } from "../routes/actions.js";
-import { clientIp, keyedHash, normalizeEmail } from "./identity.js";
+import { keyedHash, normalizeEmail } from "./identity.js";
 import {
   HOUR,
   MAX_BODY,
@@ -16,11 +16,19 @@ import {
   signInErrorResponse,
   unavailable,
 } from "./magic-link-verify.js";
-import { createCounter, ipSubject, nodeSocketAddress, positiveInt, tooMany } from "./rate-limit.js";
+import {
+  createCounter,
+  ipSubject,
+  ipSubjectHash,
+  nodeSocketAddress,
+  positiveInt,
+  tooMany,
+} from "./rate-limit.js";
 import { isSignInCode, signInCodeHmac } from "./sign-in-code.js";
 import { newSessionSecret } from "./session-cookie.js";
 import { SESSION_TTL_SECONDS } from "./session.js";
 import type { SignInCodeCounter } from "../signin-code-counter.js";
+import { requestClientIp } from "./request-address.js";
 
 /** The body: exactly an address and a code, nothing else (a tenant or a user in it is refused). */
 const SignInCodeVerifyRequest = z.strictObject({ email: z.string(), code: z.string() });
@@ -87,7 +95,12 @@ export function registerSignInCodeVerify(
     if (!isSignInCode(parsed.data.code)) return badRequest("code must be six digits");
     const code = parsed.data.code;
 
-    const ip = clientIp(c.req.header("X-Forwarded-For"), socketAddress(c), hops);
+    const ip = requestClientIp(c, {
+      source: deps.clientAddress,
+      hops,
+      socketAddress: socketAddress(c),
+      logger: deps.logger,
+    });
     if (ip === null) {
       deps.logger?.error("sign-in code verify: client address unavailable");
       return unavailable();
@@ -112,7 +125,7 @@ export function registerSignInCodeVerify(
             codeHmac: signInCodeHmac(deps.sessionSecret, email, code),
             addressHmac: keyedHash(deps.ipHashKey, "email", email),
             sessionSecretHash: secretHash,
-            ipHmac: keyedHash(deps.ipHashKey, "ip", ip),
+            ipHmac: ipSubjectHash(deps.ipHashKey, ip),
             sessionTtlSeconds: SESSION_TTL_SECONDS,
             signupsPerIpDay: signupsOpen ? deps.signupsPerIpDay : 0,
             budgetLimitMicros: deps.freeBudgetMicros,

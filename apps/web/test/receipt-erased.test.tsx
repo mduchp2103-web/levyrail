@@ -90,7 +90,7 @@ describe("receipt page of an erased action", () => {
     expect(document.body.textContent).not.toMatch(/erased/i);
     expect(document.body.textContent).not.toMatch(/\bnull\b/);
     verification.getByText("No evidence is stored for this check.");
-    expect(document.body.textContent).not.toMatch(/Verified: Levyrail read the result itself/);
+    expect(document.body.textContent).not.toMatch(/Verified: Levyrail read the target itself/);
   });
 
   it("an erased_at of null reads like an absent one (an action that was not erased)", async () => {
@@ -139,7 +139,7 @@ describe("what counts as erased (one rule, erasedAtOf)", () => {
     );
     await screen.findByRole("region", { name: "Execution" });
     region("Verification").getByText("Outcome unknown");
-    expect(document.body.textContent).not.toMatch(/Verified: Levyrail read the result itself/);
+    expect(document.body.textContent).not.toMatch(/Verified: Levyrail read the target itself/);
     expect(document.body.textContent).not.toMatch(/was erased/);
   });
 });
@@ -162,6 +162,6 @@ describe("action detail of an erased action", () => {
     cleanup();
     render(<ActionDetail api={detail(verifiedWith(undefined))} id={ACTION_A1} />);
     await screen.findByText("Verification");
-    expect(document.body.textContent).not.toMatch(/Verified: Levyrail read the result itself/);
+    expect(document.body.textContent).not.toMatch(/Verified: Levyrail read the target itself/);
   });
 });

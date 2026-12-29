@@ -11,6 +11,7 @@
  */
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { createClient } from "@levyrail/sdk";
+import { BODY_TIMEOUT_MS, createBodyBudget, type BodyHold } from "./body-budget.js";
 import {
   CALL_LIMITS,
   ConfigError,
@@ -18,6 +19,7 @@ import {
   verifyOffered,
   type VerifyMode,
 } from "./config.js";
+import { createKeyGate } from "./key-gate.js";
 import { DEFAULT_RATE, clientAddress, createRateLimiter, type RateConfig } from "./rate-limit.js";
 import { confirmationsOffered, createServer, verificationsOffered } from "./server.js";
 
@@ -90,7 +92,20 @@ export interface HttpConfig {
   readonly port: number;
   /** `LEVYRAIL_MCP_VERIFY` (config.ts `verifyModeOf`); absent means `auto`. */
   readonly verify?: VerifyMode;
+  /**
+   * `LEVYRAIL_MCP_FORWARD_SECRET` (ADR-005 §13 item 6): with it, every API call made for a user
+   * carries `X-Levyrail-Mcp-Secret` and `X-Levyrail-Client-Address` (the address this entry counted),
+   * so the API counts that user's address, not the MCP's egress. Absent: neither header is sent.
+   */
+  readonly forwardSecret?: string;
 }
+
+/**
+ * 32 or more visible ASCII characters, the API's rule with no cap of its own (ADR-005 §13 item 6).
+ * The header names are the API's `MCP_SECRET_HEADER` and `FORWARDED_ADDRESS_HEADER`: a rename on
+ * one side puts every MCP user back in the egress bucket, so change both together.
+ */
+const FORWARD_SECRET_SHAPE = /^[\x21-\x7E]{32,}$/;
 
 /** The environment only. No key is read: this entry holds none. */
 export function loadHttpConfig(env: Readonly<Record<string, string | undefined>>): HttpConfig {
@@ -112,10 +127,39 @@ export function loadHttpConfig(env: Readonly<Record<string, string | undefined>>
     .map((o) => o.trim())
     .filter((o) => o !== "");
   const verify = verifyModeOf(env);
+  const secret = env.LEVYRAIL_MCP_FORWARD_SECRET ?? "";
+  if (secret !== "" && !FORWARD_SECRET_SHAPE.test(secret))
+    // the name, never the value
+    throw new ConfigError(
+      "LEVYRAIL_MCP_FORWARD_SECRET must be 32 or more visible ASCII characters (no spaces)",
+    );
   // only when the variable says on or off: an absent mode is `auto`, as before
-  return verify === "auto"
-    ? { baseUrl, allowedOrigins, port }
-    : { baseUrl, allowedOrigins, port, verify };
+  return {
+    baseUrl,
+    allowedOrigins,
+    port,
+    ...(verify === "auto" ? {} : { verify }),
+    ...(secret === "" ? {} : { forwardSecret: secret }),
+  };
+}
+
+/**
+ * The `fetch` of one request's client with the two headers of ADR-005 §13 item 6 added, or `send`
+ * itself when there is no secret or no address. Only the SDK's calls to `LEVYRAIL_API_URL` go
+ * through it; the caller's own headers never reach the API (the SDK builds every header it sends).
+ */
+function naming(
+  send: typeof fetch,
+  secret: string | undefined,
+  address: string | null,
+): typeof fetch {
+  if (secret === undefined || address === null) return send;
+  return (input, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set("x-levyrail-mcp-secret", secret);
+    headers.set("x-levyrail-client-address", address);
+    return send(input, { ...init, headers });
+  };
 }
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}): Response =>
@@ -135,25 +179,59 @@ function bearer(req: Request): string | null {
   return m?.[1] ?? null;
 }
 
-/** The body as text, or `null` when it is over the limit; it stops reading as soon as it is. */
-async function readBody(req: Request): Promise<string | null> {
+/** Why a body was not read. A connection whose body is still arriving is closed. */
+const UNREAD = {
+  body_too_large: { status: 413, headers: {} },
+  body_timeout: { status: 408, headers: { connection: "close" } },
+  too_many_bodies: { status: 503, headers: { connection: "close", "retry-after": "1" } },
+} as const;
+
+/**
+ * The body as text, or why not: over the limit, not whole in `timeoutMs`, or more than `hold` lets
+ * this process keep. It stops reading as soon as it is known. The bytes stay counted in `hold` until
+ * the caller releases it.
+ */
+async function readBody(
+  req: Request,
+  hold: BodyHold,
+  timeoutMs: number,
+): Promise<{ text: string } | { refused: keyof typeof UNREAD }> {
   const declared = Number(req.headers.get("content-length") ?? "0");
-  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) return null;
-  if (req.body === null) return "";
+  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) return { refused: "body_too_large" };
+  if (req.body === null) return { text: "" };
   const reader = req.body.getReader();
-  const chunks: Uint8Array[] = [];
+  // one buffer that grows, and one signal: a caller may cut a body into pieces of one byte, so nothing is
+  // kept for a piece (neither the piece nor a listener on a promise)
+  let buffer = Buffer.alloc(0);
   let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > MAX_BODY_BYTES) {
-      await reader.cancel();
-      return null;
+  const late = new AbortController();
+  const timer = setTimeout(() => {
+    late.abort();
+    void reader.cancel().catch(() => undefined);
+  }, timeoutMs);
+  try {
+    for (;;) {
+      const got = await reader.read();
+      if (late.signal.aborted) return { refused: "body_timeout" };
+      if (got.done) break;
+      const end = size + got.value.byteLength;
+      if (end > MAX_BODY_BYTES) {
+        reader.releaseLock(); // not cancelled, which would end the connection: the listener reads it away
+        return { refused: "body_too_large" };
+      }
+      if (!hold.take(got.value.byteLength)) return { refused: "too_many_bodies" };
+      if (end > buffer.byteLength) {
+        const wider = Buffer.allocUnsafe(Math.min(MAX_BODY_BYTES, Math.max(end, 2 * size, 1024)));
+        buffer.copy(wider, 0, 0, size);
+        buffer = wider;
+      }
+      buffer.set(got.value, size);
+      size = end;
     }
-    chunks.push(value);
+  } finally {
+    clearTimeout(timer);
   }
-  return Buffer.concat(chunks).toString("utf8");
+  return { text: buffer.toString("utf8", 0, size) };
 }
 
 export interface HandlerOptions {
@@ -161,6 +239,8 @@ export interface HandlerOptions {
   readonly rate?: RateConfig;
   /** The clock of the limits, for a test that must not wait. */
   readonly now?: () => number;
+  /** How long a body may take to arrive (default: `BODY_TIMEOUT_MS`), for a test that must not wait. */
+  readonly bodyTimeoutMs?: number;
 }
 
 /** What the listener knows about the connection and a `Request` does not carry. */
@@ -174,6 +254,9 @@ export function createHttpHandler(
 ): (req: Request, connection?: ConnectionInfo) => Promise<Response> {
   const rate = options.rate ?? DEFAULT_RATE;
   const limiter = createRateLimiter(rate, options.now);
+  // keys the API has not accepted yet spend only a fixed share of its budget
+  const gate = createKeyGate(rate, options.now);
+  const bodies = createBodyBudget();
   const serveConfirmations = remembered(
     () => confirmationsOffered(config.baseUrl),
     options.now ?? Date.now,
@@ -194,20 +277,38 @@ export function createHttpHandler(
 
     const apiKey = bearer(req);
     // before anything is read or forwarded: one tenant's burst must not refuse another's calls
-    const wait = limiter.check({
-      key: apiKey,
-      address: clientAddress(
-        req.headers.get("x-forwarded-for"),
-        connection.remoteAddress,
-        rate.trustedProxyHops,
-      ),
-    });
+    const address = clientAddress(
+      req.headers.get("x-forwarded-for"),
+      connection.remoteAddress,
+      rate.trustedProxyHops,
+    );
+    const accepted = apiKey !== null && gate.proven(apiKey);
+    const wait = limiter.check({ key: apiKey, address, accepted });
     if (wait > 0) return json(429, { error: "rate_limited" }, { "retry-after": String(wait) });
     if (apiKey === null)
       return json(401, { error: "missing_key" }, { "www-authenticate": 'Bearer realm="levyrail"' });
 
-    const text = await readBody(req);
-    if (text === null) return json(413, { error: "body_too_large" });
+    // the body counts as held until the answer is there, whatever the answer is
+    const hold = bodies.open(address);
+    try {
+      return await answer(req, apiKey, address, hold);
+    } finally {
+      hold.release();
+    }
+  };
+
+  async function answer(
+    req: Request,
+    apiKey: string,
+    address: string | null,
+    hold: BodyHold,
+  ): Promise<Response> {
+    const body = await readBody(req, hold, options.bodyTimeoutMs ?? BODY_TIMEOUT_MS);
+    if ("refused" in body) {
+      const { status, headers } = UNREAD[body.refused];
+      return json(status, { error: body.refused }, headers);
+    }
+    const { text } = body;
     let parsed: unknown;
     try {
       parsed = JSON.parse(text);
@@ -221,7 +322,12 @@ export function createHttpHandler(
 
     try {
       // built per request, from this request's key, and dropped below: nothing of a key is kept
-      const client = createClient({ apiKey, baseUrl: config.baseUrl, ...CALL_LIMITS });
+      const client = createClient({
+        apiKey,
+        baseUrl: config.baseUrl,
+        ...CALL_LIMITS,
+        fetch: naming(gate.fetchFor(apiKey, address), config.forwardSecret, address),
+      });
       // verify is offered only once the API serves verifications (ADR-032; rule 10), unless
       // LEVYRAIL_MCP_VERIFY says on or off
       const [verify, confirmations] = await Promise.all([
@@ -242,5 +348,5 @@ export function createHttpHandler(
       // nothing from the cause is passed on: it could carry the key
       return rpcError(500, -32603, "internal error");
     }
-  };
+  }
 }

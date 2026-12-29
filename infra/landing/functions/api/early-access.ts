@@ -16,6 +16,8 @@ export interface Env {
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
+/** The action a widget of this form may name (F13-30). */
+const ACTION = "early-access";
 const TURNSTILE_VERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 const RESEND_SEND = "https://api.resend.com/emails";
 const DEFAULT_ADDRESS = "dev@levyrail.com";
@@ -40,7 +42,7 @@ const CONFIRM = {
 
 /**
  * Where the request came from, for the team's email only: the utm_source of the page that sent the
- * form if it has one, else that page's address. Read from the Referer header the browser already
+ * form if it has one, else that page's address without its query. Read from the Referer header the browser already
  * sends; no cookie, no new tracking. One line, at most 200 characters.
  */
 export function source(request: Request): string {
@@ -50,10 +52,46 @@ export function source(request: Request): string {
   try {
     utm = new URL(referer).searchParams.get("utm_source");
   } catch {
-    // not a URL: show it as it came
+    // not a URL: pageOf cuts it at its query or fragment
   }
-  const value = utm !== null && utm.trim() !== "" ? `utm_source=${utm}` : referer;
-  return value.replace(/[\r\n]+/g, " ").slice(0, 200);
+  // Without a utm_source only the page is named, never its query or fragment: a query string can
+  // carry a token or another person's address (R8-7). Text that is not a URL is cut at its first ? or #.
+  const value = utm !== null && utm.trim() !== "" ? `utm_source=${utm}` : pageOf(referer);
+  return value.replace(/[\p{Cc}\u2028\u2029]+/gu, " ").slice(0, 200);
+}
+
+/**
+ * The address of a page without its query or fragment (R8-7). A scheme other than http(s) is named
+ * by its scheme only. Text that is not a URL is cut at its first "?" or "#".
+ */
+function pageOf(referer: string): string {
+  try {
+    const u = new URL(referer);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return u.protocol;
+    return `${u.origin}${u.pathname}`;
+  } catch {
+    return referer.replace(/[?#].*$/s, "");
+  }
+}
+
+/**
+ * What Turnstile says about the token (F13-30): a token solved on another host, or for another
+ * form, is refused. A real answer always carries the host name; an answer with none (the merged
+ * tests stub `{ success: true }`) is not refused here, so a missing field is not what the check
+ * stands on. A widget without an action reports an empty one.
+ */
+export function tokenIsOurs(
+  verdict: { hostname?: unknown; action?: unknown },
+  request: Request,
+): boolean {
+  const host = verdict.hostname;
+  if (
+    host !== undefined &&
+    (typeof host !== "string" || host.toLowerCase() !== new URL(request.url).hostname.toLowerCase())
+  )
+    return false;
+  const action = verdict.action;
+  return action === undefined || action === "" || action === ACTION;
 }
 
 function redirect(request: Request, path: string): Response {
@@ -124,8 +162,14 @@ export async function handleEarlyAccess(
     const ip = request.headers.get("CF-Connecting-IP");
     if (ip !== null) check.set("remoteip", ip);
     const verdict = await fetchImpl(TURNSTILE_VERIFY, { method: "POST", body: check });
-    const body = (await verdict.json()) as { success?: unknown };
+    const body = (await verdict.json()) as {
+      success?: unknown;
+      hostname?: unknown;
+      action?: unknown;
+    };
     if (body.success !== true) return fail();
+    // F13-30: a token solved on another site (or for another form) is not ours.
+    if (!tokenIsOurs(body, request)) return fail();
 
     const sent = await sendMail(fetchImpl, resendKey, {
       from,
