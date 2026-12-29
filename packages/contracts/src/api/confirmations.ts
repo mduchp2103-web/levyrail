@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { EmailIn } from "./auth.js";
+import { EmailIn } from "./email.js";
 import { ActionTypeName } from "./delegated.js";
 import { OutRfc3339, Uuid, freeText } from "./common.js";
 import { ConfirmationAnchor } from "./receipt-anchor.js";
@@ -191,8 +191,7 @@ export type ConfirmationList = z.infer<typeof ConfirmationList>;
 
 /**
  * One confirmation on a public receipt whose `signatures` is `[]` (`host_private`, ADR-037 §4): its
- * state only, never a JWS or an anchor entry. Not on `PublicReceiptV1` yet: the public receipt's
- * `confirmations` field comes with its own contract.
+ * state only, never a JWS or an anchor entry, as `PublicReceiptV1.confirmations` carries it.
  */
 export const PublicConfirmation = z
   .object({

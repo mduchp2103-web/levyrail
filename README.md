@@ -1,6 +1,6 @@
 # Levyrail
 
-**Approve what your AI agents do before they act, and get a receipt of what they did after, verified where Levyrail can read the result back.**
+**Get a receipt of what your AI agents did, and approve what matters before they act. What they did is verified where Levyrail can read the result back.**
 
 Levyrail is a control layer for AI agents. An agent proposes an action (publish a post, call a paid
 API, issue a refund). Your policy decides, and a person approves the exact version when needed. The
@@ -33,7 +33,7 @@ dashboard. Three ways in:
   [quickstart](docs/integrations/quickstart.md) (`curl`, from proposal to receipt).
 - **MCP server.** Seven tools for an MCP client: `propose_action`, `check_budget`, `get_receipt`,
   `report_result`, `undo_action` (proposes the undo of an action that succeeded; a person must
-  approve it), and `get_action` and `list_actions`, which only read. Three more tools check results when they are switched on: `verify`, `get_verification` and `get_confirmations`. None of them
+  approve it), and `get_action` and `list_actions`, which only read. Three more tools work when they are switched on: `verify` and `get_verification` check results; `get_confirmations` reads your client's confirmations of a receipt. None of them
   approves: a person does. See
   [docs/integrations/mcp-server.md](docs/integrations/mcp-server.md).
 - **Python SDK.** Typed calls, standard library only, Python 3.10 or later. Not on PyPI yet; until

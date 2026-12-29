@@ -2,7 +2,7 @@
 -- org's earlier backlog (its in-flight cap, 20, is the worker's batch) filled every batch and another
 -- org's event waited backlog/20 passes. It now takes them round robin across orgs, the org served
 -- least recently first (ADR-028 §2.5 as amended in this PR). The body of 0134
--- otherwise, with the lines marked 0203; owner, grants and the wrapper stay (REPLACE, same signature).
+-- otherwise, with the lines marked 0206; owner, grants and the wrapper stay (REPLACE, same signature).
 CREATE OR REPLACE FUNCTION claim_due_deliveries_at(p_limit integer, p_now timestamptz)
 RETURNS TABLE (delivery_id uuid, org_id uuid, outbox_event_id uuid, endpoint_id uuid, seq integer, attempt integer)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
@@ -65,7 +65,7 @@ BEGIN
       ON CONFLICT ON CONSTRAINT outbox_deliveries_event_endpoint_seq_key DO NOTHING;
   END LOOP;
 
-  -- 3. Claim, round robin across orgs (0203), in due order within each. First the orgs that have a candidate are locked, one
+  -- 3. Claim, round robin across orgs (0206), in due order within each. First the orgs that have a candidate are locked, one
   --    advisory lock each, in the order of their ids, so two claims never wait for each other in
   --    different orders; the cap is then counted under that lock. Each org's candidates are cut to
   --    what it may still take (the filter is before the page limit), and the exact count is taken
@@ -82,7 +82,7 @@ BEGIN
     PERFORM pg_advisory_xact_lock(hashtextextended('outbox_deliveries:' || cand::text, 0));
     locked := locked || cand;
   END LOOP;
-  -- 0203 (R7-4): the locked orgs, the one served least recently first (never served first of
+  -- 0206 (R7-4): the locked orgs, the one served least recently first (never served first of
   -- all): one index probe per org (the partial index below), before the scan.
   turn := ARRAY(SELECT l.org FROM unnest(locked) AS l(org)
                  ORDER BY (SELECT f.recorded_at FROM public.outbox_deliveries f
@@ -105,7 +105,7 @@ BEGIN
                                  WHERE f.org_id = x.org_id AND f.status = 'claimed' AND f.next_attempt_at > p_now
                                    AND NOT EXISTS (SELECT 1 FROM public.outbox_deliveries n
                                                    WHERE n.outbox_event_id = f.outbox_event_id AND n.endpoint_id = f.endpoint_id AND n.seq > f.seq))
-    -- 0203 (R7-4): each org's first due delivery, then each one's second, and so on; among the orgs,
+    -- 0206 (R7-4): each org's first due delivery, then each one's second, and so on; among the orgs,
     -- the one served least recently first (never served first of all); inside one org the due order
     -- is unchanged. In due order alone, one org's earlier backlog filled every batch, and with 20 or
     -- more backlogged orgs a plain round robin still kept a later org's event waiting.
