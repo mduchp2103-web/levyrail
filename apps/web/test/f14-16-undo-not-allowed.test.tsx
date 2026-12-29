@@ -16,7 +16,15 @@ const UNDO_NO_APPROVAL =
   "An undo always needs a person's approval, and none is recorded for this one. It should not run.";
 const UNDONE_ORIGINAL = "00000000-0000-4000-8000-00000000cafe";
 
-async function page(index: 0 | 1, org: string, id: string, undoes: string | null) {
+const APPROVED = "Approved. Waiting for the agent to run it.";
+
+async function page(
+  index: 0 | 1,
+  org: string,
+  id: string,
+  undoes: string | null,
+  approvedByPerson = false,
+) {
   const orgs = twoOrgs();
   const a = orgs[index]?.actions[0];
   if (!a) throw new Error("fixture");
@@ -25,6 +33,14 @@ async function page(index: 0 | 1, org: string, id: string, undoes: string | null
     expires_at: "2099-01-01T00:00:00Z",
     undoes,
   });
+  if (approvedByPerson)
+    a.approval = {
+      action_id: id,
+      decision: "approve",
+      snapshot_hash: a.status.snapshot_hash,
+      approver: { user_id: orgs[index]?.session.user.id ?? "", display_name: "Reviewer" },
+      decided_at: "2026-12-01T00:00:00Z",
+    };
   const fake = createFakeApi(orgs);
   fake.signInAs(org);
   render(<ActionDetail api={fake} id={id} />);
@@ -40,6 +56,11 @@ describe.each([
     expect(await screen.findByText(UNDO_NO_APPROVAL)).toBeTruthy();
     expect(screen.queryByText(ALLOWED)).toBeNull();
     expect(screen.queryByText(/Allowed by the policy/)).toBeNull();
+  });
+  it("an undo a person approved keeps the approved sentence", async () => {
+    await page(index, org, id, UNDONE_ORIGINAL, true);
+    expect(await screen.findByText(APPROVED)).toBeTruthy();
+    expect(screen.queryByText(UNDO_NO_APPROVAL)).toBeNull();
   });
   it("an action that undoes nothing keeps its sentence", async () => {
     await page(index, org, id, null);
