@@ -36,11 +36,33 @@ describe("the keys page shows when a trial key stops working (ADR-005 §10)", ()
   });
 
   it("the other workspace's page does not show it", async () => {
-    await withKeys(ORG_A);
-    const other = createFakeAccountApi(twoAccounts(), { maxKeys: 10 });
-    other.signInAs(ORG_B);
-    render(<ApiKeys api={other} />);
+    // The same instance holds A's trial key; the page is B's.
+    const { fake } = await withKeys(ORG_A);
+    fake.signInAs(ORG_B);
+    render(<ApiKeys api={fake} />);
     await screen.findByText("lr_test_bbbbbbbb…");
     expect(screen.queryByText(/expires in|^expired /)).toBeNull();
+  });
+
+  it("the fake follows the server: an expired trial key leaves room under the limit; trial is a boolean on an agent key", async () => {
+    let at = Date.parse("2026-12-01T10:00:00Z");
+    const fake = createFakeAccountApi(twoAccounts(), { maxKeys: 1, now: () => new Date(at) });
+    fake.signInAs(ORG_A);
+    await fake.createApiKey({ kind: "agent", agent_name: "first", trial: true });
+    await expect(fake.createApiKey({ kind: "agent", agent_name: "second" })).rejects.toMatchObject({
+      problem: { status: 409 },
+    });
+    at += 25 * 3600_000;
+    await expect(fake.createApiKey({ kind: "agent", agent_name: "second" })).resolves.toMatchObject(
+      { kind: "agent" },
+    );
+    await expect(fake.createApiKey({ kind: "human", trial: true } as never)).rejects.toMatchObject({
+      problem: { status: 400 },
+    });
+    await expect(
+      fake.createApiKey({ kind: "agent", agent_name: "x", trial: "yes" } as never),
+    ).rejects.toMatchObject({
+      problem: { status: 400 },
+    });
   });
 });

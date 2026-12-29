@@ -26,7 +26,7 @@ import { createApp } from "../../src/index.js";
 
 const SECRET = "s".repeat(40);
 const PEPPER = "p".repeat(40);
-const MAX = 4;
+const MAX = 5;
 
 describePg("trial keys over POST /v1/api-keys (ADR-005 §10, real Postgres)", () => {
   let pg: FreshPostgres;
@@ -105,11 +105,20 @@ describePg("trial keys over POST /v1/api-keys (ADR-005 §10, real Postgres)", ()
     expect(list.data.find((k) => k.id === made.id)?.expires_at).toBe(made.expires_at);
     const seen = await verifyApiKey(pg.app, made.key, { pepper: PEPPER });
     expect(seen.agentId).toBeDefined(); // works now: not expired yet
-    const ev = await queryRows<{ has: boolean }>(
+    const ev = await queryRows<{ same: boolean }>(
       pg.admin,
-      sql`select key_expires_at is not null as has from auth_events where api_key_id = ${made.id}::uuid and kind = 'api_key_created'`,
+      sql`select e.key_expires_at = k.expires_at as same from auth_events e join api_keys k on k.id = e.api_key_id where e.api_key_id = ${made.id}::uuid and e.kind = 'api_key_created'`,
     );
-    expect(ev).toEqual([{ has: true }]);
+    expect(ev).toEqual([{ same: true }]);
+    const plain = CreateApiKeyResponse.parse(
+      await (await make(a, { kind: "agent", agent_name: "ordinary" })).json(),
+    );
+    expect(
+      await queryRows<{ none: boolean }>(
+        pg.admin,
+        sql`select key_expires_at is null as none from auth_events where api_key_id = ${plain.id}::uuid and kind = 'api_key_created'`,
+      ),
+    ).toEqual([{ none: true }]);
     // The secret appears in the answer only, never in the list.
     expect(JSON.stringify(list)).not.toContain(made.key);
   });
@@ -142,6 +151,12 @@ describePg("trial keys over POST /v1/api-keys (ADR-005 §10, real Postgres)", ()
     ["a string", { kind: "agent", agent_name: "t1", trial: "true" }],
     ["a number", { kind: "agent", agent_name: "t2", trial: 1 }],
     ["null", { kind: "agent", agent_name: "t3", trial: null }],
+    // ADR-005 §10 item 2: the client chooses nothing about the time.
+    [
+      "an expires_at chosen by the client",
+      { kind: "agent", agent_name: "t4", trial: true, expires_at: "2099-01-01T00:00:00Z" },
+    ],
+    ["a lifetime in hours", { kind: "agent", agent_name: "t5", trial: true, ttl_hours: 720 }],
   ])("refuses %s with 400 validation_failed: no key, no audit event", async (_name, body) => {
     const [keys, events] = [(await rowsOf(a.org)).length, await created(a.org)];
     const r = await make(a, body);
@@ -175,5 +190,28 @@ describePg("trial keys over POST /v1/api-keys (ADR-005 §10, real Postgres)", ()
     expect(after).toEqual(before);
     // The live key of A still works.
     expect((await verifyApiKey(pg.app, made.key, { pepper: PEPPER })).orgId).toBe(a.org);
+
+    // Over HTTP (ADR-005 §10 item 3): the expired key gets the same 401, the same body, as a revoked key.
+    const bearer = (key: string) =>
+      app.request("/v1/actions", { headers: { Authorization: `Bearer ${key}` } });
+    const toRevoke = CreateApiKeyResponse.parse(
+      await (await make(a, { kind: "agent", agent_name: "revoked" })).json(),
+    );
+    expect((await req(a, "POST", `/v1/api-keys/${toRevoke.id}/revoke`)).status).toBe(200);
+    const [expired, revoked, live] = await Promise.all([
+      bearer(`${prefix}_${secret}`),
+      bearer(toRevoke.key),
+      bearer(made.key),
+    ]);
+    expect([expired.status, revoked.status]).toEqual([401, 401]);
+    expect(await expired.text()).toBe(await revoked.text());
+    expect(live.status).not.toBe(401);
+
+    // §10 item 5: an expired key does not count toward the limit (MAX 5): A holds 4 live keys and
+    // the expired one, so one more is made and the next one is refused.
+    expect((await make(a, { kind: "agent", agent_name: "fill" })).status).toBe(201);
+    const full = await make(a, { kind: "agent", agent_name: "over" });
+    expect(full.status).toBe(409);
+    expect(((await full.json()) as { code: string }).code).toBe("key_limit_reached");
   });
 });

@@ -21,8 +21,9 @@ const keyName = (at: Date) => `install-${at.toISOString().slice(0, 19).replace(/
  * "Install in two minutes" (docs/debut/install-spec.md §3.1, §3.4). One button makes an agent key and
  * puts one block of text on the clipboard for the agent the person already uses. The key is made when the
  * button is pressed, lives in this function's memory for the length of the press and is never rendered,
- * stored or put in an address. Every press makes a new key (the page says so); the way out of a
- * pasted key is to revoke it on the keys page, and the page says that next to the button.
+ * stored or put in an address. Every press makes a new key (the page says so); the key stops
+ * working 24 hours after it was made (ADR-005 §10) and can be revoked sooner on the keys page, and
+ * the page says both next to the button.
  * `endpoint` is the remote MCP service's address; without one (not deployed) there is no button.
  */
 export function Install({
@@ -153,7 +154,7 @@ export function Install({
             The install prompt is on your clipboard. Paste it into your agent now; it is not shown
             again.
             {state.presses > 1 &&
-              " This press made a new key; the earlier one is still live until you revoke it."}
+              " This press made a new key; the earlier one is still live until it expires, 24 hours after it was made, or you revoke it."}
           </p>
         )}
         {state.kind === "failed" && <p role="alert">{state.message}</p>}
