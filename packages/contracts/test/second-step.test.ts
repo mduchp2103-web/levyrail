@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import {
   SecondStepCode,
+  SecondStepCodeRequest,
   SecondStepConfirmRequest,
   SecondStepConfirmResponse,
   SecondStepRecoveryCodesResponse,
@@ -178,14 +179,17 @@ describe("setup, confirm, recovery codes, status (ADR-041 §2.3)", () => {
       }).success,
     ).toBe(false);
   });
-  it("the status names nothing of a secret, and an off step has no codes left", () => {
+  it("the status names nothing of a secret", () => {
     expect(SecondStepStatus.safeParse({ enabled: true, recovery_codes_left: 7 }).success).toBe(
       true,
     );
     expect(SecondStepStatus.safeParse({ enabled: false, recovery_codes_left: 0 }).success).toBe(
       true,
     );
-    expect(SecondStepStatus.safeParse({ enabled: false, recovery_codes_left: 3 }).success).toBe(
+    expect(SecondStepStatus.safeParse({ enabled: true, recovery_codes_left: -1 }).success).toBe(
+      false,
+    );
+    expect(SecondStepStatus.safeParse({ enabled: true, recovery_codes_left: 1.5 }).success).toBe(
       false,
     );
     expect(SecondStepStatus.safeParse({ enabled: true, recovery_codes_left: 11 }).success).toBe(
@@ -232,5 +236,76 @@ describe("GET /v1/session (ADR-041 §2.8)", () => {
     expect(
       SessionResponse.safeParse({ ...base, second_step: true, second_step_via: "app" }).success,
     ).toBe(false);
+  });
+});
+
+describe("the review's gaps (fable, 29/12)", () => {
+  it("a recovery code with one dash only is refused", () => {
+    expect(SecondStepCode.safeParse("ABCD-EFGH2345").success).toBe(false);
+  });
+  it("disable and a new set take one current code, and nothing else", () => {
+    expect(SecondStepCodeRequest.safeParse({ code: "123456" }).success).toBe(true);
+    expect(SecondStepCodeRequest.safeParse({ code: RC }).success).toBe(true);
+    expect(SecondStepCodeRequest.safeParse({}).success).toBe(false);
+    expect(SecondStepCodeRequest.safeParse({ code: "123456", ticket: TICKET }).success).toBe(false);
+  });
+  it("a ticket answer needs a known second_step and a 43-character ticket", () => {
+    expect(
+      SecondStepTicketResponse.safeParse({ second_step: "done", ticket: TICKET }).success,
+    ).toBe(false);
+    expect(SecondStepTicketResponse.safeParse({ second_step: "required" }).success).toBe(false);
+    expect(
+      SecondStepTicketResponse.safeParse({ second_step: "required", ticket: "A".repeat(42) })
+        .success,
+    ).toBe(false);
+  });
+  it("a request ticket is at most 256 characters", () => {
+    expect(
+      SecondStepVerifyRequest.safeParse({ ticket: "x".repeat(257), code: "123456" }).success,
+    ).toBe(false);
+  });
+  it("the session's second_step is a boolean, not the ticket answer's word", () => {
+    const base = {
+      user: session.user,
+      org: session.org,
+      expires_at: session.expires_at,
+      locked: false,
+    };
+    expect(SessionResponse.safeParse({ ...base, second_step: "required" }).success).toBe(false);
+  });
+  it("confirm's request and answer are closed", () => {
+    expect(SecondStepConfirmRequest.safeParse({ code: "123456", extra: 1 }).success).toBe(false);
+    expect(
+      SecondStepConfirmResponse.safeParse({ recovery_codes: tenCodes, extra: 1 }).success,
+    ).toBe(false);
+  });
+  it("an otpauth address with no query, or two secrets, is refused", () => {
+    expect(
+      SecondStepSetupResponse.safeParse({ secret: SECRET, otpauth_url: "otpauth://totp/Levyrail" })
+        .success,
+    ).toBe(false);
+    const two = `otpauth://totp/L?secret=${SECRET}&secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA`;
+    expect(SecondStepSetupResponse.safeParse({ secret: SECRET, otpauth_url: two }).success).toBe(
+      false,
+    );
+  });
+});
+
+describe("C7's attack (claude/c7-two-step-contract-attack, C7-A1): the app makes the codes §2.2 takes", () => {
+  const url = (q: string) =>
+    `otpauth://totp/Levyrail:p%40example.com?secret=${SECRET}&issuer=Levyrail${q}`;
+  it.each(["&digits=8", "&period=60", "&algorithm=SHA256", "&digits=6&digits=8"])(
+    "refuses %s",
+    (q) => {
+      expect(
+        SecondStepSetupResponse.safeParse({ secret: SECRET, otpauth_url: url(q) }).success,
+      ).toBe(false);
+    },
+  );
+  it("takes the defaults said out loud", () => {
+    const q = "&algorithm=SHA1&digits=6&period=30";
+    expect(SecondStepSetupResponse.safeParse({ secret: SECRET, otpauth_url: url(q) }).success).toBe(
+      true,
+    );
   });
 });

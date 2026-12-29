@@ -2456,6 +2456,35 @@ other parameters through to its checks. In every case it can, it answers `303`: 
 `POST /v1/auth/magic-link/verify`, §6.2) or to `/sign-in?error=<code>`. No session is made here;
 the one existing sign-in path makes it.
 
+### 6.2b A second step at sign-in (ADR-041, **proposed**; every route `planned`)
+
+Not in the OpenAPI document until live. The bodies are in
+`packages/contracts/src/api/second-step.ts`; no body names a person, user, org or account (hard rule
+2). Open for the ADR: whether the first step answers `200` with the ticket in the body (below) or
+`403 second_step_required` with a cookie only.
+
+- **After a right first step**, for a person who has the step on (`required`) or must set one up
+  (`setup`, an account that requires it): the verify routes of §6.2 and ADR-005b answer
+  `{ "second_step", "ticket" }` (32 bytes, base64url, 43 characters) in place of a session, with the
+  browser cookie `__Host-levyrail_second_step`. No ticket is ever in a URL.
+- `POST /v1/auth/second-step/verify` `{ "ticket", "code" }`: no session. The answer is §6.2's
+  session answer. Every refusal of a well-formed code or ticket is the one
+  `400 invalid_second_step`.
+- **A code** is six ASCII digits (the app) or a recovery code, 12 characters of base 32 typed with
+  both dashes (`ABCD-EFGH-2345`) or none. Any other form is `400 validation_failed`.
+- `POST /v1/auth/second-step/setup` `{}`, `{ "code" }` (a step already on) or `{ "ticket" }` (a
+  setup ticket): `{ "secret", "otpauth_url" }`, once. The address is `otpauth://totp/…` with the
+  same `secret` once and, if named, `algorithm=SHA1`, `digits=6`, `period=30`. The page draws the
+  QR.
+- `POST /v1/auth/second-step/confirm` `{ "code" }` (six digits of the pending secret; `ticket` for a
+  setup ticket): `{ "recovery_codes" }`, ten distinct codes shown once, and `session` when a setup
+  ticket confirmed.
+- `POST /v1/auth/second-step/disable` and `POST /v1/auth/second-step/recovery-codes`, `{ "code" }`;
+  `GET /v1/auth/second-step`: `{ "enabled", "recovery_codes_left" }`, nothing of any secret.
+- `PUT /v1/account/two-step-requirement` `{ "required", "code" }`, the holder only:
+  `{ "required" }`.
+- `GET /v1/session` (§6.3) may add `second_step: true | false`.
+
 ### 6.3 Session
 
 `GET /v1/session` → `{ "user": { "id", "display_name", "email", "role" }, "org": { "id", "name" },

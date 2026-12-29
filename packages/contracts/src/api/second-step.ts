@@ -8,6 +8,13 @@ import { VerifyResponse } from "./auth.js";
  *
  * Every request names no person, user, org or account: the person comes from the session or from
  * the ticket and its browser cookie, the account from the session (hard rule 2).
+ *
+ * **Open, for the ADR (C14's list, 8178234269, point 22):** whether the first step answers `200`
+ * with the ticket in the body (the draft) or `403 second_step_required` with the challenge in a
+ * `__Host-` cookie only. If the `403` wins, `VerifyOrSecondStepResponse` and every `ticket` field
+ * below go. The problem code `invalid_second_step` joins `src/problem.ts` (not C3's file) when the
+ * ADR is accepted. Names the ADR does not give (`secret`, `otpauth_url`, `recovery_codes`,
+ * `session`, and the answers of `disable` and of the requirement) are C3's proposal for it.
  */
 
 const BASE32 = "[A-Z2-7]";
@@ -17,9 +24,11 @@ const AppCode = z.string().regex(/^[0-9]{6}$/);
 
 /**
  * A recovery code (ADR-041 §2.5): 12 characters of base 32 (60 random bits), shown in groups of
- * four. Typed with or without the dashes; upper case, as shown.
+ * four. Typed with both dashes or none; upper case, as shown.
  */
-const RecoveryCodeIn = z.string().regex(new RegExp(`^${BASE32}{4}-?${BASE32}{4}-?${BASE32}{4}$`));
+const RecoveryCodeIn = z
+  .string()
+  .regex(new RegExp(`^(${BASE32}{4}-${BASE32}{4}-${BASE32}{4}|${BASE32}{12})$`));
 /** As the server shows it, once: `XXXX-XXXX-XXXX`. */
 const RecoveryCodeOut = z.string().regex(new RegExp(`^${BASE32}{4}-${BASE32}{4}-${BASE32}{4}$`));
 
@@ -30,6 +39,9 @@ const RecoveryCodeOut = z.string().regex(new RegExp(`^${BASE32}{4}-${BASE32}{4}-
  */
 export const SecondStepCode = z.union([AppCode, RecoveryCodeIn]);
 export type SecondStepCode = z.infer<typeof SecondStepCode>;
+
+/** Any string up to 256 characters in a request: a bad one is `400 invalid_second_step`. */
+const TicketIn = z.string().max(256);
 
 /** 32 random bytes, base64url without padding (ADR-041 §2.4 item 3). */
 const Ticket = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
@@ -55,7 +67,7 @@ export type VerifyOrSecondStepResponse = z.infer<typeof VerifyOrSecondStepRespon
  * answer is `VerifyResponse`, with the cookies of the first step.
  */
 export const SecondStepVerifyRequest = z
-  .object({ ticket: z.string(), code: SecondStepCode })
+  .object({ ticket: TicketIn, code: SecondStepCode })
   .strict();
 export type SecondStepVerifyRequest = z.infer<typeof SecondStepVerifyRequest>;
 
@@ -65,7 +77,7 @@ export type SecondStepVerifyRequest = z.infer<typeof SecondStepVerifyRequest>;
  * `ticket` and no session. Never both.
  */
 export const SecondStepSetupRequest = z
-  .object({ code: SecondStepCode.optional(), ticket: z.string().optional() })
+  .object({ code: SecondStepCode.optional(), ticket: TicketIn.optional() })
   .strict()
   .refine((r) => r.code === undefined || r.ticket === undefined, {
     message: "a code from a session, or a setup ticket, not both",
@@ -85,9 +97,22 @@ export const SecondStepSetupResponse = z
   .refine(
     (r) => {
       const q = r.otpauth_url.indexOf("?");
-      return q > 0 && new URLSearchParams(r.otpauth_url.slice(q + 1)).get("secret") === r.secret;
+      if (q <= 0) return false;
+      const params = new URLSearchParams(r.otpauth_url.slice(q + 1));
+      const secrets = params.getAll("secret");
+      // the app must make the codes the server takes (§2.2): SHA-1, 6 digits, 30 seconds
+      const fixed: [string, string][] = [
+        ["algorithm", "SHA1"],
+        ["digits", "6"],
+        ["period", "30"],
+      ];
+      const fits = fixed.every(([k, v]) => params.getAll(k).every((x) => x === v));
+      return secrets.length === 1 && secrets[0] === r.secret && fits;
     },
-    { message: "the address carries the same secret", path: ["otpauth_url"] },
+    {
+      message: "the address carries the same secret once, and no other algorithm, digits or period",
+      path: ["otpauth_url"],
+    },
   );
 export type SecondStepSetupResponse = z.infer<typeof SecondStepSetupResponse>;
 
@@ -96,7 +121,7 @@ export type SecondStepSetupResponse = z.infer<typeof SecondStepSetupResponse>;
  * code never confirms a new app. `ticket` only for a `setup` ticket.
  */
 export const SecondStepConfirmRequest = z
-  .object({ code: AppCode, ticket: z.string().optional() })
+  .object({ code: AppCode, ticket: TicketIn.optional() })
   .strict();
 export type SecondStepConfirmRequest = z.infer<typeof SecondStepConfirmRequest>;
 
@@ -127,16 +152,13 @@ export const SecondStepRecoveryCodesResponse = z.object({ recovery_codes: Recove
 export type SecondStepRecoveryCodesResponse = z.infer<typeof SecondStepRecoveryCodesResponse>;
 
 /**
- * `GET /v1/auth/second-step`, and the answer of `disable` (§2.3): nothing of any secret. A step
- * that is off has no live recovery code.
+ * `GET /v1/auth/second-step` (§2.3): nothing of any secret. Also proposed as the answer of
+ * `disable`. Whether turning the step off voids the recovery codes is for the ADR (§2.3, C1's
+ * data); this shape does not assume it.
  */
 export const SecondStepStatus = z
   .object({ enabled: z.boolean(), recovery_codes_left: z.number().int().min(0).max(10) })
-  .strict()
-  .refine((s) => s.enabled || s.recovery_codes_left === 0, {
-    message: "a step that is off has no recovery code left",
-    path: ["recovery_codes_left"],
-  });
+  .strict();
 export type SecondStepStatus = z.infer<typeof SecondStepStatus>;
 
 /**
