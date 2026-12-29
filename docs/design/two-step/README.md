@@ -2,16 +2,16 @@
 
 Pictures for ADR-041 (draft, #2853), coordinator's item 4. They are made from the dashboard's own CSS (`theme` and `main`) by `scripts/mock.cjs`. The words are drafts for the words gate. The ADR is not accepted: nothing here is built or merged before it is.
 
-| Screen | Pictures |
-| --- | --- |
-| The code step at sign-in | `step-light-390`, `step-dark-1280` |
-| A wrong code; too many tries | `stepErr-light-390`, `stepLimit-dark-390` |
-| The recovery-code mode | `stepRc-light-390` |
-| Security, off | `off-light-390` |
-| Turning it on: scan, then confirm | `setup-light-390`, `setup-light-1280`, `setupErr-dark-390` |
-| Required by the account, at sign-in | `required-dark-390` |
-| The recovery codes, shown once | `codes-light-390`, `codesUnticked-dark-390` |
-| Security, on; on and required with 2 codes left | `on-light-1280`, `onReq-dark-390` |
+| Screen                                          | Pictures                                                   |
+| ----------------------------------------------- | ---------------------------------------------------------- |
+| The code step at sign-in                        | `step-light-390`, `step-dark-1280`                         |
+| A wrong code; too many tries                    | `stepErr-light-390`, `stepLimit-dark-390`                  |
+| The recovery-code mode                          | `stepRc-light-390`                                         |
+| Security, off                                   | `off-light-390`                                            |
+| Turning it on: scan, then confirm               | `setup-light-390`, `setup-light-1280`, `setupErr-dark-390` |
+| Required by the account, at sign-in             | `required-dark-390`                                        |
+| The recovery codes, shown once                  | `codes-light-390`, `codesUnticked-dark-390`                |
+| Security, on; on and required with 2 codes left | `on-light-1280`, `onReq-dark-390`                          |
 
 ## Rules for the build
 
@@ -20,6 +20,7 @@ Pictures for ADR-041 (draft, #2853), coordinator's item 4. They are made from th
    - **Recovery mode:** `inputmode="text"`, `autocapitalize="characters"`, `autocomplete="off"`, `spellcheck="false"`.
 
    Both modes post to the same route with the same ticket. The switch keeps focus in the field.
+
 2. **The QR is drawn in the page**, from `qrModules()` in `ReceiptQr.tsx` (`qrcode-generator`, already a dependency).
    - It sits on a white box with a 4-module quiet zone **in both themes**: a dark-on-dark code does not scan.
    - At 208 px, the code in these pictures decodes back to the exact `otpauth://` address (checked with `jsQR`, the dependency the receipt PDF's own check already uses).
