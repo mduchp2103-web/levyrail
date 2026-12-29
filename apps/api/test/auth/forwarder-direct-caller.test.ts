@@ -83,7 +83,9 @@ const forged = (secret: string | null, address: string): HeaderList => [
   [FORWARDED_ADDRESS_HEADER, address],
 ];
 const swapCase = (s: string) =>
-  [...s].map((ch) => (ch === ch.toLowerCase() ? ch.toUpperCase() : ch.toLowerCase())).join("");
+  Array.from({ length: s.length }, (_, i) => s.charAt(i))
+    .map((ch) => (ch === ch.toLowerCase() ? ch.toUpperCase() : ch.toLowerCase()))
+    .join("");
 
 /** Every way of presenting something that is not the secret. */
 const WRONG_SECRETS: readonly (readonly [string, HeaderList])[] = [
