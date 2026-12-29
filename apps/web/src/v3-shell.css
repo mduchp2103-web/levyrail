@@ -231,6 +231,10 @@
 .lr-btn.lr-topbar-kill[data-on] .lr-topbar-state-dot {
   background: var(--lr-color-danger);
 }
+/* R6-12h (C12): offline, "Running" cannot be claimed; the word is "Offline", the dot neutral. */
+.lr-btn.lr-topbar-kill[data-offline] .lr-topbar-state-dot {
+  background: var(--lr-color-neutral);
+}
 /* On a phone the pill keeps the state only; the act stays its name. */
 @media (max-width: 640px) {
   .lr-app .lr-btn.lr-topbar-kill {

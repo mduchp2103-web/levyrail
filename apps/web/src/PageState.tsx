@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { ApiProblem } from "./api.js";
 import { useReading } from "./busy.js";
 import { Icon } from "./ui/Icon.js";
 import { refocus } from "./focus.js";
+import { useOffline } from "./offline.js";
 
 /**
  * The states every page shows the same way (UX pass, 9/12): a read in progress, a read that did
@@ -117,18 +118,6 @@ export function PageSkeleton({ children = "Loading the page…" }: { children?: 
   );
 }
 
-/** Whether the browser says it is offline, kept current by its `online` and `offline` events. */
-function onConnection(change: () => void): () => void {
-  window.addEventListener("online", change);
-  window.addEventListener("offline", change);
-  return () => {
-    window.removeEventListener("online", change);
-    window.removeEventListener("offline", change);
-  };
-}
-const isOffline = () => !navigator.onLine;
-const neverOffline = () => false;
-
 /**
  * `onRetry` reads again; without it the page has another way to recover (a form, a link).
  * R6-12h (words C9 8149089904): while the browser is offline the alert says so, and when the
@@ -137,7 +126,7 @@ const neverOffline = () => false;
  */
 export function LoadFailed({ children, onRetry }: { children: ReactNode; onRetry?: () => void }) {
   const ref = useShown(failedShown);
-  const offline = useSyncExternalStore(onConnection, isOffline, neverOffline);
+  const offline = useOffline();
   const retry = (): void => {
     const origin = ref.current;
     const place = origin?.parentElement;
