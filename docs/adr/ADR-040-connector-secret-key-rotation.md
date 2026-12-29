@@ -149,9 +149,19 @@ protects.
 8. **No schema change is expected.** The four tables already store `key_id`, and each has a
    same-org trigger on insert and update that allows this update. If C1 finds a table that forbids
    it, that is a migration, C1's, with its own two-tenant test.
-9. **Audit and logging.** The command writes no event per row (no new event type; the secrets
-   are not part of any receipt). Its output is the counts and row ids above; start-up lines
-   never carry a key or a hash of one.
+9. **Two more tables once ADR-041 is accepted (amendment, 29/12/2026).** The customers' two-step
+   sign-in (ADR-041 §3) seals its secrets under this same key: `person_second_steps` (the active and
+   the pending secret) and `person_recovery_codes`. When ADR-041 is accepted, **§1 above, the re-seal
+   of §2.6 and the final count of §2.5 step 4 cover six tables, not four**: each sealed value has
+   `ciphertext`, `nonce` and `key_id`, the person id is bound into the ciphertext (so the re-seal
+   opens and seals with that binding), and these two tables have no `org_id`, so the command reads
+   them through the auth role's functions, not through the tenant routes. **No rotation may reach step
+   4 (removal of the old key) before the command knows these tables**, or every person with the step on
+   would get `503` and their recovery codes would not open. Acceptance test: after a re-seal, with
+   only the new key loaded, a TOTP code and a recovery code both work.
+10. **Audit and logging.** The command writes no event per row (no new event type; the secrets
+    are not part of any receipt). Its output is the counts and row ids above; start-up lines
+    never carry a key or a hash of one.
 
 ## 3. Acceptance tests (C1, with C2)
 
