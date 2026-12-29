@@ -319,7 +319,7 @@ export interface ConfirmationLinkView {
   readonly agencyName: string;
   /** Set: the click withdraws the confirmation of this version. Null: it confirms. */
   readonly clientConfirmedVersion: number | null;
-  /** The site a `cms.publish_post` was published on, as signed (0205); null for every other type. */
+  /** The site a `cms.publish_post` was published on, as signed (0206); null for every other type. */
   readonly targetHost: string | null;
 }
 
@@ -341,7 +341,7 @@ export async function viewConfirmationLink(
   const row = await one(tx, fn, sql`select * from confirmation_view(${tokenHash})`);
   if (row === undefined) return null;
   const { type, checks, agency_name: agencyName, client_confirmed_version: version } = row;
-  // absent while the database is older than 0205
+  // absent while the database is older than 0206
   const targetHost = row["target_host"] ?? null;
   if (
     typeof type !== "string" ||
