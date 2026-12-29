@@ -86,3 +86,8 @@
     inline-size: 100%;
   }
 }
+
+/* The receipt card's "Checked" value: its day and its time each stay whole (R10-F5, C12). */
+.confirm-nowrap {
+  white-space: nowrap;
+}
