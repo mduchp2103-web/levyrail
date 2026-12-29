@@ -85,6 +85,14 @@ export function startupDiagnostic(e: unknown): string {
 export const CONNECT_TIMEOUT_MS = 10_000;
 
 /**
+ * How long a connection in use may be silent before the worker ends it: over the 60 s after which the
+ * database ends any transaction of this login (`transaction_timeout`, docs/lev-005/deploy-spec.md), and well
+ * under the watchdog's five minutes, so one lost path costs a query and not the process: the connections that
+ * waited in the pool meanwhile are closed by then (idle for 10 s).
+ */
+export const SILENT_CONNECTION_MS = 90_000;
+
+/**
  * The worker's connection pool. Every connection pins DateStyle and TimeZone (issue #374): the
  * worker compares lease and expiry times it reads through node-postgres, which is right only
  * for ISO text, whatever the database or role was set to.
@@ -94,6 +102,7 @@ export function createWorkerPool(
   connectTimeoutMs = CONNECT_TIMEOUT_MS,
   max = 10,
   env?: RuntimeEnv,
+  silentMs = SILENT_CONNECTION_MS,
 ): pg.Pool {
   // node-postgres lets the URL's own `options` replace the one below: the worker would then run
   // as the login (often a superuser in development) and nothing would say so. Refused instead.
@@ -102,11 +111,12 @@ export function createWorkerPool(
   // Without a bound, a connect to a host that accepts and never answers (a failover half-way)
   // waits for ever: no claim, no heartbeat, no line in the log. With it the query that needed
   // the connection rejects, the loop says so and asks again one poll later (issue #237). The
-  // bound covers the connect and the start-up handshake (and the wait for a free client), not
-  // a server that answers the handshake and then stalls inside a query.
+  // bound covers the connect and the start-up handshake (and the wait for a free client);
+  // `silentMs` covers a server or a path that answers the handshake and then stalls inside a query.
   const pool = createPinnedPool({
     connectionString: url,
     connectionTimeoutMillis: connectTimeoutMs,
+    silentMs,
     max,
     // ADR-015 §2.4, development only: one URL for every process, so each connection takes the
     // worker's role before any query runs (as the API's auth pool does with levyrail_auth). A

@@ -2613,6 +2613,14 @@ sandbox agent key). Scopes are fixed by kind, never chosen: agent `actions:write
 `policies:write`, `kill_switch:write`. A Bearer key on these routes is `403 session_required`;
 more than `LEVYRAIL_FREE_MAX_KEYS` live keys is `409 key_limit_reached`.
 
+**Trial keys** (ADR-005 §10, `planned` until the route serves them). The agent body may add
+`"trial": true`: a key that stops working 24 hours after it is made, for the install prompt.
+`trial` on a human key or `trial` that is not a boolean is `400 validation_failed` and makes no
+key; `false` or absent is an ordinary key, and a sandbox key may also be a trial key (ADR-014).
+Every `ApiKey` then carries `expires_at`: `created_at` plus 24 hours on a trial key, set by the
+server, never changed; `null` on every other key. An expired key answers as a revoked one does
+(`401`), is not revoked in the list, and does not count toward `LEVYRAIL_FREE_MAX_KEYS`.
+
 `agent_name` (proposal for C2 to confirm) matches `^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`. A key's
 `scopes` are exactly the ones of its kind, each once, in any order; a request that names `scopes`,
 an org or a user is `400`. The secret `key` of a `201` is `lr_live_` or `lr_test_`, the 8 characters
@@ -2701,6 +2709,14 @@ is built by copying an allowlist, never by deleting from the private receipt:
 | `verification.checks`           | `[{ "check", "result": "pass", "checked_at" }]`, public passing checks only, at least one and at most 50; `check` is a label as in `planned_checks` (`^[a-z][a-z0-9_]{0,63}$`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `signatures`, `unsigned_reason` | The action's own signatures and whether its current content is signed (§6.6d); `planned`: absent until signing runs on production                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `anchors`                       | Each signature's place in a day's Merkle tree and that tree's record on chain, salt included (§6.6e); `planned`: absent until production anchors on mainnet                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+
+`confirmations` (ADR-034 §3.2, `planned`: absent until the projection serves it): the list of
+`GET /v1/actions/{id}/confirmations` (§6.6j), `{ "data", "state" }`, every row of this action's
+receipt. On a connector receipt that does not show its host (no `target`; `host_private`, §6.6d,
+is one) it is instead an array of `{ "as", "confirmed_at", "status",
+"address_changed_since_confirmation" }`, one per confirmation, signed or not: no JWS and no anchor
+entry, since a confirmation's JWS holds a hash of the payload that names the owner's host. No
+person and no address in either form.
 
 Never: tenant, user, agent or key ids, payload, cost, policy, request headers, credentials. A
 **connector receipt** (ADR-037 §3, `planned`: every shown check is `connector_read`) adds exactly
@@ -3018,6 +3034,12 @@ JWKS (RFC 7517) of this deployment's issuer only:
   `active`. It is an open set: a verifier treats a status it does not know as `revoked`, and a key
   of any other shape as absent. An `active` key may have an `activated_at` in the future: it is
   listed from `created_at`. Retired and revoked keys stay listed for ever.
+- A key of this document counts from its `activated_at` (ADR-018 §6, amended for C13-S1): until then
+  a verifier treats it as absent (`unknown_kid`), by the reader's own clock with five minutes
+  allowed, never by a time in the payload. A revoked key gives `key_revoked`, also one revoked
+  before its time. A saved copy needs no update once the time has passed. A key whose `activated_at`
+  is not an RFC 3339 time is absent. A key with no `activated_at` is taken as given; every key
+  Levyrail serves names one.
 - The verifier libraries never fetch this document on their own and never follow a URL in a JWS
   (ADR-018 §6); they take a saved copy and the issuer the caller expects.
 
