@@ -22,6 +22,10 @@ it takes the caller's `Authorization: Bearer` key; see the contract above):
 - `LEVYRAIL_MCP_VERIFY` (optional): `auto` (the default) offers `verify` and `get_verification`
   only when the API's usage answer says it serves them; `on` offers them without asking; `off`
   never does. Any other value stops the start. See the contract above.
+- `LEVYRAIL_MCP_PUBLIC_CHECK` (optional, planned: ADR-038 §8 A1, proposed): only the exact value
+  `on` offers `check_public_page`, which asks the API to read a public page for a text. No version
+  of the API serves its route yet. A `VERIFIED` check stays public for 90 days and cannot be
+  withdrawn by the asker. Only the stdio entry offers it so far.
 
 One call of the API takes at most 35 s (two attempts of 15 s, one wait of at most 5 s). `report_result`
 makes two, and starts the second only within 20 s: 55 s at most. Both are under the 60 s an MCP client

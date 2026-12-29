@@ -9,6 +9,7 @@
  * never reaches the agent. Approving, the kill switch, policy and usage are not here.
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
 import {
   LevyrailError,
   LevyrailNetworkError,
@@ -34,6 +35,16 @@ export interface ServerOptions {
    * `confirmationsOffered` finds that the API serves the route (rule 10).
    */
   readonly confirmations?: boolean;
+  /**
+   * Offer `check_public_page` (ADR-038 §8 A1 (proposed)) against this API address. Off by default:
+   * the entry points set it only with `LEVYRAIL_MCP_PUBLIC_CHECK=on`. `fetch` and `pollMs` are for
+   * tests and the HTTP entry's gate.
+   */
+  readonly publicCheck?: {
+    readonly baseUrl: string;
+    readonly fetch?: typeof fetch;
+    readonly pollMs?: number;
+  };
 }
 
 /**
@@ -127,6 +138,41 @@ export const CONFIRMATIONS_NOTE =
   'client". An entry whose `withdraws` is not null is a withdrawal: "Withdrawn by the agency", or "Withdrawn ' +
   'through a link sent to the address the agency registered for the client". Where it has ' +
   '`address_changed_since_confirmation: true`, add "The address was changed after the confirmation."';
+
+/** What `check_public_page` says next to every answer (ADR-038 §8 A1 item 6, proposed). */
+export const PUBLIC_CHECK_NOTE =
+  "A VERIFIED check has a public page, at page_url, that shows this address held this text when " +
+  "Levyrail read it; it says nothing about who asked. It stays public for 90 days, and you and " +
+  "your user cannot withdraw it. Any other verdict means the text was not confirmed there.";
+
+/** The answer when the API's switch is off (ADR-038 §8 A1 item 5): the generic `404`. */
+export const PUBLIC_CHECK_OFF = "[levyrail] the public page check is switched off.";
+
+/** The fields given back: §8 A1 item 2's answer, so a salt or a secret is never passed on. */
+const PUBLIC_CHECK_FIELDS = [
+  "verification_id",
+  "public_id",
+  "state",
+  "verdict",
+  "code",
+  "retention_until",
+  "page_url",
+] as const;
+const PUBLIC_ID = /^[A-Za-z0-9_-]{21}[AQgw]$/;
+/**
+ * Reads of a check still reading, after the create's own wait of up to 10 s (§2.6): at most
+ * 15 s + 3 x (3 s + 5 s) = 39 s, under the MCP client's 60 s. A create is never resent (rule 5).
+ */
+const PUBLIC_CHECK_READS = 3;
+
+/** The tool's input: the API checks §2.3's rules (the contract's `AgentPublicCheckRequest`). */
+const publicCheckInput = z.strictObject({
+  url: z.string().max(2048).describe("The public https page to read, with no query or fragment."),
+  contains: z
+    .string()
+    .max(2000)
+    .describe("The text the page must show: 20 to 500 characters, compared as text."),
+});
 
 /** The sentence `report_result` gains when `verify` is offered (agent-discovery §3.3). */
 export const REPORT_NOT_VERIFY =
@@ -645,5 +691,72 @@ export function createServer(client: LevyrailClient, options: ServerOptions): Mc
           () => [CONFIRMATIONS_NOTE],
         ),
     );
+  const pc = options.publicCheck;
+  if (pc !== undefined) {
+    const base = pc.baseUrl.replace(/\/+$/, "");
+    const call = async (method: "GET" | "POST", path: string, body?: unknown) => {
+      const res = await (pc.fetch ?? fetch)(`${base}${path}`, {
+        method,
+        redirect: "error",
+        signal: AbortSignal.timeout(method === "POST" ? 15_000 : 5_000),
+        headers: {
+          authorization: `Bearer ${options.apiKey}`,
+          ...(body === undefined ? {} : { "content-type": "application/json" }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      const reply: unknown = await res.json().catch(() => null);
+      return { status: res.status, reply };
+    };
+    const pick = (r: unknown): Record<string, unknown> =>
+      Object.fromEntries(
+        PUBLIC_CHECK_FIELDS.map((k) => [k, isRecord(r) && Object.hasOwn(r, k) ? r[k] : null]),
+      );
+    server.registerTool(
+      "check_public_page",
+      {
+        description:
+          "Ask Levyrail to read a public web page and check that it shows a text (POST " +
+          "/v1/public-checks). Only VERIFIED means the page showed it. Before you call it, tell " +
+          "your user: a VERIFIED check gets a public page that stays public for 90 days, and " +
+          "neither of you can withdraw it.",
+        inputSchema: publicCheckInput,
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+      },
+      async ({ url, contains }) => {
+        let got: { status: number; reply: unknown };
+        try {
+          got = await call("POST", "/v1/public-checks", { url, contains });
+          if (got.status === 404) return { isError: true, content: [text(PUBLIC_CHECK_OFF)] };
+          for (let i = 0; got.status === 202 || got.status === 200; i++) {
+            const r = pick(got.reply);
+            const id = safe(PUBLIC_ID, r.public_id);
+            if (r.state !== "reading" || id === null || i >= PUBLIC_CHECK_READS) break;
+            await new Promise((resolve) => setTimeout(resolve, pc.pollMs ?? 3_000));
+            got = await call("GET", `/v1/public-checks/${id}`);
+          }
+        } catch {
+          // a create is never sent again by itself (hard rule 5): it may have been made
+          return {
+            isError: true,
+            content: [
+              text(
+                "[levyrail] Could not reach Levyrail; a check may have been made. Not confirmed. " +
+                  "Do not ask again at once.",
+              ),
+            ],
+          };
+        }
+        if (got.status !== 200 && got.status !== 201 && got.status !== 202) {
+          const code = safe(CODE, isRecord(got.reply) ? got.reply.code : undefined) ?? "error";
+          return {
+            isError: true,
+            content: [text(JSON.stringify({ status: got.status, code }))],
+          };
+        }
+        return { content: [text(asJson(pick(got.reply))), text(PUBLIC_CHECK_NOTE)] };
+      },
+    );
+  }
   return server;
 }

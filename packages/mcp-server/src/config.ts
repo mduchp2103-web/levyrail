@@ -15,7 +15,16 @@ export interface Config {
   readonly client: LevyrailClient;
   /** `LEVYRAIL_MCP_VERIFY` (see `verifyModeOf`); absent means `auto`. */
   readonly verify?: VerifyMode;
+  /** `LEVYRAIL_MCP_PUBLIC_CHECK` (see `publicCheckOf`): present only when on. */
+  readonly publicCheck?: true;
 }
+
+/**
+ * Whether `check_public_page` is offered (ADR-038 §8 A1 (proposed)): only the exact value `on`, as
+ * the API's own switch (§2.1). Off by default: a deployed server lists no tool that cannot work.
+ */
+export const publicCheckOf = (env: Readonly<Record<string, string | undefined>>): boolean =>
+  env.LEVYRAIL_MCP_PUBLIC_CHECK === "on";
 
 /**
  * Whether `verify` and `get_verification` are offered (ADR-032; docs/integrations/mcp-server.md):
@@ -88,7 +97,12 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
   try {
     const client = createClient({ apiKey, baseUrl, ...CALL_LIMITS });
     // only when the variable is set: an absent mode is `auto`, and the object stays as it was
-    return verify === "auto" ? { apiKey, client } : { apiKey, client, verify };
+    return {
+      apiKey,
+      client,
+      ...(verify === "auto" ? {} : { verify }),
+      ...(publicCheckOf(env) ? { publicCheck: true as const } : {}),
+    };
   } catch {
     // the key and the limits are valid: only the address can be refused here
     throw new ConfigError(
