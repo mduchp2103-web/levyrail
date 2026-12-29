@@ -99,7 +99,7 @@ session can do is block these settings for the day, not the person's sign-in.
   the step claim, revokes the person's other sessions and writes the events (§3).
 - `POST /v1/auth/second-step/disable` `{code}`: turns it off. **The database function claims the step
   or the recovery code itself, in the same transaction, before it removes anything**; it does not rely on
-  the route having checked, and it empties the sealed secret of the removed row. Refused for a person whose account
+  the route having checked, and it deletes the row and its codes. Refused for a person whose account
   requires it (§2.7).
 - `POST /v1/auth/second-step/recovery-codes` `{code}`: a new set; **every older code is void**.
 - `GET /v1/auth/second-step` answers `{enabled, recovery_codes_left}` and nothing of any secret.
@@ -240,7 +240,7 @@ session can do is block these settings for the day, not the person's sign-in.
   `second_step_via = 'recovery'` (§2.3, 15 minutes of replacing the app), and the mail of §2.3 goes out.
 - **A lost phone with no recovery code** has no self-service way: the mailbox is exactly what the step
   does not trust. The way is an **operator reset** (a database function run by a person, after the
-  checks the maintainer names in the runbook): it turns the step off, **empties the sealed secret and the codes, revokes every session, every human
+  checks the maintainer names in the runbook): it turns the step off, **deletes the row and the codes, revokes every session, every human
   key, every chat identity and every unused chat link code of the person, in every organization**, writes the events (§3) and sends the mail. If the
   account **requires** the step (§2.7) the person is sent through `setup` at their next first step.
   The checks are the maintainer's to decide (§6, question 1).
@@ -354,7 +354,21 @@ DEFINER` function of the auth role that takes the person id from the first step'
   written once per person, organization and day. An
   event carries no secret, no code and no address.
 - **Erasure.** The deletes are in `erasure_apply` (which `erase_account` calls, 0200): tickets and
-  codes before their parents, then the step row; a test proves it.
+  codes before their parents, then the step row. A test names: (a) the account's requirement rule goes
+  with the account's organizations and never touches a member's own authenticator; (b) a person erased
+  **while a sign-in ticket is open** leaves no ticket row, and the second call with that ticket answers
+  as for an unknown ticket; (c) the per-person try counters (`second_step_session:<person id>`,
+  `second_step_confirm:<person id>`, `second_step:<person id>`) hold a person id: they are keyed by a
+  **keyed hash** of it, or removed with the person, so no erased person's id stays readable; their life is
+  one day; (d) the events of §3 stay (kinds and ids only, no secret, code or address), as ADR-010 keeps
+  the other `auth_events`: no redaction is added. **Turning the step off deletes the row** (and its
+  codes); it does not leave an empty one, and a new enrolment is a new row.
+- **Privacy text.** The data kept is a sealed secret and sealed recovery codes **until the person turns
+  it off or deletes the account** (not on the 90-day clock), tickets and counters for at most a day, and
+  the events. The privacy page needs this sentence **before the code is on**: "If you turn on an
+  authenticator app, we keep its secret (encrypted) and your recovery codes (encrypted) until you turn
+  it off or delete your account; a sign-in in progress is kept for at most 15 minutes." (the text is
+  the maintainer's to approve; the data map gets one row for the three tables).
 - **The database functions** are written again from §2 and §3; the draft of 29/12 on
   `claude/c1-two-step-tables` predates this text and does not implement it (its hold runs after the
   session is made, `remove` and `set_required` take no code, the rule is keyed by the client, recovery
