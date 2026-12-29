@@ -147,6 +147,23 @@ describePg("the ceiling of a mainnet network (real Postgres)", () => {
     expect(s).toEqual({ max_per_payment: null, max_per_day: null, max_per_month: null, left_today: null, left_this_month: null }); // prettier-ignore
   });
 
+  it("every network has the ceiling unless it is a listed test network, whatever its spelling", async () => {
+    const of = async (network: string | null) =>
+      (await queryRows<{ p: string | null; d: string | null }>(pgx.admin, sql`select per_payment::text as p, per_day::text as d from wallet_network_ceiling(${network}::text)`))[0]; // prettier-ignore
+    for (const x of [
+      BASE,
+      "eip155:08453",
+      "EIP155:8453",
+      "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+      "eip155:1",
+      null,
+    ])
+      // prettier-ignore
+      expect(await of(x), String(x)).toEqual({ p: "1000000", d: "5000000" });
+    for (const x of [SEPOLIA, "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"])
+      expect(await of(x), x).toEqual({ p: null, d: null });
+  });
+
   it("a payment held under a higher ceiling is stopped at the approval and at the token", async () => {
     const w = wallet(8);
     await limit(a, w, null, null);

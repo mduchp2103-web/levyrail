@@ -4,12 +4,15 @@
 -- units, whatever the asset. The org's own limit may be lower and is never raised by it; a wallet with
 -- no limit of its own has the ceiling. It is checked where the org's limits are: at the proposal
 -- (wallet_hold: per payment and per UTC day) and at the approval and the token (wallet_recheck: per
--- payment, as ADR-009 §2.4a). A test network has none. The two bodies are those of 0101 and 0206 with
--- the lines marked 0207; CREATE OR REPLACE keeps their grants.
+-- payment, as ADR-009 §2.4a). The two bodies are those of 0101 and 0206 with the lines marked 0207;
+-- CREATE OR REPLACE keeps their grants. The list names the TEST networks, which have no ceiling: a
+-- network nobody listed has one, so a mainnet added later cannot start without it.
 CREATE FUNCTION wallet_network_ceiling(p_network text, OUT per_payment numeric, OUT per_day numeric)
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT CASE WHEN p_network = 'eip155:8453' THEN 1000000 END::numeric,
-         CASE WHEN p_network = 'eip155:8453' THEN 5000000 END::numeric
+  SELECT CASE WHEN t.test THEN NULL ELSE 1000000 END::numeric,
+         CASE WHEN t.test THEN NULL ELSE 5000000 END::numeric
+    FROM (SELECT coalesce(p_network IN ('eip155:84532',
+            'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1'), false) AS test) t
 $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION wallet_network_ceiling(text) FROM PUBLIC;
