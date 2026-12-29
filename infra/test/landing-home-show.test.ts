@@ -90,8 +90,8 @@ describe("home page: 10 sections", () => {
     expect(names).toEqual([
       "hero",
       "connect",
-      "how",
       "demo",
+      "how",
       "receipt",
       "proof",
       "works-with",

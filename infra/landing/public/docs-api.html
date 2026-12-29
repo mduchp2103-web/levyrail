@@ -35,7 +35,7 @@
         >
         <nav class="nav" aria-label="Sections">
           <a href="/#connect">Connect</a>
-          <a href="/#how">How it works</a>
+          <a href="/#demo">How it works</a>
           <a href="/integrations">Integrations</a>
           <a href="/#pricing">Pricing</a>
           <a href="/docs">Docs</a>
@@ -48,7 +48,7 @@
             </summary>
             <nav class="menu-panel" aria-label="Menu">
               <a href="/#connect">Connect</a>
-              <a href="/#how">How it works</a>
+              <a href="/#demo">How it works</a>
               <a href="/integrations">Integrations</a>
               <a href="/#pricing">Pricing</a>
               <a href="/docs">Docs</a>
@@ -146,10 +146,9 @@
           </p>
           <h2 id="approve">Approve it</h2>
           <p>
-            With <code>REQUIRE_APPROVAL</code>, a person approves it. A person approves in the
-            dashboard or, if you turn it on, in a linked chat account. From a script, a
-            person&#x27;s key approves the <code>snapshot_hash</code> the proposal returned. An
-            agent key cannot approve.
+            With <code>REQUIRE_APPROVAL</code>, a person approves the action in the dashboard or, if
+            you turn it on, in a linked chat account. From a script, a person&#x27;s key approves
+            the <code>snapshot_hash</code> the proposal returned. An agent key cannot approve.
           </p>
           <div class="code" tabindex="0" role="group" aria-labelledby="approve">
             <pre><code>curl -sS -X POST &quot;https://api.levyrail.com/v1/approvals/$ACTION_ID/decision&quot; \
@@ -281,10 +280,10 @@
             <h2>Features</h2>
             <ul>
               <li><a href="/#connect">Connect agents</a></li>
-              <li><a href="/#how">Rules and approvals</a></li>
               <li><a href="/#demo">Checks at the source</a></li>
               <li><a href="/#receipt">Receipts</a></li>
               <li><a href="/#proof">Proof outside us</a></li>
+              <li><a href="/#how">Rules and approvals</a></li>
             </ul>
           </div>
           <div>
