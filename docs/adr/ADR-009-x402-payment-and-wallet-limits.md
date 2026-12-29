@@ -245,7 +245,7 @@ it is stored as reported. `transaction` is also the `external_action_id`.
   - The day and month counts are **not corrected**: they stay lower than the report, by the
     difference or, after a release, by the whole amount. The alert says so once; the person can
     lower the wallet's limits or turn on the kill switch. The receipt shows the case as `state:
-    released` with a non-null `reported`, or `state: spent` with `amount` in `mismatch`.
+released` with a non-null `reported`, or `state: spent` with `amount` in `mismatch`.
   - Rejected: counting the higher amount by itself. It would need a second closing event for one
     payment, or would let an agent's word replace a person's.
 
