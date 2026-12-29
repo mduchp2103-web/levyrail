@@ -364,6 +364,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/budget/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The budget blocks in force and the held costs a person can settle, oldest first, paged (session, owner; spec §4.4a) */
+        get: operations["getOpenBudget"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/budget/held/{operation_id}/settle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** An owner says whether a held cost was charged; the same decision again is the stored answer (session, owner; spec §4.4a) */
+        post: operations["settleHeldCost"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/budget/blocks/{block_id}/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** An owner clears one block of a budget; the budget opens with the last one (session, owner; spec §4.4a) */
+        post: operations["clearBudgetBlock"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/policy": {
         parameters: {
             query?: never;
@@ -2099,6 +2150,16 @@ export interface components {
             /** @description 1 to 500 characters, counted as code points after Unicode NFC (spec §1.5), on one line: no control character, line break, U+2028, U+2029 or tab. The caller's own words for the approver. */
             summary?: string;
         };
+        SettleHeldCostRequest: {
+            /** @enum {string} */
+            decision: "not_charged" | "charged_at_cap";
+            /** @description At most 1000 characters, counted as code points after Unicode NFC and LF normalisation (spec §1.5); no control character except a line feed or a tab. */
+            note: string;
+        };
+        ClearBudgetBlockRequest: {
+            /** @description At most 1000 characters, counted as code points after Unicode NFC and LF normalisation (spec §1.5); no control character except a line feed or a tab. */
+            note: string;
+        };
         CreateVerificationRequest: {
             type: string;
             /** Format: uuid */
@@ -2266,6 +2327,57 @@ export interface components {
             available_micros: string;
             blocked: boolean;
             blocked_reason: string | null;
+        };
+        OpenBudget: {
+            blocks: {
+                /** Format: uuid */
+                block_id: string;
+                currency: string;
+                sandbox: boolean;
+                /** Format: date-time */
+                since: string;
+                reason: string;
+                operation_id: string | null;
+                action_id: string | null;
+            }[];
+            held: {
+                /** Format: uuid */
+                operation_id: string;
+                action_id: string | null;
+                action_type: string | null;
+                currency: string;
+                sandbox: boolean;
+                held_micros: string;
+                metered_micros: string;
+                /** Format: date-time */
+                since: string;
+                /** @enum {string} */
+                reason: "no_cost_reported" | "usage_held_elsewhere";
+            }[];
+            next_cursor: string | null;
+        };
+        SettleHeldCostResponse: {
+            /** Format: uuid */
+            operation_id: string;
+            /** @enum {string} */
+            decision: "not_charged" | "charged_at_cap";
+            /** @enum {string} */
+            cost_status: "released" | "metered";
+            note: string;
+            /** Format: date-time */
+            decided_at: string;
+            /** Format: uuid */
+            decided_by_user_id: string;
+        };
+        ClearBudgetBlockResponse: {
+            /** Format: uuid */
+            block_id: string;
+            note: string;
+            /** Format: date-time */
+            cleared_at: string;
+            /** Format: uuid */
+            cleared_by_user_id: string;
+            budget_open: boolean;
         };
         PolicyVersion: {
             version: null;
@@ -6640,6 +6752,312 @@ export interface operations {
                 };
             };
             /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getOpenBudget: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What waits for an owner */
+            200: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenBudget"];
+                };
+            };
+            /** @description validation_failed, ambiguous_credentials (a cookie and an Authorization header) */
+            400: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description csrf_failed (a write), wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below owner; required_role names it) or account_locked */
+            403: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    settleHeldCost: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of sign-in; missing or wrong is 403 csrf_failed. */
+                "X-CSRF-Token": string;
+                /** @description The `Levyrail-Session` tag of the session the page is showing (ADR-005 §9). When it is sent with the session cookie and is not that session's tag, the answer is `409 session_changed` and nothing is written. Optional; ignored with an API key. It can make a request fail, never widen or redirect one. */
+                "Levyrail-Expected-Session"?: string;
+            };
+            path: {
+                /** @description The `operation_id` of a held cost, as `GET /v1/budget/open` gives it. */
+                operation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettleHeldCostRequest"];
+            };
+        };
+        responses: {
+            /** @description The stored decision */
+            200: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettleHeldCostResponse"];
+                };
+            };
+            /** @description validation_failed, ambiguous_credentials (a cookie and an Authorization header) */
+            400: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description csrf_failed (a write), wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below owner; required_role names it) or account_locked */
+            403: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not_found (generic body: another org's operation or no such id) */
+            404: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description cost_already_settled (another decision, or a report, came first) or execution_open (the execution is open, or a generation call started less than an hour ago), or session_changed (Levyrail-Expected-Session is not the session's tag) */
+            409: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    clearBudgetBlock: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of sign-in; missing or wrong is 403 csrf_failed. */
+                "X-CSRF-Token": string;
+                /** @description The `Levyrail-Session` tag of the session the page is showing (ADR-005 §9). When it is sent with the session cookie and is not that session's tag, the answer is `409 session_changed` and nothing is written. Optional; ignored with an API key. It can make a request fail, never widen or redirect one. */
+                "Levyrail-Expected-Session"?: string;
+            };
+            path: {
+                /** @description The `block_id` of a budget block. */
+                block_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClearBudgetBlockRequest"];
+            };
+        };
+        responses: {
+            /** @description The stored clearing */
+            200: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClearBudgetBlockResponse"];
+                };
+            };
+            /** @description validation_failed, ambiguous_credentials (a cookie and an Authorization header) */
+            400: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description csrf_failed (a write), wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below owner; required_role names it) or account_locked */
+            403: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not_found (generic body: another org's block or no such id) */
+            404: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable, or 409 session_changed (Levyrail-Expected-Session is not the session's tag): always application/problem+json, with the `code` and `retryable` that say what to do */
             default: {
                 headers: {
                     /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
