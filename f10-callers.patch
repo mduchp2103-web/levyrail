@@ -1,0 +1,431 @@
+diff --git a/apps/worker/test/registry-chat-connectors.pg.test.ts b/apps/worker/test/registry-chat-connectors.pg.test.ts
+index b8cbd33dd..9079835eb 100644
+--- a/apps/worker/test/registry-chat-connectors.pg.test.ts
++++ b/apps/worker/test/registry-chat-connectors.pg.test.ts
+@@ -14,7 +14,6 @@ import {
+   apiKeys,
+   budgets,
+   claimJobs,
+-  connectConnectorBinding,
+   connectorAccounts,
+   costReservations,
+   issueExecutionToken,
+@@ -36,6 +35,7 @@ import {
+   hex,
+   tenant,
+ } from "../../../packages/db/test/action-fixtures.js";
++import { bindConnector } from "../../../packages/db/test/delegated-fixtures.js";
+ import { createOrg } from "../../../packages/db/test/fixtures.js";
+ import {
+   type FreshPostgres,
+@@ -119,7 +119,7 @@ describePg("verify job of a delegated Discord or Teams message: no binding (real
+       credentialRef: `connector/${id}`,
+       createdByUserId: ten.A.user,
+     });
+-    await connectConnectorBinding(pgx.app, ten.A.org, {
++    await bindConnector(pgx, ten.A.org, {
+       id: crypto.randomUUID(),
+       userId: ten.A.user,
+       provider: "teams",
+diff --git a/apps/worker/test/teams-read-account.pg.test.ts b/apps/worker/test/teams-read-account.pg.test.ts
+index f4268a49d..9635d576e 100644
+--- a/apps/worker/test/teams-read-account.pg.test.ts
++++ b/apps/worker/test/teams-read-account.pg.test.ts
+@@ -2,16 +2,12 @@
+ // set-up is the one of teams-read.pg.test.ts: two orgs, each with its own binding of tenant X.
+ import type { ConnectorRead, TeamsReadRequest } from "@levyrail/connectors-verified";
+ import type { BoundedRead } from "@levyrail/bounded-http";
+-import {
+-  connectConnectorBinding,
+-  connectorAccounts,
+-  reportExecutionResult,
+-  withOrg,
+-} from "@levyrail/db";
++import { connectorAccounts, reportExecutionResult, withOrg } from "@levyrail/db";
+ import { and, eq, isNull } from "drizzle-orm";
+ import { afterAll, beforeAll, expect, it } from "vitest";
+ import { hex } from "../../../packages/db/test/action-fixtures.js";
+ import {
++  bindConnector,
+   type DelegatedTenant,
+   type StartedAction,
+   delegatedTenant,
+@@ -92,7 +88,7 @@ describePg("connector_read port, Teams (real Postgres)", () => {
+     action_id: s.action,
+   });
+   const bind = (t: DelegatedTenant, tenant: string, teams: string[]) =>
+-    connectConnectorBinding(pgx.app, t.org, {
++    bindConnector(pgx, t.org, {
+       id: crypto.randomUUID(),
+       userId: t.user,
+       provider: "teams",
+diff --git a/apps/worker/test/teams-read-two-bindings.pg.test.ts b/apps/worker/test/teams-read-two-bindings.pg.test.ts
+index 5738adc11..91c20f3d9 100644
+--- a/apps/worker/test/teams-read-two-bindings.pg.test.ts
++++ b/apps/worker/test/teams-read-two-bindings.pg.test.ts
+@@ -11,6 +11,7 @@ import { connectConnectorBinding } from "@levyrail/db";
+ import { sql } from "drizzle-orm";
+ import { afterAll, beforeAll, expect, it } from "vitest";
+ import {
++  bindConnector,
+   type DelegatedTenant,
+   delegatedTenant,
+ } from "../../../packages/db/test/delegated-fixtures.js";
+@@ -59,7 +60,7 @@ describePg("Teams verify-only read: two live bindings of one team", () => {
+   const call = (t: DelegatedTenant, req: TeamsReadRequest): Promise<ConnectorRead<unknown>> =>
+     (connectorReadPort(deps(), t.org) as (r: ConnectorReadRequest) => Promise<ConnectorRead<unknown>>)(req); // prettier-ignore
+   const bind = async (t: DelegatedTenant, host: string, teams: string[]) => {
+-    const r = await connectConnectorBinding(pgx.app, t.org, {
++    const r = await bindConnector(pgx, t.org, {
+       id: randomUUID(),
+       userId: t.user,
+       provider: "teams",
+diff --git a/apps/worker/test/teams-read.pg.test.ts b/apps/worker/test/teams-read.pg.test.ts
+index c4e4bd94e..74f10b65f 100644
+--- a/apps/worker/test/teams-read.pg.test.ts
++++ b/apps/worker/test/teams-read.pg.test.ts
+@@ -4,15 +4,11 @@
+ // The Graph side is a recording stub, so the test proves what would be sent and to which tenant.
+ import type { ConnectorRead, TeamsReadRequest } from "@levyrail/connectors-verified";
+ import type { BoundedRead } from "@levyrail/bounded-http";
+-import {
+-  connectConnectorBinding,
+-  reportExecutionResult,
+-  revokeConnectorAccount,
+-  withOrg,
+-} from "@levyrail/db";
++import { reportExecutionResult, revokeConnectorAccount, withOrg } from "@levyrail/db";
+ import { afterAll, beforeAll, expect, it } from "vitest";
+ import { hex } from "../../../packages/db/test/action-fixtures.js";
+ import {
++  bindConnector,
+   type DelegatedTenant,
+   type StartedAction,
+   delegatedTenant,
+@@ -91,7 +87,7 @@ describePg("connector_read port, Teams (real Postgres)", () => {
+     action_id: s.action,
+   });
+   const bind = (t: DelegatedTenant, tenant: string, teams: string[]) =>
+-    connectConnectorBinding(pgx.app, t.org, {
++    bindConnector(pgx, t.org, {
+       id: crypto.randomUUID(),
+       userId: t.user,
+       provider: "teams",
+diff --git a/apps/worker/test/verification-read-pin.pg.test.ts b/apps/worker/test/verification-read-pin.pg.test.ts
+index 9f78d5e8e..dc47f72b0 100644
+--- a/apps/worker/test/verification-read-pin.pg.test.ts
++++ b/apps/worker/test/verification-read-pin.pg.test.ts
+@@ -9,10 +9,11 @@ import type {
+   DiscordReadRequest,
+   TeamsReadRequest,
+ } from "@levyrail/connectors-verified";
+-import { connectConnectorBinding, sealConnectorSecret } from "@levyrail/db";
++import { sealConnectorSecret } from "@levyrail/db";
+ import { sql } from "drizzle-orm";
+ import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+ import {
++  bindConnector,
+   type DelegatedTenant,
+   delegatedTenant,
+ } from "../../../packages/db/test/delegated-fixtures.js";
+@@ -128,7 +129,7 @@ describePg("verify-only reads are pinned to their account: WooCommerce, Discord,
+     host: string,
+     teams: string[] | null,
+   ) => {
+-    const r = await connectConnectorBinding(pgx.app, t.org, {
++    const r = await bindConnector(pgx, t.org, {
+       id: randomUUID(),
+       userId: t.user,
+       provider,
+diff --git a/packages/db/test/connector-account-for-team-provider.pg.test.ts b/packages/db/test/connector-account-for-team-provider.pg.test.ts
+index baeaceafe..9b1c6f71b 100644
+--- a/packages/db/test/connector-account-for-team-provider.pg.test.ts
++++ b/packages/db/test/connector-account-for-team-provider.pg.test.ts
+@@ -3,8 +3,8 @@
+ // bypassed guard could store) is none. Two tenants: B's own Teams team still resolves.
+ import { sql } from "drizzle-orm";
+ import { afterAll, beforeAll, expect, it } from "vitest";
+-import { connectConnectorBinding, connectorAccountForTeam, withOrg } from "../src/index.js";
+-import { type DelegatedTenant, delegatedTenant } from "./delegated-fixtures.js";
++import { connectorAccountForTeam, withOrg } from "../src/index.js";
++import { bindConnector, type DelegatedTenant, delegatedTenant } from "./delegated-fixtures.js";
+ import { type FreshPostgres, describePg, freshPostgres } from "./pg.js";
+ 
+ const TENANT = "77777777-7777-4777-8777-777777777777";
+@@ -41,7 +41,7 @@ describePg("connectorAccountForTeam: the account's own provider (real Postgres)"
+       );
+     });
+     expect(await find(a, TEAM_A)).toBeNull();
+-    const r = await connectConnectorBinding(pgx.app, b.org, {
++    const r = await bindConnector(pgx, b.org, {
+       id: crypto.randomUUID(),
+       userId: b.user,
+       provider: "teams",
+diff --git a/packages/db/test/connector-account-for-team.pg.test.ts b/packages/db/test/connector-account-for-team.pg.test.ts
+index 2e1df4629..e13e3c587 100644
+--- a/packages/db/test/connector-account-for-team.pg.test.ts
++++ b/packages/db/test/connector-account-for-team.pg.test.ts
+@@ -1,13 +1,8 @@
+ // REAL POSTGRES: `connectorAccountForTeam` (ADR-030 §2.4, ADR-032 §3.4): the live Teams account a
+ // team is bound to, under the caller's org only. Two tenants, A and B, two Microsoft tenants.
+ import { afterAll, beforeAll, expect, it } from "vitest";
+-import {
+-  connectConnectorBinding,
+-  connectorAccountForTeam,
+-  revokeConnectorAccount,
+-  withOrg,
+-} from "../src/index.js";
+-import { type DelegatedTenant, delegatedTenant } from "./delegated-fixtures.js";
++import { connectorAccountForTeam, revokeConnectorAccount, withOrg } from "../src/index.js";
++import { bindConnector, type DelegatedTenant, delegatedTenant } from "./delegated-fixtures.js";
+ import { type FreshPostgres, describePg, freshPostgres } from "./pg.js";
+ 
+ const TENANT = {
+@@ -23,7 +18,7 @@ describePg("connectorAccountForTeam (real Postgres)", () => {
+   let a: DelegatedTenant;
+   let b: DelegatedTenant;
+   const bind = async (t: DelegatedTenant, host: string, objectIds: readonly string[]) => {
+-    const r = await connectConnectorBinding(pgx.app, t.org, {
++    const r = await bindConnector(pgx, t.org, {
+       id: crypto.randomUUID(),
+       userId: t.user,
+       provider: "teams",
+diff --git a/packages/db/test/connector-bindings.pg.test.ts b/packages/db/test/connector-bindings.pg.test.ts
+index 8a58c6eba..58fc4491d 100644
+--- a/packages/db/test/connector-bindings.pg.test.ts
++++ b/packages/db/test/connector-bindings.pg.test.ts
+@@ -7,12 +7,16 @@ import {
+   ConnectorAccountExists,
+   ConnectorAccountInvalid,
+   type Db,
+-  connectConnectorBinding,
+   connectorSecretFor,
+   revokeConnectorAccount,
+   withOrg,
+ } from "../src/index.js";
+-import { type DelegatedTenant, delegatedTenant } from "./delegated-fixtures.js";
++import {
++  bindConnector,
++  connectFlow,
++  type DelegatedTenant,
++  delegatedTenant,
++} from "./delegated-fixtures.js";
+ import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
+ 
+ describePg(
+@@ -50,7 +54,7 @@ describePg(
+       host: string,
+       objectIds: readonly string[] | null = null,
+     ) =>
+-      connectConnectorBinding(app, t.org, {
++      bindConnector(pgx, t.org, {
+         id: crypto.randomUUID(),
+         userId: t.user,
+         provider,
+@@ -89,7 +93,7 @@ describePg(
+       if (a1 === null) throw new Error("no account");
+       // only the two cross-org keys give the fixed answer: an id already taken raises
+       await expect(
+-        connectConnectorBinding(app, b.org, {
++        bindConnector(pgx, b.org, {
+           id: a1.id,
+           userId: b.user,
+           provider: "discord",
+@@ -165,7 +169,7 @@ describePg(
+       );
+       await refused(bind(a, "teams", TENANT(1).replace(/^0/, "A"), [TEAM(1)]));
+       await refused(
+-        connectConnectorBinding(app, a.org, {
++        bindConnector(pgx, a.org, {
+           id: crypto.randomUUID(),
+           userId: a.user,
+           provider: "search_console" as "discord",
+@@ -175,10 +179,10 @@ describePg(
+         }),
+       );
+       await expectDbError(
+-        withOrg(app, a.org, (tx) =>
++        withOrg(app, a.org, async (tx) =>
+           queryRows(
+             tx,
+-            sql`select connect_connector_binding(gen_random_uuid(), ${a.user}::uuid, 'teams', 'Bot',
++            sql`select connect_connector_binding(${await connectFlow(pgx, a.org, a.user, "teams")}, gen_random_uuid(), ${a.user}::uuid, 'teams', 'Bot',
+                 ${TENANT(1)}, array[${TEAM(1)}, null]::text[])`,
+           ),
+         ),
+@@ -199,7 +203,7 @@ describePg(
+     it("only a user of exactly the session's org binds; an agent key has no user", async () => {
+       const [a, b] = await pair();
+       await expect(
+-        connectConnectorBinding(app, a.org, {
++        bindConnector(pgx, a.org, {
+           id: crypto.randomUUID(),
+           userId: b.user,
+           provider: "discord",
+diff --git a/packages/db/test/connector-teams-move.pg.test.ts b/packages/db/test/connector-teams-move.pg.test.ts
+index 034f3ec57..3d8ccf840 100644
+--- a/packages/db/test/connector-teams-move.pg.test.ts
++++ b/packages/db/test/connector-teams-move.pg.test.ts
+@@ -6,8 +6,13 @@
+ // and session.
+ import { sql } from "drizzle-orm";
+ import { afterAll, beforeAll, expect, it } from "vitest";
+-import { type Db, connectConnectorBinding, revokeConnectorAccount, withOrg } from "../src/index.js";
+-import { type DelegatedTenant, delegatedTenant } from "./delegated-fixtures.js";
++import { type Db, revokeConnectorAccount, withOrg } from "../src/index.js";
++import {
++  bindConnector,
++  connectFlow,
++  type DelegatedTenant,
++  delegatedTenant,
++} from "./delegated-fixtures.js";
+ import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
+ 
+ describePg("connector bindings: the Teams and Discord move (0141, real Postgres)", () => {
+@@ -40,7 +45,7 @@ describePg("connector bindings: the Teams and Discord move (0141, real Postgres)
+     return out as Four;
+   };
+   const bind = (t: DelegatedTenant, host: string, objectIds: readonly string[]) =>
+-    connectConnectorBinding(app, t.org, {
++    bindConnector(pgx, t.org, {
+       id: crypto.randomUUID(),
+       userId: t.user,
+       provider: "teams",
+@@ -205,12 +210,13 @@ describePg("connector bindings: the Teams and Discord move (0141, real Postgres)
+   it("a teams bind runs only in READ COMMITTED, and nothing is written otherwise", async () => {
+     const [a, b] = await tenants(2);
+     await live(a, TENANT(1), [TEAM(1)]);
++    const flow = await connectFlow(pgx, b.org, b.user, "teams");
+     await expectDbError(
+       app.transaction(
+         async (tx) => {
+           await tx.execute(sql`select set_config('app.org_id', ${b.org}, true)`);
+           await tx.execute(
+-            sql`select connect_connector_binding(gen_random_uuid(), ${b.user}::uuid, 'teams', 'Bot',
++            sql`select connect_connector_binding(${flow}, gen_random_uuid(), ${b.user}::uuid, 'teams', 'Bot',
+                 ${TENANT(1)}, array[${TEAM(1)}]::text[])`,
+           );
+         },
+@@ -239,7 +245,7 @@ describePg("connector bindings: the Teams and Discord move (0141, real Postgres)
+       await tx.execute(sql`select set_config('app.org_id', ${c.org}, true)`);
+       const [r] = await queryRows<{ id: string | null; flag: string }>(
+         tx,
+-        sql`select (connect_connector_binding(gen_random_uuid(), ${c.user}::uuid, 'teams', 'Bot',
++        sql`select (connect_connector_binding(${await connectFlow(pgx, c.org, c.user, "teams")}, gen_random_uuid(), ${c.user}::uuid, 'teams', 'Bot',
+               ${TENANT(1)}, array[${TEAM(1)}, ${TEAM(2)}]::text[])).id as id,
+               current_setting('levyrail.connector_move', true) as flag`,
+       );
+@@ -275,7 +281,7 @@ describePg("connector bindings: the Teams and Discord move (0141, real Postgres)
+   });
+ 
+   const guild = (t: DelegatedTenant, host: string) =>
+-    connectConnectorBinding(app, t.org, {
++    bindConnector(pgx, t.org, {
+       id: crypto.randomUUID(),
+       userId: t.user,
+       provider: "discord",
+@@ -328,7 +334,7 @@ describePg("connector bindings: the Teams and Discord move (0141, real Postgres)
+       await tx.execute(sql`select set_config('app.org_id', ${a.org}, true)`);
+       const [r] = await queryRows<{ id: string }>(
+         tx,
+-        sql`select (connect_connector_binding(gen_random_uuid(), ${a.user}::uuid, 'discord', 'Bot',
++        sql`select (connect_connector_binding(${await connectFlow(pgx, a.org, a.user, "discord")}, gen_random_uuid(), ${a.user}::uuid, 'discord', 'Bot',
+               ${GUILD(1)}, null)).id as id`,
+       );
+       held();
+@@ -366,14 +372,14 @@ describePg("connector bindings: the Teams and Discord move (0141, real Postgres)
+       const tx = app.transaction(async (t) => {
+         await t.execute(sql`select set_config('app.org_id', ${a.org}, true)`);
+         await t.execute(
+-          sql`select connect_connector_binding(gen_random_uuid(), ${a.user}::uuid, ${provider}, 'Bot',
++          sql`select connect_connector_binding(${await connectFlow(pgx, a.org, a.user, provider)}, gen_random_uuid(), ${a.user}::uuid, ${provider}, 'Bot',
+                 ${host}, ${ids === null ? sql`null` : sql`array[${ids[0]}]`}::text[])`,
+         );
+         held();
+         await gate;
+       });
+       await first;
+-      const second = connectConnectorBinding(app, a.org, {
++      const second = bindConnector(pgx, a.org, {
+         id: crypto.randomUUID(),
+         userId: a.user,
+         provider,
+diff --git a/packages/db/test/delegated-fixtures.ts b/packages/db/test/delegated-fixtures.ts
+index 72c3edcf4..b175f27f4 100644
+--- a/packages/db/test/delegated-fixtures.ts
++++ b/packages/db/test/delegated-fixtures.ts
+@@ -1,15 +1,19 @@
+ // Shared fixture for tests that need delegated actions as the product writes them: every
+ // action has its `model_operations` row of kind `action` and its budget hold (founder decision
+ // of 4/12, issue #278: a new test never inserts a bare delegated action).
++import { randomUUID } from "node:crypto";
++import { sql } from "drizzle-orm";
+ import {
+   type Db,
+   type ExecutionReportInput,
+   actions,
+   apiKeys,
+   budgets,
++  connectConnectorBinding,
+   costReservations,
+   issueExecutionToken,
+   modelOperations,
++  oauthBeginConnect,
+   people,
+   reportExecutionResult,
+   users,
+@@ -17,7 +21,7 @@ import {
+ } from "../src/index.js";
+ import { T0, type Tenant, authorize, hex, tenant } from "./action-fixtures.js";
+ import { createOrg } from "./fixtures.js";
+-import type { FreshPostgres } from "./pg.js";
++import { type FreshPostgres, queryRows } from "./pg.js";
+ 
+ const HOUR = 3_600_000;
+ let serial = 0;
+@@ -167,3 +171,45 @@ export const reportDelegated = (
+       fingerprint: hex(`body:${s.action}`),
+     }),
+   );
++
++/**
++ * The state hash of a Discord or Teams connect flow that `user` began from a live session of its
++ * person (F10-1). One binding consumes it. A user of another org begins none: an unknown hash.
++ */
++export async function connectFlow(
++  pgx: FreshPostgres,
++  org: string,
++  user: string,
++  provider: string,
++): Promise<string> {
++  const stateHash = hex(randomUUID());
++  const [s] = await queryRows<{ id: string }>(
++    pgx.admin,
++    sql`insert into sessions (id, org_id, user_id, person_id, secret_hash, ip_hmac, created_at, expires_at)
++        select gen_random_uuid(), u.org_id, u.id, u.person_id, ${hex(randomUUID())}, ${hex("ip")},
++               t.at, t.at + interval '1 hour'
++          from users u, (select clock_timestamp() as at) t
++         where u.id = ${user}::uuid and u.org_id = ${org}::uuid
++        returning id`,
++  );
++  if (s !== undefined && (provider === "discord" || provider === "teams"))
++    await oauthBeginConnect(pgx.app, org, {
++      userId: user,
++      sessionId: s.id,
++      provider,
++      stateHash,
++      host: null,
++      ttlSeconds: 600,
++    });
++  return stateHash;
++}
++
++/** connectConnectorBinding() with a connect flow of its own. */
++export async function bindConnector(
++  pgx: FreshPostgres,
++  org: string,
++  input: Omit<Parameters<typeof connectConnectorBinding>[2], "stateHash">,
++): ReturnType<typeof connectConnectorBinding> {
++  const stateHash = await connectFlow(pgx, org, input.userId, input.provider);
++  return connectConnectorBinding(pgx.app, org, { ...input, stateHash });
++}
