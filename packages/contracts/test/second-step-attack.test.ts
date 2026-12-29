@@ -44,16 +44,20 @@ describe("C7-A2: a ticket has no upper bound (§2.4.3: 32 bytes)", () => {
   });
 });
 
-describe("C7-A3: how a person types a recovery code (§2.5)", () => {
-  it("OPEN (ADR-041 0f3c8fcc §2.4.5 wants these normalised): lower case and spaces are refused today", () => {
-    for (const typed of ["abcd-efgh-2345", "ABCD EFGH 2345", " ABCDEFGH2345"])
-      expect(SecondStepCode.safeParse(typed).success).toBe(false);
-  });
-  it("both dashes or none are taken; one dash alone is refused (closed at 7149c2f1)", () => {
-    for (const typed of ["ABCDEFGH2345", "ABCD-EFGH-2345"])
+describe("C7-A3: how a person types a recovery code (§2.5, ADR-041 0f3c8fcc §2.4.5)", () => {
+  it("lower case, spaces and either dash are accepted (closed at c921eec7)", () => {
+    for (const typed of [
+      "abcd-efgh-2345",
+      "ABCD EFGH 2345",
+      " ABCDEFGH2345",
+      "ABCD-EFGH2345",
+      "ABCDEFGH2345",
+      "123 456",
+    ])
       expect(SecondStepCode.safeParse(typed).success).toBe(true);
-    for (const typed of ["ABCD-EFGH2345", "ABCDEFGH-2345"])
-      expect(SecondStepCode.safeParse(typed).success).toBe(false);
+  });
+  it("the contract keeps what was typed: the server must normalise before the HMAC (C2's route test)", () => {
+    expect(SecondStepCode.parse("abcd-efgh-2345")).toBe("abcd-efgh-2345");
   });
 });
 
