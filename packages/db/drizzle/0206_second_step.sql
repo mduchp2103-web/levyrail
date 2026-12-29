@@ -99,7 +99,8 @@ ALTER TABLE "sessions" ADD CONSTRAINT "sessions_second_step" CHECK (("sessions".
 --   sign-in counts only on its ticket (5), never in the app bucket (§2.4 point 9). A dead, spent or
 --   foreign ticket counts for nobody.
 -- * `sessions.signed_in_at` is the time of the sign-in a session descends from; the client switch
---   copies it (and the second step), so a switch never makes an old sign-in look fresh.
+--   copies it (and the second step), so a switch never makes an old sign-in look fresh. A null
+--   (a session made before this migration) counts as too old, and a switch copies the null.
 -- * confirm, disable and an operator reset end every live ticket of the person.
 -- * The person comes from the ticket, the session or the first step, never from an argument.
 REVOKE ALL ON "person_second_steps", "person_recovery_codes", "second_step_tickets", "second_step_mails" FROM PUBLIC;
@@ -637,7 +638,7 @@ $$;
 CREATE FUNCTION two_step_session(p_session uuid, p_secret_hash text)
 RETURNS TABLE(person_id uuid, user_id uuid, org_id uuid, signed_in_at timestamptz, second_step_via text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT s.person_id, s.user_id, s.org_id, coalesce(s.signed_in_at, s.created_at), s.second_step_via
+  SELECT s.person_id, s.user_id, s.org_id, s.signed_in_at, s.second_step_via
     FROM public.sessions s JOIN public.people p ON p.id = s.person_id
    WHERE s.id = p_session AND s.secret_hash = p_secret_hash AND p_secret_hash ~ '^[0-9a-f]{64}$'
      AND s.revoked_at IS NULL AND s.expires_at > clock_timestamp() AND p.deleted_at IS NULL
@@ -710,7 +711,8 @@ BEGIN
   t := clock_timestamp();
   on_ := EXISTS (SELECT 1 FROM public.person_second_steps x
                   WHERE x.person_id = s.person_id AND x.secret_sealed IS NOT NULL);
-  IF NOT on_ AND s.signed_in_at <= t - interval '10 minutes' THEN
+  -- A session with no signed_in_at (made before 0206) counts as too old (§2.8).
+  IF NOT on_ AND coalesce(s.signed_in_at <= t - interval '10 minutes', true) THEN
     RAISE EXCEPTION 'sign_in_again: the session is older than 10 minutes' USING ERRCODE = 'LRS10';
   END IF;
   IF on_ AND NOT coalesce(s.second_step_via = 'recovery' AND s.signed_in_at > t - interval '15 minutes', false)
@@ -762,17 +764,26 @@ END
 $$;
 --> statement-breakpoint
 -- `confirm` in a session (§2.3): turns the step on or swaps in the new app, a new set of codes,
--- and revokes every other session of the person, under the person's lock.
-CREATE FUNCTION two_step_confirm(p_session uuid, p_secret_hash text, p_pending bytea, p_step bigint,
-  p_codes bytea[], p_key_id text) RETURNS boolean
+-- and revokes every other session of the person, under the person's lock. §2.8: the session that
+-- confirmed is replaced (a session row changes only by its revocation) by one with the secret hash
+-- p_new_secret_hash that records the step just passed (second_step_at now, via 'app'), with the
+-- org, user, person, signed_in_at and expiry of the one it replaces, as the client switch does.
+-- Returns the new session's id, or null when nothing was turned on (and nothing was written).
+CREATE FUNCTION two_step_confirm(p_session uuid, p_secret_hash text, p_new_secret_hash text,
+  p_pending bytea, p_step bigint, p_codes bytea[], p_key_id text) RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   s record;
+  o public.sessions%ROWTYPE;
   t timestamptz;
+  v_new uuid := gen_random_uuid();
 BEGIN
+  IF (p_new_secret_hash ~ '^[0-9a-f]{64}$' AND p_new_secret_hash IS DISTINCT FROM p_secret_hash) IS NOT TRUE THEN
+    RAISE EXCEPTION 'two_step_confirm: invalid argument' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
   SELECT * INTO s FROM public.two_step_session(p_session, p_secret_hash);
   IF s.person_id IS NULL THEN
-    RETURN false;
+    RETURN NULL;
   END IF;
   PERFORM 1 FROM public.people p WHERE p.id = s.person_id FOR NO KEY UPDATE;
   -- Read again under the lock: a reset or revocation that held it has ended this session.
@@ -780,12 +791,19 @@ BEGIN
   IF s.person_id IS NULL THEN
     RAISE EXCEPTION 'two_step: no session' USING ERRCODE = 'LRS11';
   END IF;
-  t := clock_timestamp();
+  SELECT x.* INTO o FROM public.sessions x WHERE x.id = p_session FOR UPDATE;
+  t := greatest(clock_timestamp(), o.created_at);
   IF NOT public.two_step_enable(s.person_id, p_pending, p_step, p_codes, p_key_id, t) THEN
-    RETURN false;
+    RETURN NULL;
   END IF;
+  -- Every other session of the person, then the confirming one, which the new one replaces.
   PERFORM public.two_step_revoke_sessions(s.person_id, p_session, t);
-  RETURN true;
+  UPDATE public.sessions x SET revoked_at = t WHERE x.id = p_session;
+  INSERT INTO public.sessions (id, org_id, user_id, person_id, secret_hash, ip_hmac, created_at,
+                               expires_at, second_step_at, second_step_via, signed_in_at)
+    VALUES (v_new, o.org_id, o.user_id, o.person_id, p_new_secret_hash, o.ip_hmac, t,
+            o.expires_at, t, 'app', o.signed_in_at);
+  RETURN v_new;
 END
 $$;
 --> statement-breakpoint
@@ -1013,7 +1031,8 @@ END
 $$;
 --> statement-breakpoint
 -- §2.5: the operator reset. Run by an operator only (no grant to any role): turns the step off,
--- removes the secrets and codes, revokes every session and every live human key of the person.
+-- removes the secrets and codes, revokes every session, every live human key, every chat identity
+-- and every unused chat link code of the person, in every organization. Returns the keys revoked.
 CREATE FUNCTION two_step_operator_reset(p_person uuid) RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -1033,6 +1052,15 @@ BEGIN
   UPDATE public.api_keys k SET revoked_at = t
    WHERE k.revoked_at IS NULL AND k.user_id IN (SELECT u.id FROM public.users u WHERE u.person_id = p_person);
   GET DIAGNOSTICS n = ROW_COUNT;
+  -- §2.5: a chat account linked by whoever held the person's sign-in can approve; it goes too, as
+  -- revoke_chat_identity (0074) ends one (state 'revoked', for good), and an unused link code is
+  -- spent as redeem_chat_link_code spends it (used_at), so it can no longer be redeemed.
+  UPDATE public.chat_identities i SET state = 'revoked', revoked_at = t
+   WHERE i.state IN ('pending', 'live')
+     AND i.user_id IN (SELECT u.id FROM public.users u WHERE u.person_id = p_person);
+  UPDATE public.chat_link_codes l SET used_at = t
+   WHERE l.used_at IS NULL
+     AND l.user_id IN (SELECT u.id FROM public.users u WHERE u.person_id = p_person);
   RETURN n;
 END
 $$;
@@ -1109,7 +1137,7 @@ BEGIN
   INSERT INTO public.sessions (id, org_id, user_id, person_id, secret_hash, ip_hmac, created_at, expires_at,
                                second_step_at, second_step_via, signed_in_at)
     VALUES (v_new, v_org, v_user, s.person_id, p_new_secret_hash, p_ip_hmac, t, s.expires_at,
-            s.second_step_at, s.second_step_via, coalesce(s.signed_in_at, s.created_at));
+            s.second_step_at, s.second_step_via, s.signed_in_at);
   INSERT INTO public.auth_events (id, org_id, kind, user_id, occurred_at)
     VALUES (gen_random_uuid(), v_org, 'session_client_switched', v_user, t);
   RETURN QUERY SELECT 'switched'::text, v_new, v_org, v_user, s.person_id, s.expires_at;
@@ -1250,7 +1278,7 @@ BEGIN
     'second_step_finish(uuid, text, text, bigint, integer, text, text, interval)',
     'two_step_code_try(uuid, text, text)',
     'two_step_begin(uuid, text, bytea, text, bigint, integer)',
-    'two_step_confirm(uuid, text, bytea, bigint, bytea[], text)',
+    'two_step_confirm(uuid, text, text, bytea, bigint, bytea[], text)',
     'second_step_setup_ticket(text, text, bytea, text)',
     'second_step_confirm_ticket(uuid, text, text, bytea, bigint, bytea[], text, text, text, interval)',
     'two_step_disable(uuid, text, bigint, integer)',
@@ -1267,7 +1295,7 @@ BEGIN
     'second_step_finish(uuid, text, text, bigint, integer, text, text, interval)',
     'two_step_code_try(uuid, text, text)',
     'two_step_begin(uuid, text, bytea, text, bigint, integer)',
-    'two_step_confirm(uuid, text, bytea, bigint, bytea[], text)',
+    'two_step_confirm(uuid, text, text, bytea, bigint, bytea[], text)',
     'second_step_setup_ticket(text, text, bytea, text)',
     'second_step_confirm_ticket(uuid, text, text, bytea, bigint, bytea[], text, text, text, interval)',
     'two_step_disable(uuid, text, bigint, integer)',

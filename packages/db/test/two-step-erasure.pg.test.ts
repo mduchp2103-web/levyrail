@@ -74,15 +74,17 @@ describePg("erasure of the two-step rows (real Postgres)", () => {
       auth,
       sql`select * from two_step_code_try(${s.session_id}::uuid, ${s.secret}, 'pending')`,
     );
-    const ok = await one<{ ok: boolean }>(
-      sql`select two_step_confirm(${s.session_id}::uuid, ${s.secret}, ${pending},
+    // §2.8: the confirming session is replaced; the app try below runs in its replacement.
+    const next = fresh();
+    const made = await one<{ id: string | null }>(
+      sql`select two_step_confirm(${s.session_id}::uuid, ${s.secret}, ${next}, ${pending},
             floor(extract(epoch from clock_timestamp()) / 30)::bigint,
-            ${pgBytes(tenCodes())}::bytea[], ${KEY}) as ok`,
+            ${pgBytes(tenCodes())}::bytea[], ${KEY}) as id`,
     );
-    expect(ok?.ok).toBe(true);
+    expect(made?.id ?? null).not.toBeNull();
     await queryRows(
       auth,
-      sql`select * from two_step_code_try(${s.session_id}::uuid, ${s.secret}, 'app')`,
+      sql`select * from two_step_code_try(${made?.id ?? null}::uuid, ${next}, 'app')`,
     );
     const f = await first(email);
     expect((await tryTicket(f))?.status).toBe("ok");

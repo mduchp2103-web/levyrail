@@ -76,12 +76,19 @@ describePg("customers' second sign-in step: the mail rows (real Postgres)", () =
     );
     pending.set(sid, b);
   };
-  const confirm = async (sid: string, secret: string, step: number) =>
-    (
-      await one<{ ok: boolean }>(
-        sql`select two_step_confirm(${sid}::uuid, ${secret}, ${pending.get(sid) ?? null}, ${step}::bigint, ${pgBytes(tenCodes())}::bytea[], ${KEY}) as ok`,
-      )
-    )?.ok;
+  /** §2.8: the confirming session is replaced; its replacement is kept in `replacedBy`. */
+  const replacedBy = new Map<string, { id: string; secret: string }>();
+  const confirm = async (sid: string, secret: string, step: number) => {
+    const next = fresh();
+    const id =
+      (
+        await one<{ id: string | null }>(
+          sql`select two_step_confirm(${sid}::uuid, ${secret}, ${next}, ${pending.get(sid) ?? null}, ${step}::bigint, ${pgBytes(tenCodes())}::bytea[], ${KEY}) as id`,
+        )
+      )?.id ?? null;
+    if (id !== null) replacedBy.set(sid, { id, secret: next });
+    return id !== null;
+  };
   const tryT = (t: { ticket: string; browser: string }, kind = "app") =>
     one<{ status: string; ticket_id: string | null }>(
       sql`select * from second_step_try(${t.ticket}, ${t.browser}, 'verify', ${kind})`,
@@ -98,6 +105,11 @@ describePg("customers' second sign-in step: the mail rows (real Postgres)", () =
     const p = await person();
     await begin(p.sid, p.s.secret);
     expect(await confirm(p.sid, p.s.secret, await dbStep())).toBe(true);
+    const r = replacedBy.get(p.sid);
+    if (r === undefined) throw new Error("not replaced");
+    p.sid = r.id;
+    p.s.session_id = r.id;
+    p.s.secret = r.secret;
     return p;
   };
 

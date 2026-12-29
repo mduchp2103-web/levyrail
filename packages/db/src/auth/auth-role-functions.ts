@@ -23,7 +23,7 @@ export const AUTH_ROLE_FUNCTIONS: readonly string[] = Object.freeze([
   "public.switch_session_client(uuid, text, uuid, text, text)",
   "public.two_step_begin(uuid, text, bytea, text, bigint, integer)",
   "public.two_step_code_try(uuid, text, text)",
-  "public.two_step_confirm(uuid, text, bytea, bigint, bytea[], text)",
+  "public.two_step_confirm(uuid, text, text, bytea, bigint, bytea[], text)",
   "public.two_step_disable(uuid, text, bigint, integer)",
   "public.two_step_new_recovery_codes(uuid, text, bigint, integer, bytea[], text)",
   "public.two_step_set_required(uuid, text, boolean, bigint, integer)",

@@ -112,12 +112,19 @@ describePg("customers' second sign-in step: tables and functions (real Postgres)
     pending.set(sid, b);
     return r;
   };
-  const confirm = async (sid: string, secret: string, step: number) =>
-    (
-      await one<{ ok: boolean }>(
-        sql`select two_step_confirm(${sid}::uuid, ${secret}, ${pending.get(sid) ?? null}, ${step}::bigint, ${pgBytes(tenCodes())}::bytea[], ${KEY}) as ok`,
-      )
-    )?.ok;
+  /** §2.8: the confirming session is replaced; its replacement is kept in `replacedBy`. */
+  const replacedBy = new Map<string, { id: string; secret: string }>();
+  const confirm = async (sid: string, secret: string, step: number) => {
+    const next = fresh();
+    const id =
+      (
+        await one<{ id: string | null }>(
+          sql`select two_step_confirm(${sid}::uuid, ${secret}, ${next}, ${pending.get(sid) ?? null}, ${step}::bigint, ${pgBytes(tenCodes())}::bytea[], ${KEY}) as id`,
+        )
+      )?.id ?? null;
+    if (id !== null) replacedBy.set(sid, { id, secret: next });
+    return id !== null;
+  };
   const tryT = (t: { ticket: string; browser: string }, kind = "app", purpose = "verify") =>
     one<{ status: string; ticket_id: string | null; db_step: string | null }>(
       sql`select * from second_step_try(${t.ticket}, ${t.browser}, ${purpose}, ${kind})`,
@@ -139,6 +146,10 @@ describePg("customers' second sign-in step: tables and functions (real Postgres)
     if (s.session_id === null) throw new Error("held at sign-up");
     await begin(s.session_id, s.secret);
     expect(await confirm(s.session_id, s.secret, await dbStep())).toBe(true);
+    const r = replacedBy.get(s.session_id);
+    if (r === undefined) throw new Error("not replaced");
+    s.session_id = r.id;
+    s.secret = r.secret;
     return { email, s };
   };
 
@@ -184,8 +195,9 @@ describePg("customers' second sign-in step: tables and functions (real Postgres)
       pgx.admin,
       sql`select (select count(*)::int from auth_events where user_id = ${s.user_id}::uuid and kind = 'signed_in') as k,
                  (select last_sign_in_at::text from people where id = ${s.person_id}::uuid) as at,
-                 (select count(*)::int from sessions where person_id = ${s.person_id}::uuid) as s`,
+                 (select count(*)::int from sessions where person_id = ${s.person_id}::uuid and revoked_at is null) as s`,
     );
+    // §2.8: enrolment replaced the first session; the one live session is that replacement.
     expect(after).toEqual({ ...before, s: 1 });
   });
 
@@ -257,7 +269,9 @@ describePg("customers' second sign-in step: tables and functions (real Postgres)
     await begin(s2.session_id ?? "", s2.secret);
     expect(await confirm(s2.session_id ?? "", s2.secret, await dbStep())).toBe(true);
     expect(await live(s1.session_id ?? "")).toBe(false);
-    expect(await live(s2.session_id ?? "")).toBe(true);
+    // §2.8: the confirming session is replaced by one that records the step; the person stays signed in.
+    expect(await live(s2.session_id ?? "")).toBe(false);
+    expect(await live(replacedBy.get(s2.session_id ?? "")?.id ?? "")).toBe(true);
     const [e] = await queryRows<{ k: string[] }>(
       pgx.admin,
       sql`select array_agg(kind order by kind) as k from auth_events where user_id = ${s2.user_id}::uuid and kind in ('two_step_enabled', 'sessions_revoked')`,
@@ -383,7 +397,7 @@ describePg("customers' second sign-in step: tables and functions (real Postgres)
     const old = pending.get(sid);
     await begin(sid, o.secret);
     const r = await one<{ ok: boolean }>(
-      sql`select two_step_confirm(${sid}::uuid, ${o.secret}, ${old ?? null}, ${await dbStep()}::bigint, ${pgBytes(tenCodes())}::bytea[], ${KEY}) as ok`,
+      sql`select two_step_confirm(${sid}::uuid, ${o.secret}, ${fresh()}, ${old ?? null}, ${await dbStep()}::bigint, ${pgBytes(tenCodes())}::bytea[], ${KEY}) is not null as ok`,
     );
     expect(r?.ok).toBe(false);
   });
