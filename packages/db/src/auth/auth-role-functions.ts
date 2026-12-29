@@ -16,6 +16,7 @@ export const AUTH_ROLE_FUNCTIONS: readonly string[] = Object.freeze([
   "public.oauth_complete_login(text, text, text, text, text, text, text, interval)",
   "public.second_step_confirm_ticket(uuid, text, text, bytea, bigint, bytea[], text, text, text, interval)",
   "public.second_step_finish(uuid, text, text, bigint, integer, text, text, interval)",
+  "public.second_step_setup_person(text, text)",
   "public.second_step_setup_ticket(text, text, bytea, text)",
   "public.second_step_try(text, text, text, text)",
   "public.sign_in_first_step(text, text, text, interval, integer, numeric, text, text, text, text)",

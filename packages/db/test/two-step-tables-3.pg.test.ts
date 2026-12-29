@@ -312,5 +312,145 @@ describePg(
       await clearBuckets(a.person_id);
       await clearBuckets(b.person_id);
     });
+
+    type Tried = {
+      status: string;
+      person_id: string | null;
+      retry_at: Date | string | null;
+      now_: string;
+      end_: string | null;
+    };
+    const tryP = (t: { ticket: string; browser: string }, kind = "app", purpose = "verify") =>
+      one<Tried>(
+        sql`select t.status, t.person_id, t.retry_at,
+                   extract(epoch from clock_timestamp())::text as now_,
+                   extract(epoch from t.retry_at)::text as end_
+              from second_step_try(${t.ticket}, ${t.browser}, ${purpose}, ${kind}) t`,
+      );
+
+    it("a ticket try names the ticket's person once the ticket is live for that browser, and nobody otherwise", async () => {
+      const { email: ea, s: a } = await enrolled();
+      const { email: eb, s: b } = await enrolled();
+      expect(a.org_id).not.toBe(b.org_id);
+      const ta = await first(ea);
+      const tb = await first(eb);
+      expect(await tryP(ta)).toMatchObject({
+        status: "ok",
+        person_id: a.person_id,
+        retry_at: null,
+      });
+      expect(await tryP(tb, "recovery")).toMatchObject({ status: "ok", person_id: b.person_id });
+      // Another browser's cookie, another person's cookie, an unknown ticket, the wrong purpose,
+      // a malformed hash: one refusal, no person.
+      for (const t of [
+        { ticket: ta.ticket, browser: fresh() },
+        { ticket: ta.ticket, browser: tb.browser },
+        { ticket: fresh(), browser: ta.browser },
+        { ticket: "x", browser: ta.browser },
+      ]) {
+        expect(await tryP(t)).toMatchObject({ status: "invalid", person_id: null, retry_at: null });
+      }
+      expect(await tryP(ta, "app", "setup")).toMatchObject({ status: "invalid", person_id: null });
+      // A ticket spent by its five tries names nobody.
+      const tc = await first(ea);
+      for (let i = 0; i < 5; i++) await tryP(tc, "recovery");
+      expect(await tryP(tc, "recovery")).toMatchObject({ status: "invalid", person_id: null });
+      // A setup ticket names its member.
+      const st = await setupTicket();
+      expect(await tryP(st, "app", "setup")).toMatchObject({
+        status: "ok",
+        person_id: st.person_id,
+      });
+      await clearBuckets(a.person_id);
+      await clearBuckets(b.person_id);
+    });
+
+    it("a throttled ticket try names its person and the end of its 15-minute window; spent and ok carry no retry_at", async () => {
+      const { email: ea, s: a } = await enrolled();
+      const { email: eb, s: b } = await enrolled();
+      await awayFromEdge(900);
+      await awayFromEdge(86400);
+      await seed(a.person_id, 900, 5);
+      await seed(b.person_id, 86400, 20);
+      const t = await tryP(await first(ea));
+      expect(t).toMatchObject({ status: "throttled", person_id: a.person_id });
+      const end = Number(t?.end_);
+      const now = Number(t?.now_);
+      expect(end % 900).toBe(0);
+      expect(end).toBeGreaterThan(now);
+      expect(end).toBeLessThanOrEqual(now + 900);
+      expect(await tryP(await first(eb))).toMatchObject({
+        status: "spent",
+        person_id: b.person_id,
+        retry_at: null,
+      });
+      await clearBuckets(a.person_id);
+      await clearBuckets(b.person_id);
+    });
+
+    it("the daily cap spent and the 15-minute window over: throttled (§2.4 point 7), with its retry_at", async () => {
+      const { email: ea, s: a } = await enrolled();
+      const { email: eb, s: b } = await enrolled();
+      await awayFromEdge(900);
+      await awayFromEdge(86400);
+      await seed(a.person_id, 86400, 20);
+      await seed(a.person_id, 900, 5);
+      await seed(b.person_id, 86400, 20);
+      const t = await tryP(await first(ea));
+      expect(t?.status).toBe("throttled");
+      expect(t?.retry_at).not.toBeNull();
+      expect((await tryP(await first(eb)))?.status).toBe("spent");
+      await clearBuckets(a.person_id);
+      await clearBuckets(b.person_id);
+    });
+
+    it("second_step_setup_person names the person of a live setup ticket for its browser, counts nothing and changes nothing", async () => {
+      const ta = await setupTicket();
+      const tb = await setupTicket();
+      expect(ta.org_id).not.toBe(tb.org_id);
+      const who = async (ticket: string, browser: string) =>
+        (
+          await one<{ p: string | null }>(
+            sql`select second_step_setup_person(${ticket}, ${browser}) as p`,
+          )
+        )?.p ?? null;
+      const state = async (t: { ticket: string; person_id: string }) =>
+        (
+          await queryRows<{ tries: number; kind: string | null; buckets: number }>(
+            pgx.admin,
+            sql`select k.tries, k.counted_kind as kind,
+                       (select count(*)::int from rate_limit_buckets b
+                         where b.bucket like '%' || ${t.person_id}) as buckets
+                  from second_step_tickets k where k.ticket_hash = ${t.ticket}`,
+          )
+        )[0];
+      const before = await state(ta);
+      expect(await who(ta.ticket, ta.browser)).toBe(ta.person_id);
+      expect(await who(tb.ticket, tb.browser)).toBe(tb.person_id);
+      expect(await state(ta)).toEqual(before);
+      // Another browser, another person's cookie, an unknown or malformed ticket: nobody.
+      expect(await who(ta.ticket, fresh())).toBeNull();
+      expect(await who(ta.ticket, tb.browser)).toBeNull();
+      expect(await who(fresh(), ta.browser)).toBeNull();
+      expect(await who("x", ta.browser)).toBeNull();
+      // A verify ticket is not a setup ticket.
+      const { email } = await enrolled();
+      const v = await first(email);
+      expect(v.second_step).toBe("required");
+      expect(await who(v.ticket, v.browser)).toBeNull();
+      // An expired ticket, and a ticket whose person has since turned the step on: nobody.
+      await queryRows(
+        pgx.admin,
+        sql`update second_step_tickets set created_at = clock_timestamp() - interval '10 minutes',
+                                           expires_at = clock_timestamp() - interval '1 second'
+             where ticket_hash = ${tb.ticket}`,
+      );
+      expect(await who(tb.ticket, tb.browser)).toBeNull();
+      expect((await tryT(ta, "app", "setup"))?.status).toBe("ok");
+      expect(await confirmTicket(ta, await dbStep())).not.toBeNull();
+      expect(await who(ta.ticket, ta.browser)).toBeNull();
+      await clearBuckets(ta.person_id);
+      await clearBuckets(tb.person_id);
+    });
   },
 );
