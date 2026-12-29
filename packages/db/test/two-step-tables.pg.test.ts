@@ -387,4 +387,21 @@ describePg("customers' second sign-in step: tables and functions (real Postgres)
     );
     expect(r?.ok).toBe(false);
   });
+
+  it("the hourly housekeeping clears a pending secret past 15 minutes and keeps an active one", async () => {
+    const { s: on } = await enrolled();
+    const o = await first(`h${++n}@example.com`);
+    await begin(o.session_id ?? "", o.secret);
+    await queryRows(
+      pgx.admin,
+      sql`update person_second_steps set pending_at = pending_at - interval '16 minutes' where person_id = ${o.person_id}::uuid`,
+    );
+    await queryRows(pgx.app, sql`select * from auth_housekeeping()`);
+    const rows = await queryRows<{ p: string; a: boolean }>(
+      pgx.admin,
+      sql`select person_id::text as p, secret_sealed is not null as a from person_second_steps
+           where person_id in (${o.person_id}::uuid, ${on.person_id}::uuid)`,
+    );
+    expect(rows).toEqual([{ p: on.person_id, a: true }]);
+  });
 });
