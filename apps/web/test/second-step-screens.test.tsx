@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiProblem } from "../src/api.js";
 import { qrModules } from "../src/ReceiptQr.js";
-import { SecondStepCard, SecondStepPrompt, TICKET_DEAD } from "../src/SecondStep.js";
+import { SecondStepCard, SecondStepPrompt, TICKET_DEAD, WRONG_CODE } from "../src/SecondStep.js";
 import {
   inFours,
   readCode,
@@ -105,7 +105,7 @@ describe.each(PEOPLE)("$name turns two-step sign-in on", (p) => {
     expect(confirm).toHaveBeenCalledWith("123456");
 
     fireEvent.click(screen.getByRole("button", { name: "I have kept them" }));
-    await screen.findByText(`On. ${String(p.codes.length)} of 10 recovery codes left.`);
+    await screen.findByText(`${String(p.codes.length)} of 10`);
     // Shown once: gone from the page, and the secret too.
     for (const c of p.codes) expect(container.textContent).not.toContain(shown(c));
     expect(container.textContent).not.toContain(inFours(p.secret));
@@ -118,9 +118,7 @@ describe.each(PEOPLE)("$name turns two-step sign-in on", (p) => {
     const field = await screen.findByLabelText("Code from your authenticator app");
     fireEvent.change(field, { target: { value: "000000" } });
     fireEvent.click(screen.getByRole("button", { name: "Turn on" }));
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "That code is not right. Try again.",
-    );
+    expect((await screen.findByRole("alert")).textContent).toBe(WRONG_CODE);
     expect((field as HTMLInputElement).value).toBe("");
     expect(screen.queryByRole("region", { name: "Your recovery codes" })).toBeNull();
   });
@@ -153,7 +151,7 @@ describe.each(PEOPLE)("$name's code step at sign-in", (p) => {
     );
     return onSignedIn;
   }
-  const field = () => screen.getByLabelText("Code from your app, or a recovery code");
+  const field = () => screen.getByLabelText("Code from your authenticator app");
 
   it("an app code signs in with this person's ticket", async () => {
     const verify = vi.fn(() => Promise.resolve());
@@ -169,7 +167,10 @@ describe.each(PEOPLE)("$name's code step at sign-in", (p) => {
   it("a recovery code goes in the same field, as the API wants it", async () => {
     const verify = vi.fn(() => Promise.resolve());
     prompt(verify);
-    fireEvent.change(field(), { target: { value: shown(p.codes[0]).toLowerCase() } });
+    fireEvent.click(screen.getByRole("button", { name: "Use a recovery code instead" }));
+    fireEvent.change(screen.getByLabelText("Recovery code"), {
+      target: { value: shown(p.codes[0]).toLowerCase() },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await waitFor(() => {
       expect(verify).toHaveBeenCalledWith(p.ticket, p.codes[0].replace(/-/g, ""));
@@ -187,16 +188,14 @@ describe.each(PEOPLE)("$name's code step at sign-in", (p) => {
       await waitFor(() => {
         expect(verify).toHaveBeenCalledTimes(i);
       });
-      expect((await screen.findByRole("alert")).textContent).toBe(
-        "That code is not right. Try again.",
-      );
+      expect((await screen.findByRole("alert")).textContent).toBe(WRONG_CODE);
     }
     fireEvent.change(field(), { target: { value: "111111" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await waitFor(() => {
       expect(screen.getByRole("alert").textContent).toBe(TICKET_DEAD);
     });
-    expect(screen.queryByLabelText("Code from your app, or a recovery code")).toBeNull();
+    expect(screen.queryByLabelText("Code from your authenticator app")).toBeNull();
     expect(onSignedIn).not.toHaveBeenCalled();
   });
 
@@ -240,7 +239,7 @@ describe.each(PEOPLE)("$name's code step at sign-in", (p) => {
     fireEvent.change(field(), { target: { value: "12345" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "Enter the 6 digits from your app, or a 12-character recovery code.",
+      "Enter the 6 digits from your app.",
     );
     expect(verify).not.toHaveBeenCalled();
   });

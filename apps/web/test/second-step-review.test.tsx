@@ -39,6 +39,11 @@ function cardApi(p: (typeof PEOPLE)[number], over: Partial<SecondStepApi> = {}):
   };
 }
 
+/** Opens one action of the "on" card by its button. */
+const open = (name: string) => {
+  fireEvent.click(screen.getByRole("button", { name }));
+};
+
 const press = (label: string, value: string, button: string) => {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
   fireEvent.click(screen.getByRole("button", { name: button }));
@@ -51,8 +56,9 @@ describe.each(PEOPLE)("$name, the settings card", (p) => {
         api={cardApi(p, { newRecoveryCodes: () => Promise.reject(new TypeError("fetch")) })}
       />,
     );
-    await screen.findByText("On. 7 of 10 recovery codes left.");
-    press("Code to make new recovery codes", "123456", "New recovery codes");
+    await screen.findByText("7 of 10");
+    open("New recovery codes");
+    press("Code to make new recovery codes", "123456", "Make new codes");
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("Your old codes may no longer work");
     expect(alert.textContent).not.toContain("Nothing was changed");
@@ -66,8 +72,9 @@ describe.each(PEOPLE)("$name, the settings card", (p) => {
         })}
       />,
     );
-    await screen.findByText("On. 7 of 10 recovery codes left.");
-    press("Code to make new recovery codes", "123456", "New recovery codes");
+    await screen.findByText("7 of 10");
+    open("New recovery codes");
+    press("Code to make new recovery codes", "123456", "Make new codes");
     expect((await screen.findByRole("alert")).textContent).toBe(
       "That did not work. Nothing was changed. Try again.",
     );
@@ -84,8 +91,9 @@ describe.each(PEOPLE)("$name, the settings card", (p) => {
         })}
       />,
     );
-    await screen.findByText("On. 7 of 10 recovery codes left.");
-    press("Code to turn two-step sign-in off", "123456", "Turn off");
+    await screen.findByText("7 of 10");
+    open("Turn off");
+    press("Code to turn two-step sign-in off", "123456", "Turn off two-step sign-in");
     expect((await screen.findByRole("alert")).textContent).toBe(
       "Too many requests for now. Try again in 10 min.",
     );
@@ -100,18 +108,21 @@ describe.each(PEOPLE)("$name, the settings card", (p) => {
         })}
       />,
     );
-    await screen.findByText("On. 7 of 10 recovery codes left.");
-    press("Code to turn two-step sign-in off", "123456", "Turn off");
+    await screen.findByText("7 of 10");
+    open("Turn off");
+    press("Code to turn two-step sign-in off", "123456", "Turn off two-step sign-in");
     expect((await screen.findByRole("alert")).textContent).toBe(
       "Your account requires two-step sign-in, so it cannot be turned off.",
     );
   });
 
-  it("'Use a new phone' takes a current code and shows the new QR", async () => {
+  it("'Move to a new phone' takes a current code, a recovery code too, and shows the new QR", async () => {
     const setup = vi.fn(() => Promise.resolve({ secret: p.secret, otpauth_url: p.url }));
     render(<SecondStepCard api={cardApi(p, { setup })} />);
-    await screen.findByText("On. 7 of 10 recovery codes left.");
-    press("Code to move to a new phone", p.codes[0], "Use a new phone");
+    await screen.findByText("7 of 10");
+    open("Move to a new phone");
+    fireEvent.click(screen.getByRole("button", { name: "Use a recovery code instead" }));
+    press("Recovery code", p.codes[0], "Continue");
     await screen.findByRole("img", { name: "QR code to add Levyrail to your authenticator app" });
     expect(setup).toHaveBeenCalledWith(p.codes[0].replace(/-/g, ""));
   });
@@ -180,7 +191,7 @@ describe.each(PEOPLE)("$name, the code step", (p) => {
       />,
     );
     t = 5 * 60_000;
-    press("Code from your app, or a recovery code", "123456", "Sign in");
+    press("Code from your authenticator app", "123456", "Sign in");
     await waitFor(() => {
       expect(screen.getByRole("alert").textContent).toBe(TICKET_DEAD);
     });
@@ -198,7 +209,7 @@ describe.each(PEOPLE)("$name, the code step", (p) => {
         onRestart={vi.fn()}
       />,
     );
-    press("Code from your app, or a recovery code", "123 456", "Sign in");
+    press("Code from your authenticator app", "123 456", "Sign in");
     await waitFor(() => {
       expect(verify).toHaveBeenCalledWith(p.ticket, "123456");
     });
@@ -221,7 +232,7 @@ describe.each(PEOPLE)("$name, the code step", (p) => {
         onRestart={vi.fn()}
       />,
     );
-    press("Code from your app, or a recovery code", "123456", "Sign in");
+    press("Code from your authenticator app", "123456", "Sign in");
     unmount();
     pass();
     await Promise.resolve();
@@ -239,7 +250,7 @@ describe.each(PEOPLE)("$name, the code step", (p) => {
         onRestart={vi.fn()}
       />,
     );
-    press("Code from your app, or a recovery code", "123456", "Sign in");
+    press("Code from your authenticator app", "123456", "Sign in");
     await waitFor(() => {
       expect(verify).toHaveBeenCalledTimes(1);
     });

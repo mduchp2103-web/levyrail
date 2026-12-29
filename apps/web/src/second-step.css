@@ -24,10 +24,34 @@
 .second-step-key code {
   white-space: normal;
 }
+/* No numbers: the codes are used in any order, and the markers collided at 320 px (C12). */
 .second-step-code-list {
   display: grid;
   grid-template-columns: repeat(2, max-content);
-  gap: var(--lr-space-2) var(--lr-space-6);
+  gap: var(--lr-space-2) var(--lr-space-4);
+  margin: 0 0 var(--lr-space-4);
+  padding: 0;
+  list-style: none;
+}
+.second-step-code-actions,
+.second-step-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lr-space-2);
+}
+.second-step-state {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--lr-space-1) var(--lr-space-4);
   margin: 0;
-  padding-left: var(--lr-space-6);
+}
+.second-step-state dd {
+  margin: 0;
+}
+.second-step-switch {
+  justify-self: start;
+}
+.second-step-hint {
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-font-size-sm);
 }

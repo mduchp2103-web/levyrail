@@ -3,6 +3,7 @@ import { ApiProblem, isDefiniteRefusal } from "./api.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { qrModules } from "./ReceiptQr.js";
 import { rateLimitedLine } from "./rate-limited.js";
+import { saveFile } from "./report-export.js";
 import { setLeaveCheck } from "./router.js";
 import {
   inFours,
@@ -14,15 +15,20 @@ import {
   type SecondStepSignInApi,
   type SecondStepStatus,
 } from "./second-step.js";
+import { Badge } from "./ui/Badge.js";
 import { Button } from "./ui/Button.js";
 import "./second-step.css";
 
 /*
  * Customers' second step (ADR-041, draft #2853, Proposed; coordinator 8178195422 item 4): the setup
  * card, the recovery codes shown once, and the code step at sign-in. On a branch until the ADR is
- * accepted and C3's contract and C1's tables exist. Words are drafts for C9; the look is C12's.
- * When wired: `SESSION_ASK` in api.ts must take `second-step/verify` and `confirm` with a ticket,
- * which answer with a session as the first step's verify does.
+ * accepted and C3's contract and C1's tables exist. Words are drafts for C9; the look is C12's
+ * (docs/design/two-step/ on C12's branch).
+ *
+ * Left for the wiring: `SESSION_ASK` in api.ts must take `second-step/verify` and `confirm` with a
+ * ticket (they answer with a session as the first step's verify does); the set-up and codes views
+ * replace their history entry; a newer sign-in in another tab tells this one (BroadcastChannel);
+ * the banner of the 15 minutes after a recovery sign-in needs `second_step_via` on the session.
  */
 
 const QUIET = 4;
@@ -61,6 +67,15 @@ function problemCode(err: unknown): string | undefined {
   return err instanceof ApiProblem ? err.problem.code : undefined;
 }
 
+/** A refusal in words, and how long the button waits when the API said (`Retry-After`). */
+export interface Refusal {
+  readonly text: string;
+  readonly waitSeconds?: number;
+}
+
+export const WRONG_CODE =
+  "That code is not right. Check that your phone sets its time automatically, then try again.";
+
 /**
  * A failed call, in words. A wrong code is the person's to retry; a `429` says how long to wait;
  * "nothing was changed" only when the server itself refused (a definite 4xx). A lost answer may
@@ -69,43 +84,52 @@ function problemCode(err: unknown): string | undefined {
 function why(
   err: unknown,
   lost = "We could not tell whether that worked. Reload the page.",
-): string {
+): Refusal {
   const code = problemCode(err);
-  if (code === "invalid_second_step") return "That code is not right. Try again.";
+  if (code === "invalid_second_step") return { text: WRONG_CODE };
   if (code === "second_step_required")
-    return "Your account requires two-step sign-in, so it cannot be turned off.";
+    return { text: "Your account requires two-step sign-in, so it cannot be turned off." };
   const limited = rateLimitedLine(err);
-  if (limited !== null) return limited;
-  if (isDefiniteRefusal(err)) return "That did not work. Nothing was changed. Try again.";
-  return lost;
+  if (limited !== null) {
+    const s = err instanceof ApiProblem ? err.problem.retryAfterSeconds : undefined;
+    return s !== undefined && s > 0 ? { text: limited, waitSeconds: s } : { text: limited };
+  }
+  if (isDefiniteRefusal(err)) return { text: "That did not work. Nothing was changed. Try again." };
+  return { text: lost };
 }
 
-/** One code field: six digits from the app, or, where `recovery` is true, a recovery code. */
+/**
+ * One code field. `kinds` "app" takes the app's six digits only; "both" opens on the app's code (a
+ * number pad on a phone) and switches to a recovery code on request.
+ */
 function CodeForm({
   label,
   action,
-  recovery,
+  kinds,
   onCode,
 }: {
   label: string;
   action: string;
-  recovery: boolean;
-  onCode: (code: string) => Promise<string | null>;
+  kinds: "app" | "both";
+  onCode: (code: string) => Promise<Refusal | null>;
 }) {
   const id = useId();
+  const errorId = `${id}-error`;
+  const field = useRef<HTMLInputElement>(null);
+  const [recovery, setRecovery] = useState(false);
   const [raw, setRaw] = useState("");
   const [busy, setBusy] = useState(false);
+  const [held, setHeld] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const submit = (e: SyntheticEvent) => {
     e.preventDefault();
-    if (busy) return;
+    if (busy || held) return;
     const read = readCode(raw);
     if (read === null || (read.kind === "recovery" && !recovery)) {
       setRefused(
-        recovery
-          ? "Enter the 6 digits from your app, or a 12-character recovery code."
-          : "Enter the 6 digits from your app.",
+        recovery ? "Enter a 12-character recovery code." : "Enter the 6 digits from your app.",
       );
+      field.current?.focus();
       return;
     }
     setBusy(true);
@@ -115,38 +139,65 @@ function CodeForm({
       // send a used code and say "not right" to someone who is through.
       if (answer === null) return;
       setBusy(false);
-      setRefused(answer);
+      setRefused(answer.text);
       setRaw("");
+      field.current?.focus();
+      if (answer.waitSeconds !== undefined) {
+        setHeld(true);
+        window.setTimeout(() => {
+          setHeld(false);
+        }, answer.waitSeconds * 1000);
+      }
     });
   };
   return (
     <form className="second-step-form" onSubmit={submit} noValidate>
-      <label htmlFor={id}>{label}</label>
+      <label htmlFor={id}>{recovery ? "Recovery code" : label}</label>
       <input
         id={id}
+        ref={field}
         autoComplete="one-time-code"
         inputMode={recovery ? "text" : "numeric"}
         autoCapitalize="characters"
         spellCheck={false}
         // Room for a pasted "123 456" or "ABCD-EFGH-2345"; readCode takes out spaces and dashes.
-        maxLength={recovery ? 20 : 9}
+        maxLength={recovery ? 20 : 7}
         value={raw}
         aria-invalid={refused !== null || undefined}
+        aria-describedby={refused !== null ? errorId : undefined}
         onChange={(e) => {
           setRaw(e.target.value);
         }}
       />
-      <Button type="submit" variant="primary" loading={busy}>
+      <Button type="submit" variant="primary" loading={busy} disabled={held}>
         {action}
       </Button>
-      {refused !== null && <p role="alert">{refused}</p>}
+      {kinds === "both" && (
+        <button
+          type="button"
+          className="lr-link second-step-switch"
+          onClick={() => {
+            setRecovery((r) => !r);
+            setRaw("");
+            setRefused(null);
+            field.current?.focus();
+          }}
+        >
+          {recovery ? "Use the code from your app instead" : "Use a recovery code instead"}
+        </button>
+      )}
+      {refused !== null && (
+        <p role="alert" id={errorId}>
+          {refused}
+        </p>
+      )}
     </form>
   );
 }
 
 /** The words when a ticket can no longer finish a sign-in. */
 export const TICKET_DEAD =
-  "This sign-in can no longer be finished: it is too old, or had too many wrong codes. Sign in again.";
+  "This sign-in can no longer be finished: it is too old, had too many wrong codes, or a newer sign-in replaced it. Sign in again.";
 
 /** The question before leaving while recovery codes are on the page. */
 export const CODES_LEAVE_QUESTION =
@@ -184,20 +235,33 @@ function TicketDead({ onRestart }: { onRestart: () => void }) {
   );
 }
 
+/** The codes as a text file a person can keep: one code a line, nothing else of the account. */
+export function codesText(codes: readonly string[]): string {
+  return `Levyrail recovery codes. Each signs you in once.\n\n${codes.join("\n")}\n`;
+}
+
 /**
  * The ten recovery codes, shown once: they go away only when the person says they are kept, and
- * leaving the page before that asks first (as a new API key does).
+ * leaving the page before that asks first (as a new API key does). Copy and download keep them
+ * without writing them down; download is the one that works on a phone.
  */
 export function RecoveryCodesOnce({
   codes,
   onKept,
   confirmLeave = (question: string) => window.confirm(question),
+  save = (text: string) => {
+    saveFile(new Blob([text], { type: "text/plain" }), "levyrail-recovery-codes.txt");
+  },
+  copy = (text: string) => navigator.clipboard.writeText(text),
 }: {
   codes: readonly string[];
   onKept: () => void;
   confirmLeave?: (question: string) => boolean;
+  save?: (text: string) => void;
+  copy?: (text: string) => Promise<void>;
 }) {
   const title = useRef<HTMLHeadingElement>(null);
+  const [copied, setCopied] = useState<string | null>(null);
   useEffect(() => {
     title.current?.focus();
     setLeaveCheck(() => confirmLeave(CODES_LEAVE_QUESTION));
@@ -210,6 +274,7 @@ export function RecoveryCodesOnce({
       window.removeEventListener("beforeunload", onUnload);
     };
   }, [confirmLeave]);
+  const text = codesText(codes);
   return (
     <section className="second-step-codes" aria-labelledby="second-step-codes-title">
       <h3 id="second-step-codes-title" ref={title} tabIndex={-1}>
@@ -219,13 +284,37 @@ export function RecoveryCodesOnce({
         Each code signs you in once if you lose your phone. They are shown only now: keep them
         somewhere safe, away from this device.
       </p>
-      <ol className="second-step-code-list">
+      <ul className="second-step-code-list">
         {codes.map((c) => (
           <li key={c}>
             <code>{inFours(c.replace(/-/g, ""))}</code>
           </li>
         ))}
-      </ol>
+      </ul>
+      <div className="second-step-code-actions">
+        <Button
+          onClick={() => {
+            copy(text).then(
+              () => {
+                setCopied("Copied.");
+              },
+              () => {
+                setCopied("Could not copy. Download them instead.");
+              },
+            );
+          }}
+        >
+          Copy all
+        </Button>
+        <Button
+          onClick={() => {
+            save(text);
+          }}
+        >
+          Download as text
+        </Button>
+      </div>
+      {copied !== null && <p role="status">{copied}</p>}
       <Button variant="primary" onClick={onKept}>
         I have kept them
       </Button>
@@ -241,7 +330,7 @@ function ScanStep({
 }: {
   setup: SecondStepSetup;
   action: string;
-  onCode: (code: string) => Promise<string | null>;
+  onCode: (code: string) => Promise<Refusal | null>;
 }) {
   const lead = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
@@ -259,7 +348,7 @@ function ScanStep({
       <CodeForm
         label="Code from your authenticator app"
         action={action}
-        recovery={false}
+        kinds="app"
         onCode={onCode}
       />
     </>
@@ -273,9 +362,12 @@ type Card =
   | { kind: "setup"; setup: SecondStepSetup }
   | { kind: "codes"; codes: readonly string[] };
 
-/** The settings card: on or off, turn on with the QR, a new phone, turn off, new recovery codes. */
+type OnAction = "phone" | "codes" | "off";
+
+/** The settings card: on or off, turn on with the QR, a new phone, new recovery codes, turn off. */
 export function SecondStepCard({ api }: { api: SecondStepApi }) {
   const [card, setCard] = useState<Card>({ kind: "loading" });
+  const [open, setOpen] = useState<OnAction | null>(null);
   const [starting, setStarting] = useState(false);
   const [startFailed, setStartFailed] = useState<string | null>(null);
   // Only the latest read may set the card, and never over a set-up or codes on the page.
@@ -299,8 +391,22 @@ export function SecondStepCard({ api }: { api: SecondStepApi }) {
   }, [api]);
   const show = (next: Card) => {
     holding.current = next.kind === "setup" || next.kind === "codes";
+    setOpen(null);
     setCard(next);
   };
+  // Leaving the page drops the secret and the codes from memory, so Back (or the back-forward
+  // cache) on a shared computer shows none of them again.
+  useEffect(() => {
+    const drop = () => {
+      if (!holding.current) return;
+      holding.current = false;
+      setCard({ kind: "loading" });
+    };
+    window.addEventListener("pagehide", drop);
+    return () => {
+      window.removeEventListener("pagehide", drop);
+    };
+  }, []);
   const turnOn = () => {
     if (starting) return;
     setStarting(true);
@@ -312,7 +418,7 @@ export function SecondStepCard({ api }: { api: SecondStepApi }) {
       },
       (err: unknown) => {
         setStarting(false);
-        setStartFailed(why(err, "Could not start the setup. Try again."));
+        setStartFailed(why(err, "Could not start the setup. Try again.").text);
       },
     );
   };
@@ -333,6 +439,9 @@ export function SecondStepCard({ api }: { api: SecondStepApi }) {
       {card.kind === "ready" && card.note !== undefined && <p role="status">{card.note}</p>}
       {card.kind === "ready" && !card.status.enabled && (
         <>
+          <p>
+            <Badge>Off</Badge>
+          </p>
           <p>
             After you sign in, with the email link, a code, Google or GitHub, Levyrail also asks for
             a code from an authenticator app on your phone.
@@ -369,57 +478,96 @@ export function SecondStepCard({ api }: { api: SecondStepApi }) {
       )}
       {card.kind === "ready" && card.status.enabled && (
         <>
-          <p>On. {String(card.status.recovery_codes_left)} of 10 recovery codes left.</p>
-          <CodeForm
-            label="Code to move to a new phone"
-            action="Use a new phone"
-            recovery
-            onCode={async (code) => {
-              try {
-                show({ kind: "setup", setup: await api.setup(code) });
-                return null;
-              } catch (err) {
-                return why(err);
-              }
-            }}
-          />
-          <CodeForm
-            label="Code to make new recovery codes"
-            action="New recovery codes"
-            recovery
-            onCode={async (code) => {
-              try {
-                const { recovery_codes } = await api.newRecoveryCodes(code);
-                show({ kind: "codes", codes: recovery_codes });
-                return null;
-              } catch (err) {
-                // The new set may exist and the old one be void: say so, never "nothing changed".
-                return why(
-                  err,
-                  "We could not tell whether a new set was made. Your old codes may no longer work: make a new set.",
-                );
-              }
-            }}
-          />
-          <CodeForm
-            label="Code to turn two-step sign-in off"
-            action="Turn off"
-            recovery
-            onCode={async (code) => {
-              try {
-                await api.disable(code);
-                show({ kind: "loading" });
-                await read();
-                return null;
-              } catch (err) {
-                if (isDefiniteRefusal(err) || rateLimitedLine(err) !== null) return why(err);
-                // A lost answer: read what is true now, and say we did not know.
-                show({ kind: "loading" });
-                await read("We could not tell whether that worked. This is how it is now.");
-                return null;
-              }
-            }}
-          />
+          <dl className="second-step-state">
+            <dt>Status</dt>
+            <dd>
+              <Badge tone="success">On</Badge>
+            </dd>
+            <dt>Recovery codes left</dt>
+            <dd>{card.status.recovery_codes_left} of 10</dd>
+          </dl>
+          <div className="second-step-actions">
+            <Button
+              aria-expanded={open === "phone"}
+              onClick={() => {
+                setOpen(open === "phone" ? null : "phone");
+              }}
+            >
+              Move to a new phone
+            </Button>
+            <Button
+              aria-expanded={open === "codes"}
+              onClick={() => {
+                setOpen(open === "codes" ? null : "codes");
+              }}
+            >
+              New recovery codes
+            </Button>
+            <Button
+              aria-expanded={open === "off"}
+              onClick={() => {
+                setOpen(open === "off" ? null : "off");
+              }}
+            >
+              Turn off
+            </Button>
+          </div>
+          {open === "phone" && (
+            <CodeForm
+              label="Code from your current app"
+              action="Continue"
+              kinds="both"
+              onCode={async (code) => {
+                try {
+                  show({ kind: "setup", setup: await api.setup(code) });
+                  return null;
+                } catch (err) {
+                  return why(err);
+                }
+              }}
+            />
+          )}
+          {open === "codes" && (
+            <CodeForm
+              label="Code to make new recovery codes"
+              action="Make new codes"
+              kinds="both"
+              onCode={async (code) => {
+                try {
+                  const { recovery_codes } = await api.newRecoveryCodes(code);
+                  show({ kind: "codes", codes: recovery_codes });
+                  return null;
+                } catch (err) {
+                  // The new set may exist and the old one be void: say so, never "nothing changed".
+                  return why(
+                    err,
+                    "We could not tell whether a new set was made. Your old codes may no longer work: make a new set.",
+                  );
+                }
+              }}
+            />
+          )}
+          {open === "off" && (
+            <CodeForm
+              label="Code to turn two-step sign-in off"
+              action="Turn off two-step sign-in"
+              kinds="both"
+              onCode={async (code) => {
+                try {
+                  await api.disable(code);
+                  show({ kind: "loading" });
+                  await read();
+                  return null;
+                } catch (err) {
+                  if (isDefiniteRefusal(err) || rateLimitedLine(err) !== null) return why(err);
+                  // A lost answer: read what is true now, and say we did not know.
+                  show({ kind: "loading" });
+                  await read("We could not tell whether that worked. This is how it is now.");
+                  return null;
+                }
+              }}
+            />
+          )}
         </>
       )}
     </section>
@@ -428,8 +576,8 @@ export function SecondStepCard({ api }: { api: SecondStepApi }) {
 
 /**
  * The code step at sign-in (ADR-041 §2.4): the ticket stays in memory, never in the address.
- * One field takes the app's six digits or a recovery code. An answer that comes after the person
- * left the step signs nobody in.
+ * The field opens on the app's six digits and switches to a recovery code. An answer that comes
+ * after the person left the step signs nobody in.
  */
 export function SecondStepPrompt({
   api,
@@ -461,9 +609,9 @@ export function SecondStepPrompt({
         <>
           <p>Enter the code from your authenticator app. Lost your phone? Use a recovery code.</p>
           <CodeForm
-            label="Code from your app, or a recovery code"
+            label="Code from your authenticator app"
             action="Sign in"
-            recovery
+            kinds="both"
             onCode={async (code) => {
               try {
                 await api.verify(ticket, code);
@@ -475,6 +623,7 @@ export function SecondStepPrompt({
               }
             }}
           />
+          <p className="second-step-hint">Reloading this page means signing in again.</p>
         </>
       )}
     </section>
@@ -519,7 +668,7 @@ export function SecondStepEnrol({
         if (!live) return;
         // Only the API's refusal of the ticket means it is dead; anything else may pass.
         if (problemCode(err) === "invalid_second_step") setStep({ kind: "dead" });
-        else setStep({ kind: "failed", why: why(err, "Could not reach Levyrail.") });
+        else setStep({ kind: "failed", why: why(err, "Could not reach Levyrail.").text });
       },
     );
     return () => {
