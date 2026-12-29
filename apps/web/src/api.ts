@@ -62,7 +62,10 @@ const SESSION_ASK = (method: string, path: string) =>
   // The code of the sign-in e-mail starts a session as its link does (ADR-005b §2.2).
   (method === "POST" && path === "/v1/auth/sign-in-code/verify") ||
   // The client switch (ADR-005 §12 item 5) answers as a sign-in does: a new session, a new tag.
-  (method === "POST" && path === "/v1/session/client");
+  (method === "POST" && path === "/v1/session/client") ||
+  // The second step's verify and confirm answer with a new session as a sign-in does (ADR-041).
+  (method === "POST" && path === "/v1/auth/second-step/verify") ||
+  (method === "POST" && path === "/v1/auth/second-step/confirm");
 
 /** A problem body that says `session_changed`: safe to surface, it holds no tenant data. */
 function isSessionChanged(text: string): boolean {
