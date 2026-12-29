@@ -110,7 +110,7 @@ export type WalletRecheckRefusal = "wallet_limit_changed" | "wallet_hold_missing
 
 /**
  * ADR-009 §2.4a: the hold of an `x402.payment` action against its wallet's limits as they are
- * now, under the row lock of the limit row (kept to the end of the caller's transaction). Null
+ * now, under the row locks of the budget and the limit row (kept to the end of the caller's transaction). Null
  * for an action that may go on, and for every other action type.
  */
 export async function recheckWallet(
