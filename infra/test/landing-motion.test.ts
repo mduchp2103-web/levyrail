@@ -1,7 +1,7 @@
 // The motion illustrations on the home page (C6, #278 7600484287 item 4, 7601952030 item 2; home
 // v2, rule 9 8086496547): the four Control cards (policy → approval → limit → pause) and the three
-// steps to connect an agent (copy the install prompt → the agent adds Levyrail → a person approves
-// its first action).
+// steps to connect an agent (copy the install prompt → the agent adds Levyrail → check its first
+// result).
 // CSS only, no script; motion only under prefers-reduced-motion: no-preference, so the resting
 // state (every card lit) is what reduced motion shows. Every word matches the product: the install
 // flow is apps/web/src/Install.tsx, and no time ("in X minutes") is claimed until it is measured.
@@ -37,13 +37,13 @@ describe("home page motion illustrations", () => {
     for (const s of [
       "Copy the install prompt",
       "Your agent adds Levyrail",
-      "Approve its first action",
+      "Check its first result",
       "The agent never approves for you.",
     ])
       expect(f).toContain(s);
     const connect = text(/<section id="connect"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "");
     expect(connect).toContain(
-      "Copy one prompt, let your agent add Levyrail, and approve its first action.",
+      "Copy one prompt, let your agent add Levyrail, and check its first result.",
     );
     const section = text(/<div id="start"[\s\S]*?<\/figure>/.exec(html)?.[0] ?? "");
     expect(section).not.toMatch(/\bminutes?\b|\bseconds?\b/i);

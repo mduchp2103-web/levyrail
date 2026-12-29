@@ -1,6 +1,6 @@
 # Levyrail
 
-**Approve what your AI agents do before they act, and get a receipt of what they did after, verified where Levyrail can read the result back.**
+**Get a receipt of what your AI agents did, and approve what matters before they act. What they did is verified where Levyrail can read the result back.**
 
 Levyrail is a control layer for AI agents. An agent proposes an action (publish a post, call a paid
 API, issue a refund). Your policy decides, and a person approves the exact version when needed. The
