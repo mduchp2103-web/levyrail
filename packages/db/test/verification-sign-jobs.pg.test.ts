@@ -336,11 +336,7 @@ describePg("verification signing queue and store (0162, real Postgres)", () => {
     const otherBefore = await jwsOf(b.org, other);
     const [p] = await queryRows<{ person: string }>(
       pgx.admin,
-      sql`with p as (insert into people (id, email) values (gen_random_uuid(), ${`vs-${randomUUID()}@example.test`})
-                     returning id)
-          insert into users (id, org_id, display_name, person_id)
-          select gen_random_uuid(), ${a.org}::uuid, 'Owner', p.id from p
-          returning person_id as person`,
+      sql`select person_id as person from users where id = ${a.user}::uuid`,
     );
     await pgx.adminPool.query("select lock_account($1::uuid, 'operator one', 'erasure request')", [a.org]); // prettier-ignore
     await pgx.adminPool.query("select * from erase_account($1::uuid, 'operator one', 'request #1', false)", [p?.person]); // prettier-ignore
@@ -433,11 +429,7 @@ describePg("verification signing queue and store (0162, real Postgres)", () => {
     const vb = await decided(b);
     const [p] = await queryRows<{ person: string }>(
       pgx.admin,
-      sql`with p as (insert into people (id, email) values (gen_random_uuid(), ${`vs-${randomUUID()}@example.test`})
-                     returning id)
-          insert into users (id, org_id, display_name, person_id)
-          select gen_random_uuid(), ${a.org}::uuid, 'Owner', p.id from p
-          returning person_id as person`,
+      sql`select person_id as person from users where id = ${a.user}::uuid`,
     );
     await pgx.adminPool.query("select lock_account($1::uuid, 'operator one', 'erasure request')", [a.org]); // prettier-ignore
     await pgx.adminPool.query("select * from erase_account($1::uuid, 'operator one', 'request #1', false)", [p?.person]); // prettier-ignore

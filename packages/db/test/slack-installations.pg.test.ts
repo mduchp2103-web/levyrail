@@ -44,10 +44,7 @@ describePg("Slack installations (0087, real Postgres)", () => {
   const signed = async (name: string): Promise<Signed> => {
     const t = await delegatedTenant(pgx, name, 1_000_000n);
     const [u] = await admin<{ id: string; person: string }>(
-      sql`with p as (insert into people (id, email) values (gen_random_uuid(), ${`${name.toLowerCase()}@example.com`}) returning id)
-          insert into users (id, org_id, display_name, person_id)
-          select gen_random_uuid(), ${t.org}::uuid, ${`${name} owner`}, p.id from p
-          returning id, person_id as person`,
+      sql`select id, person_id as person from users where id = ${t.user}::uuid`,
     );
     const [v] = await admin<{ id: string }>(
       sql`insert into users (id, org_id, display_name) values (gen_random_uuid(), ${t.org}::uuid, 'Second') returning id`,

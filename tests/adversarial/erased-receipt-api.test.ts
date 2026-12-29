@@ -20,12 +20,15 @@ import {
 import { personSession } from "./person-session-fixture.js";
 
 describePg("LEV-010 real account erasure and verified receipts", () => {
-  const fixture = useApiFixture({ persons: false });
+  const fixture = useApiFixture();
 
   it("keeps the approved hash and verification ledger, revokes A's access and preserves B's receipt", async () => {
     const f = fixture();
     await delegatedWorld(f);
-    const people = { A: await personSession(f.pg, f.A.org), B: await personSession(f.pg, f.B.org) };
+    const people = {
+      A: await personSession(f.pg, f.A.org, f.A.user),
+      B: await personSession(f.pg, f.B.org, f.B.user),
+    };
     const site = await startHttpCheckSite();
     try {
       const hosts = { A: "shop-a.example", B: "shop-b.example" } as const;
