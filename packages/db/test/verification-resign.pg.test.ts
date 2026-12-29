@@ -36,12 +36,16 @@ describePg("queue_verification_resign (0206, real Postgres)", () => {
   let w: ReturnType<typeof verificationWorld>;
   let n = 0;
 
-  /** A real Ed25519 key, active now, of its own issuer (one usable key per issuer, 0114). */
-  const addKey = async (): Promise<Key> => {
+  /**
+   * A real Ed25519 key, active now: of its own issuer, or of `sameIssuerAs`'s issuer, the replacement
+   * a re-sign needs (ADR-018a §2.7; active at once only when every other key of that issuer is
+   * revoked, 0114).
+   */
+  const addKey = async (sameIssuerAs?: Key): Promise<Key> => {
     const { privateKey, publicKey } = generateKeyPairSync("ed25519");
     const raw = Buffer.from(publicKey.export({ format: "jwk" }).x ?? "", "base64url");
     const kid = `lr-202612-${createHash("sha256").update(raw).digest("hex").slice(0, 8)}`;
-    const iss = `https://resign-${String((n += 1))}.test`;
+    const iss = sameIssuerAs?.iss ?? `https://resign-${String((n += 1))}.test`;
     await queryRows(pgx.admin, sql`select add_receipt_signing_key(${kid}, ${raw}, ${iss}, null)`);
     return { kid, iss, priv: privateKey };
   };
@@ -148,7 +152,7 @@ describePg("queue_verification_resign (0206, real Postgres)", () => {
     await revoke(doomed);
     const page = () => queryRows(app, sql`select kid from public_verification(${pid})`);
     expect(await page()).toEqual([]);
-    const live = await addKey();
+    const live = await addKey(doomed);
     expect(await resign()).toBe(2);
     expect(await jobsOf(idA)).toEqual([{ status: "done" }, { status: "queued" }]);
     expect(await jobsOf(idB)).toEqual([{ status: "done" }, { status: "queued" }]);
@@ -208,7 +212,7 @@ describePg("queue_verification_resign (0206, real Postgres)", () => {
     expect(await resign()).toBe(0);
     expect(await jobsOf(id)).toEqual([{ status: "done" }, { status: "cancelled" }]);
     // B's job is signed under the active key and ends done; A stays where it is
-    const next = await addKey();
+    const next = await addKey(doomed);
     await signAll([idB], next);
     expect(await resign()).toBe(0);
     expect(await jobsOf(idB)).toEqual([{ status: "done" }, { status: "done" }]);
@@ -238,7 +242,7 @@ describePg("queue_verification_resign (0206, real Postgres)", () => {
       ),
       /done only once its verification is signed/,
     );
-    const live = await addKey();
+    const live = await addKey(doomed);
     await signClaim(c, live);
     await signAll([idB], live);
     expect(await jobsOf(id)).toEqual([{ status: "done" }, { status: "done" }]);
@@ -266,7 +270,82 @@ describePg("queue_verification_resign (0206, real Postgres)", () => {
         c.release();
       }
     }
-    await signAll(ids, await addKey());
+    await signAll(ids, await addKey(doomed));
+  });
+
+  it("a verification signed with the doomed key while its revocation waited for the key row is queued again (two tenants)", async () => {
+    const [a, b] = await w.pair();
+    const doomed = await addKey();
+    // a signer in flight: it holds the key row FOR SHARE, as the writer reads it (0163)
+    const signer = await pgx.adminPool.connect();
+    let ids: string[];
+    try {
+      await signer.query("begin");
+      await signer.query("select 1 from receipt_signing_keys where kid = $1 for share", [
+        doomed.kid,
+      ]);
+      // the revocation takes its time (revoked_at) now, then waits for the key row
+      const revoking = revoke(doomed);
+      let waiting = false;
+      for (let i = 0; i < 250 && !waiting; i += 1) {
+        const r = await pgx.adminPool.query(
+          "select 1 from pg_stat_activity where wait_event_type = 'Lock' and query like '%revoke_receipt_signing_key%'",
+        );
+        waiting = (r.rowCount ?? 0) > 0;
+        if (!waiting) await new Promise((res) => setTimeout(res, 20));
+      }
+      expect(waiting).toBe(true);
+      // meanwhile a verification of each tenant is decided and signed with the doomed key: its
+      // first sign job is created after revoked_at and ends done
+      ids = [await decided(a, doomed), await decided(b, doomed)];
+      await signer.query("commit");
+      await revoking;
+    } finally {
+      signer.release();
+    }
+    const [k] = await queryRows<{ revoked: boolean }>(
+      pgx.admin,
+      sql`select revoked_at is not null as revoked from receipt_signing_keys where kid = ${doomed.kid}`,
+    );
+    expect(k?.revoked).toBe(true);
+    for (const id of ids) {
+      expect(await kidsOf(id)).toEqual([{ kid: doomed.kid }]);
+      expect(await jobsOf(id)).toEqual([{ status: "done" }]);
+    }
+    expect(await resign()).toBe(2);
+    expect(await resign()).toBe(0);
+    const live = await addKey(doomed);
+    await signAll(ids, live);
+    for (const id of ids)
+      expect(await kidsOf(id)).toEqual([{ kid: doomed.kid }, { kid: live.kid }]);
+    expect(await resign()).toBe(0);
+  });
+
+  it("a re-sign under another issuer is refused and stores nothing: the stored bytes stay the only payload (§2.7)", async () => {
+    const [a, b] = await w.pair();
+    const doomed = await addKey();
+    const id = await decided(a, doomed);
+    const idB = await decided(b, doomed);
+    await revoke(doomed);
+    expect(await resign()).toBe(2);
+    const stranger = await addKey();
+    const c = await claimFor(id);
+    await expectDbError(signClaim(c, stranger), /another payload is stored/);
+    expect(await kidsOf(id)).toEqual([{ kid: doomed.kid }]);
+    expect((await jobsOf(id)).map((j) => j.status)).toEqual(["done", "claimed"]);
+    // the same claim signs under a key of the stored payload's issuer
+    const live = await addKey(doomed);
+    await signClaim(c, live);
+    await signAll([idB], live);
+    expect(await kidsOf(id)).toEqual([{ kid: doomed.kid }, { kid: live.kid }]);
+    expect(await kidsOf(idB)).toEqual([{ kid: doomed.kid }, { kid: live.kid }]);
+    // one payload per verification: the re-sign stored the same bytes
+    const payloads = await queryRows<{ n: number }>(
+      pgx.admin,
+      sql`select count(distinct payload_sha256)::int as n from verification_signatures
+           where verification_id in (${id}::uuid, ${idB}::uuid) group by verification_id`,
+    );
+    expect(payloads).toEqual([{ n: 1 }, { n: 1 }]);
   });
 
   it("no runtime role may execute it or the helper, and a caller that is not the table owner is refused", async () => {

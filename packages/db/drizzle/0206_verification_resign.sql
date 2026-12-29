@@ -9,8 +9,11 @@
 --    touched (no back-signing). The writer reads the key FOR SHARE (0163), so once a revocation has
 --    committed the set it selects cannot grow. It skips a verification with an open job (that job
 --    covers it; the one-open index holds it too) and one whose job was created after the latest
---    revocation of its keys and has ended: that job ended without a usable signature, and queueing
---    it again would repeat it, so repeated calls converge. Batches in verification id order; the ops
+--    revocation of its keys and has ended cancelled: that job ended without a usable signature,
+--    and queueing it again would repeat it, so repeated calls converge. A job that ended done is no
+--    reason to skip, whenever it was created: it had a usable signature when it ended. revoked_at
+--    is the revocation's statement time, taken before it waits for the key row (0190), so a first
+--    sign job created after it can still have signed with that key while the revocation waited. Batches in verification id order; the ops
 --    script calls it until it returns fewer than p_limit. SECURITY INVOKER on purpose:
 --    verification_sign_jobs_guard lets only the table owner insert, so any other caller is refused.
 --
@@ -19,6 +22,12 @@
 --    signable under the active key. A job is done only once its verification holds a signature by
 --    a key that is not revoked; the writer stores one and marks the job done in one transaction,
 --    its key held FOR SHARE, so a revocation cannot fall between the two.
+--
+-- 3. record_verification_signature (0163) compared only the content without iss, so a re-sign under
+--    a key of another issuer would store other bytes for the same verification. ADR-018a §2.7: an
+--    issuer change cannot re-sign; a re-sign stores the same bytes. The writer now refuses a payload
+--    other than one already stored for the verification (check_violation, as 0117 refuses it for
+--    actions); the job stays claimed and is retried until a key of the stored issuer is active.
 --
 -- The verification's public page (0185) serves the newest signature by a key that is not revoked,
 -- so a re-signed verification reads again under the same public id (ADR-032 §3.6a).
@@ -58,11 +67,12 @@ BEGIN
              AND NOT EXISTS (SELECT 1 FROM public.verification_sign_jobs q
                               WHERE q.verification_id = c.verification_id
                                 AND (q.status IN ('queued', 'claimed')
-                                     OR q.created_at >= (SELECT max(k3.revoked_at)
+                                     OR (q.status = 'cancelled'
+                                         AND q.created_at >= (SELECT max(k3.revoked_at)
                                                            FROM public.verification_signatures s3
                                                            JOIN public.receipt_signing_keys k3
                                                              ON k3.kid = s3.kid
-                                                          WHERE s3.verification_id = c.verification_id)))
+                                                          WHERE s3.verification_id = c.verification_id))))
            ORDER BY c.verification_id
            LIMIT p_limit) b;
   IF pg_catalog.cardinality(ids) = 0 THEN
@@ -162,5 +172,71 @@ BEGIN
          lease_until = NULL, claim_token = NULL
    WHERE x.id = j.id;
   RETURN true;
+END
+$$;
+--> statement-breakpoint
+-- 0163's writer, refusing a payload other than the one stored (§2.7: an issuer change cannot re-sign).
+CREATE OR REPLACE FUNCTION record_verification_signature(p_job uuid, p_claim uuid, p_payload bytea,
+                                              p_payload_sha256 bytea, p_kid text, p_signature bytea)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  j public.verification_sign_jobs%ROWTYPE;
+  k public.receipt_signing_keys%ROWTYPE;
+  st timestamptz := pg_catalog.statement_timestamp();
+  txt text;
+  doc jsonb;
+BEGIN
+  j := public.verification_sign_claim(p_job, p_claim);
+  IF EXISTS (SELECT 1 FROM public.org_content_erasures e WHERE e.org_id = j.org_id) THEN
+    RAISE EXCEPTION 'receipt_org_erased' USING ERRCODE = 'LRR02';
+  END IF;
+  IF p_payload IS NULL OR p_payload_sha256 IS DISTINCT FROM pg_catalog.sha256(p_payload)
+     OR pg_catalog.length(p_signature) IS DISTINCT FROM 64 OR pg_catalog.length(p_payload) > 16384
+     OR p_kid IS NULL THEN
+    RAISE EXCEPTION 'record_verification_signature: malformed input' USING ERRCODE = 'check_violation';
+  END IF;
+  BEGIN
+    txt := pg_catalog.convert_from(p_payload, 'UTF8');
+    doc := txt::jsonb;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE EXCEPTION 'record_verification_signature: malformed input' USING ERRCODE = 'check_violation';
+  END;
+  IF (pg_catalog.octet_length(txt) <> pg_catalog.char_length(txt) OR pg_catalog.jsonb_typeof(doc) <> 'object'
+      OR NOT public.receipt_json_no_dup_keys(txt::json) OR txt <> public.receipt_jcs(doc)
+      OR pg_catalog.jsonb_typeof(doc->'iss') <> 'string'
+      OR pg_catalog.jsonb_path_exists(doc, 'strict $.**.type() ? (@ == "number")')) IS NOT FALSE THEN
+    RAISE EXCEPTION 'record_verification_signature: malformed input' USING ERRCODE = 'check_violation';
+  END IF;
+  -- the key at the statement time; FOR SHARE: a revocation waits for a signer in flight
+  SELECT * INTO k FROM public.receipt_signing_keys WHERE kid = p_kid FOR SHARE;
+  IF NOT FOUND OR k.activated_at > st OR k.retired_at IS NOT NULL OR k.revoked_at IS NOT NULL
+     OR doc->>'iss' IS DISTINCT FROM k.issuer THEN
+    RAISE EXCEPTION 'receipt_key_unusable' USING ERRCODE = 'LRR04';
+  END IF;
+  IF (doc - 'iss') IS DISTINCT FROM public.verification_payload_core(j.verification_id) THEN
+    RAISE EXCEPTION 'receipt_content_changed' USING ERRCODE = 'LRR03';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.verification_signatures s
+              WHERE s.verification_id = j.verification_id AND s.kid = p_kid) THEN
+    RAISE EXCEPTION 'receipt_already_signed' USING ERRCODE = 'LRR01';
+  END IF;
+  -- a re-sign stores the same bytes (ADR-018a §2.7): a payload other than one already stored for
+  -- this verification (another iss, the content being equal) is refused, as the action writer
+  -- refuses it (0117), and nothing is stored
+  IF EXISTS (SELECT 1 FROM public.verification_signatures s
+              WHERE s.verification_id = j.verification_id AND s.payload_sha256 <> p_payload_sha256) THEN
+    RAISE EXCEPTION 'record_verification_signature: another payload is stored for this verification'
+      USING ERRCODE = 'check_violation';
+  END IF;
+  BEGIN
+    INSERT INTO public.verification_signatures (id, org_id, verification_id, kid, payload, payload_sha256, signature)
+      VALUES (pg_catalog.gen_random_uuid(), j.org_id, j.verification_id, p_kid, p_payload, p_payload_sha256,
+              p_signature);
+  EXCEPTION WHEN SQLSTATE 'LRE01' THEN
+    RAISE EXCEPTION 'receipt_org_erased' USING ERRCODE = 'LRR02';
+  END;
+  UPDATE public.verification_sign_jobs x SET status = 'done', lease_until = NULL, claim_token = NULL
+   WHERE x.id = j.id;
 END
 $$;
