@@ -116,10 +116,21 @@ const accountOf = (r: AccountRow): ConnectorAccount => ({
   allowedObjectIds: r.allowed_object_ids,
 });
 
+/** True when the database's message, at any depth of `cause`, is F10-1's "no connect flow". */
+const noFlow = (e: unknown): boolean => {
+  for (let x: unknown = e; x instanceof Error; x = x.cause) {
+    if (x.message.includes("no connect flow")) return true;
+  }
+  return false;
+};
+
 const mapped = (e: unknown): unknown => {
   switch (codeOf(e)) {
     case "42501":
-      return new ActionError("forbidden", "connector account: not a user of this organization");
+      // F10-1: a binding with no live connect flow of this org, user and provider.
+      return noFlow(e)
+        ? new ActionError("forbidden", "connector binding: no connect flow for this binding")
+        : new ActionError("forbidden", "connector account: not a user of this organization");
     case "P0002":
       return new ActionError("not_found", "connector account: not found");
     case "23505":
@@ -188,6 +199,8 @@ export async function connectConnectorBinding(
   db: Db,
   orgId: string,
   input: {
+    /** The SHA-256 hex of the connect flow's state (F10-1): the flow is consumed by the binding. */
+    readonly stateHash: string;
     readonly id: string;
     readonly userId: string;
     readonly provider: "discord" | "teams";
@@ -202,7 +215,7 @@ export async function connectConnectorBinding(
     return await withOrg(db, orgId, async (tx) => {
       const [r] = await rowsOf<AccountRow>(
         tx,
-        sql`select * from connect_connector_binding(${input.id}::uuid, ${input.userId}::uuid,
+        sql`select * from connect_connector_binding(${input.stateHash}, ${input.id}::uuid, ${input.userId}::uuid,
               ${input.provider}, ${input.label}, ${input.host}, ${scopesParam(input.objectIds)}::text[])`,
       );
       if (r === undefined) throw new Error("connect_connector_binding returned no row");

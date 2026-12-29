@@ -1485,6 +1485,13 @@
       "when": 1798540820013,
       "tag": "0211_verification_resign",
       "breakpoints": true
+    },
+    {
+      "idx": 212,
+      "version": "7",
+      "when": 1798540837062,
+      "tag": "0212_f10_1_connector_binding_flow",
+      "breakpoints": true
     }
   ]
 }
