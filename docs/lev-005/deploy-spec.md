@@ -296,6 +296,9 @@ runbook records SHA, date and result for each:
    A connection URL that carries `statement_timeout`, `lock_timeout` or
    `idle_in_transaction_session_timeout` as a parameter would replace the pool's value: the API
    refuses to start on such a `DATABASE_URL` or `DATABASE_URL_AUTH`.
+   The API and the worker also end, on their own side, a connection in use on which nothing moves:
+   the API after the longest of its statement, lock and idle limits (the kill switch wait too) plus 2 s, the
+   worker after 90 s. It matters only when the path to the database goes silent without closing.
 2. **RLS with two tenants** on the deployed database through the runtime role (smoke derived from
    `tests/critical`, throwaway orgs removed after).
 3. **PITR restore drill** + `verify-restore.sh`, with the measured time.
