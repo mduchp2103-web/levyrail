@@ -13,6 +13,10 @@ export const SETTLEMENT_ERROR_CODES = [
   "hold_not_pending",
   /** An `action` operation whose execution is still DISPATCHING: its report or token expiry comes first. */
   "outcome_not_unknown",
+  /** ADR-004d §2.1: a person of the org without the role `owner`. */
+  "not_owner",
+  "block_not_found",
+  "clear_invalid",
 ] as const;
 export type SettlementErrorCode = (typeof SETTLEMENT_ERROR_CODES)[number];
 
@@ -81,4 +85,169 @@ export async function settleUnknown(tx: Db, s: OperatorSettlement): Promise<void
   } catch (e) {
     throw asSettlementError(e);
   }
+}
+
+export interface ClearedBlock {
+  readonly blockId: string;
+  readonly clearedAt: Date;
+  readonly clearedByUserId: string;
+  readonly note: string;
+  /** False while another block of the same budget stands. */
+  readonly budgetOpen: boolean;
+}
+
+/**
+ * An owner clears one block of a budget (`clear_budget_block`, ADR-004d §2.2 point 3). A block that is
+ * cleared already gives its stored clearing. Throws {@link SettlementError}.
+ */
+export async function clearBudgetBlock(
+  tx: Db,
+  c: { readonly blockId: string; readonly userId: string; readonly note: string },
+): Promise<ClearedBlock> {
+  try {
+    const r: unknown = await tx.execute(
+      sql`select block_id, cleared_at::text as at, cleared_by, note, budget_open
+            from clear_budget_block(${c.blockId}::uuid, ${c.userId}::uuid, ${c.note})`,
+    );
+    const row = (
+      r as {
+        rows: {
+          block_id: string;
+          at: string;
+          cleared_by: string;
+          note: string;
+          budget_open: boolean;
+        }[];
+      }
+    ).rows[0];
+    if (row === undefined) throw new Error("clear_budget_block: the database returned no row");
+    return {
+      blockId: row.block_id,
+      clearedAt: new Date(row.at),
+      clearedByUserId: row.cleared_by,
+      note: row.note,
+      budgetOpen: row.budget_open,
+    };
+  } catch (e) {
+    throw asSettlementError(e);
+  }
+}
+
+export interface OpenBlock {
+  readonly blockId: string;
+  readonly currency: string;
+  readonly sandbox: boolean;
+  readonly since: Date;
+  readonly reason: string;
+  readonly operationId: string | null;
+  readonly actionId: string | null;
+}
+
+/** The blocks now in force in the org of the session, oldest first (ADR-004d §2.2 point 1). */
+export async function openBudgetBlocks(tx: Db): Promise<OpenBlock[]> {
+  const r: unknown = await tx.execute(
+    sql`select e.id, b.currency, b.sandbox, e.occurred_at::text as since, e.reason, e.operation_id, o.action_id
+          from budget_events e
+          join budgets b on b.id = e.budget_id
+          left join model_operations o on o.id = e.operation_id
+         where e.org_id = app_current_org_id() and e.kind = 'blocked'
+           and not exists (select 1 from budget_events c where c.block_id = e.id)
+         order by e.occurred_at, e.id`,
+  );
+  return (
+    r as {
+      rows: {
+        id: string;
+        currency: string;
+        sandbox: boolean;
+        since: string;
+        reason: string;
+        operation_id: string | null;
+        action_id: string | null;
+      }[];
+    }
+  ).rows.map((x) => ({
+    blockId: x.id,
+    currency: x.currency,
+    sandbox: x.sandbox,
+    since: new Date(x.since),
+    reason: x.reason,
+    operationId: x.operation_id,
+    actionId: x.action_id,
+  }));
+}
+
+export interface HeldCost {
+  readonly operationId: string;
+  readonly actionId: string | null;
+  readonly actionType: string | null;
+  readonly currency: string;
+  readonly sandbox: boolean;
+  readonly heldMicros: bigint;
+  /** What was metered so far: whole micro-units, since only an action's report leaves a hold open. */
+  readonly meteredMicros: bigint;
+  /** ISO, to the microsecond: with `operationId` the place of the next page. */
+  readonly since: string;
+  readonly reason: "no_cost_reported" | "usage_held_elsewhere";
+}
+
+/**
+ * The held costs a person can settle now, oldest first, one page (ADR-004d §2.2 point 1): not an
+ * action whose execution is open, not a generation call of the last hour. `after` is the last row read.
+ */
+export async function heldCosts(
+  tx: Db,
+  page: {
+    readonly limit: number;
+    readonly after?: Pick<HeldCost, "since" | "operationId"> | undefined;
+  },
+): Promise<HeldCost[]> {
+  const after =
+    page.after === undefined
+      ? sql`true`
+      : sql`(p.since, o.id) > (${page.after.since}::timestamptz, ${page.after.operationId}::uuid)`;
+  const r: unknown = await tx.execute(
+    sql`select o.id, o.action_id, a.type, b.currency, b.sandbox, r.amount_micros::text as held,
+               (select coalesce(sum(ce.amount_num), 0)::text from cost_entries ce
+                 where ce.operation_id = o.id and ce.kind = 'metered') as metered,
+               to_char(p.since at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as since,
+               exists (select 1 from cost_alerts ca
+                        where ca.operation_id = o.id and ca.kind = 'usage_held_elsewhere') as elsewhere
+          from cost_reservations r
+          join model_operations o on o.id = r.operation_id
+          join budgets b on b.id = r.budget_id
+          left join actions a on a.id = o.action_id
+          cross join lateral (select min(e.recorded_at) as since from cost_events e
+                               where e.operation_id = o.id and e.to_status = 'PENDING') p
+         where r.org_id = app_current_org_id() and r.status = 'PENDING'
+           and (a.id is null or a.execution_status <> 'DISPATCHING')
+           and (o.kind <> 'generate' or p.since <= clock_timestamp() - interval '1 hour')
+           and ${after}
+         order by p.since, o.id limit ${page.limit}`,
+  );
+  return (
+    r as {
+      rows: {
+        id: string;
+        action_id: string | null;
+        type: string | null;
+        currency: string;
+        sandbox: boolean;
+        held: string;
+        metered: string;
+        since: string;
+        elsewhere: boolean;
+      }[];
+    }
+  ).rows.map((x) => ({
+    operationId: x.id,
+    actionId: x.action_id,
+    actionType: x.type,
+    currency: x.currency,
+    sandbox: x.sandbox,
+    heldMicros: BigInt(x.held),
+    meteredMicros: BigInt(x.metered),
+    since: x.since,
+    reason: x.elsewhere ? "usage_held_elsewhere" : "no_cost_reported",
+  }));
 }

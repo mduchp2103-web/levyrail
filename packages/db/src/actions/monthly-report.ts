@@ -22,7 +22,8 @@ import type { Db } from "../db.js";
  *
  * Where a figure comes from (F3 §2.3; founder 7/12, #278 7485017170 item 6): the entries of an
  * operation metered from what the customer's side said — the agent's result report
- * (`self_reported`) or a person who settled an UNKNOWN at the hold (`operator_charged_at_cap`) —
+ * (`self_reported`) or a person who settled an UNKNOWN at the hold (`operator_charged_at_cap`), or
+ * who said that nothing more was charged (`operator_rest_not_charged`, ADR-004d) —
  * are **self-reported**: Levyrail neither measured nor checked them. Every other metered figure
  * was measured by Levyrail's gateway. A reconciled figure was read from a provider's bill.
  */
@@ -187,7 +188,7 @@ const costed = (m0: string, m1: string) => sql`
            (o.cost_status = 'METERED' AND EXISTS (
              SELECT 1 FROM cost_events ev
               WHERE ev.operation_id = o.id AND ev.to_status = 'METERED'
-                AND ev.reason IN ('self_reported', 'operator_charged_at_cap')
+                AND ev.reason IN ('self_reported', 'operator_charged_at_cap', 'operator_rest_not_charged')
            )) AS self_reported
       FROM a
       JOIN model_operations o
