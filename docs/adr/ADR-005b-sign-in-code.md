@@ -182,3 +182,22 @@ Accepted as proposed on 25/12/2026 (levyrail-ops #5 8065972582):
 3. **Key by HKDF from the session secret**, no new secret variable.
 
 Amended on 25/12/2026 with one switch for the code and its route (§2.1, levyrail-ops #5 8068976158).
+
+## 9. Amendment of 29/12/2026: a new request voids only the earlier codes of the same asker (item 7)
+
+**Status:** decided by the maintainer on 29/12/2026 (levyrail-ops #6, coordinator 8178195422, item 7; the option is in 8123300626). Amends §2.1 ("One live code per address") and §2.3. It changes no route, no answer and no limit of the request or the verify route; it changes **which earlier codes** a stored request voids. The function and its tests are C1's (a migration of one `CREATE OR REPLACE FUNCTION`); the text here comes first (hard rule 8).
+
+**The problem.** A request that is accepted voids the code of **every** earlier live token of the address (§2.1). A stranger who asks for a known address after the owner has asked takes the owner's code away; the owner's link, in the same mail, still works (§2.2: the link of a token stays valid). The effect is a nuisance, not a sign-in, but it works for anyone.
+
+**Decision.**
+
+1. **A new request voids the earlier codes of the same asker only.** "Same asker" is the same `ip_hmac` on the token (the keyed hash of the client subject, ADR-005 §15 point 1); the rest of §2.1 is unchanged (same transaction, same per-address lock, a refused request voids nothing).
+2. **Other askers' codes stay live.** Two askers at one address each have a live code until their own next request, a wrong-try void (§2.2), the token's consumption by its link, or its 15 minutes.
+3. **The bound on live codes of one address** is the e-mail-wide bound that already exists for tokens (ADR-005 §15 point 2: 9 live tokens in all, 3 for each asker). No new bound is added.
+4. **Through the web the split does nothing until the client-address source is set**, exactly as ADR-005 §15 point 4: every visitor shares one `ip_hmac`, so every earlier code of the address is the same asker's and is voided as before. With `LEVYRAIL_CLIENT_ADDRESS_SOURCE` set, a stranger at another address no longer voids the owner's code.
+
+**What six digits are worth now (replaces the first bullet of §2.3).** With up to 9 live codes of one address, the chance that one guess hits a live code is at most 9 in 1,000,000, not 1 in 1,000,000. **One address:** the wrong-code budget of §2.2 is unchanged at 10 wrong codes a day per address, so the bound a day is 90 in 1,000,000 (9 in 100,000), **nine times the 1 in 100,000 of §2.3**, and only after someone has filled the e-mail-wide bound (at least 3 askers at different client subjects, each held by the per-IP buckets of ADR-005 §2.5). The wrong-code budget, not the number of codes, is what limits guessing; the other bounds of §2.3 (per IP, the alarm, the cost to a victim) do not change except that five wrong tries by anyone void **one** code, not the address's code.
+
+**Acceptance (C1 with C2, real PostgreSQL, two e-mail addresses, two askers).** (a) Asker 1 requests for A, then asker 2 requests for A: **both codes verify** (each once; the second use of a token's code is refused). (b) Asker 1 requests twice for A: the first request's code is void, the second's is live. (c) A refused request voids nothing (unchanged). (d) The same asker's request for B voids nothing of A's. (e) Five wrong tries void one code only; the other asker's code stays live and the daily budget of §2.2 is shared. (f) The 10 wrong codes a day for an address still end every attempt for it, whichever token. (g) With every request from one `ip_hmac` the behaviour is exactly that of §2.1 before this amendment (the existing tests do not change).
+
+**Rejected.** (a) Voiding nothing (every live code stays): the number of live codes would follow the 3-live-tokens cap per asker and make guessing 3 times easier for one asker. (b) One live code per address, the oldest voided when a second asker asks: it hands the stranger the same power at one more request. (c) A change of the daily wrong-code budget: left as it is until the maintainer decides, since the bound above already shows the cost.
