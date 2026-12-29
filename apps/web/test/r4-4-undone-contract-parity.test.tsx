@@ -48,6 +48,8 @@ const VALUES: readonly (readonly [string, unknown])[] = [
   ["an instant", { at: "2026-12-29T07:30:12Z" }],
   ["milliseconds", { at: "2026-12-24T23:00:00.000Z" }],
   ["microseconds", { at: "2026-12-24T23:00:00.123456Z" }],
+  ["ten fraction digits", { at: "2026-12-29T10:00:00.1234567890Z" }],
+  ["thirty fraction digits", { at: `2026-12-29T10:00:00.${"1".repeat(30)}Z` }],
   ["an offset", { at: "2026-12-24T23:00:00+01:00" }],
   ["a date only", { at: "2026-12-24" }],
   ["no seconds", { at: "2026-12-24T23:00Z" }],
@@ -60,6 +62,7 @@ const VALUES: readonly (readonly [string, unknown])[] = [
   ["a number", { at: 1766617200000 }],
   ["a string", "2026-12-24T23:00:00Z"],
   ["true", true],
+  ["an array with an own at", Object.assign([], { at: "2026-12-24T23:00:00Z" })],
 ];
 
 describe("R4-4: the Undone line follows the contract", () => {

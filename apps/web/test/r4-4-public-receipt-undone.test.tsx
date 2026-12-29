@@ -50,7 +50,8 @@ describe("R4-4: the public receipt of an undone action", () => {
     await screen.findByRole("heading", { level: 1, name: "Levyrail receipt" });
     const line = screen.getByText((_, el) => el?.tagName === "P" && el.textContent === LINE);
     const time = line.querySelector("time");
-    expect(time?.getAttribute("datetime")).toBe("2026-12-29T07:30:12Z");
+    // The date only, also in the markup (ADR-020 §13 item 2).
+    expect(time?.getAttribute("datetime")).toBe("2026-12-29");
     const verified = screen.getByText("Verified by Levyrail");
     expect(line.compareDocumentPosition(verified) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText(ORG_A_ACTION)).toBeTruthy();
@@ -70,7 +71,7 @@ describe("R4-4: the public receipt of an undone action", () => {
     );
     expect(line.textContent).toBe(LINE.replace("29 Dec 2026", date));
     expect(line.textContent).not.toMatch(/UTC|\d{2}:\d{2}/);
-    expect(line.querySelector("time")?.getAttribute("datetime")).toBe(at);
+    expect(line.querySelector("time")?.getAttribute("datetime")).toBe(at.slice(0, 10));
   });
 
   it("org B, not undone (absent or null): no line, the page as before", async () => {
