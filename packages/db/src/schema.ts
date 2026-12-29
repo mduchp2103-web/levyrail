@@ -4239,8 +4239,8 @@ export const chatIdentities = pgTable(
 
 /**
  * Wrong link codes per hour (f2 §2 step 3): one row per (scope, hour), where the scope is
- * `global` or the SHA-256 of one provider account. Bounded by the global limit itself. No
- * tenant, no grant.
+ * `global:<provider>` (0205; `global` in older rows) or the SHA-256 of one provider account.
+ * Bounded by the provider's own limit. No tenant, no grant.
  */
 export const chatLinkThrottle = pgTable(
   "chat_link_throttle",
@@ -4253,7 +4253,7 @@ export const chatLinkThrottle = pgTable(
     primaryKey({ columns: [t.scope, t.hour] }),
     check(
       "chat_link_throttle_shape",
-      sql`${t.wrong} >= 1 AND (${t.scope} = 'global' OR ${t.scope} ~ '^[0-9a-f]{64}$')`,
+      sql`${t.wrong} >= 1 AND (${t.scope} IN ('global', 'global:telegram', 'global:slack') OR ${t.scope} ~ '^[0-9a-f]{64}$')`,
     ),
   ],
 );

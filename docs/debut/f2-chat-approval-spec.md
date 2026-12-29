@@ -58,6 +58,9 @@ revoked_at)` and shows the handle in the dashboard; the person **confirms it the
    identity is also dead when its user row is deleted or the org is deleted. Agent keys have no
    user and can neither link nor revoke.
 
+Proposed, needs maintainer approval: the hourly count of wrong codes over all accounts (step 3) is
+kept per provider, at most 20,000 for each instead of 200 for all together.
+
 A press from an external id with no live identity is answered in the chat ("link your account in
 the dashboard") and writes nothing (§4 step 2 on the audit).
 
