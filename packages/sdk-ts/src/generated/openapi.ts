@@ -994,7 +994,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Revoke a key at once; already revoked is the same answer (spec §6.4) */
+        /** Revoke a key at once, and cancel the actions it proposed that have not started; already revoked is the same answer (spec §6.4) */
         post: operations["revokeApiKey"];
         delete?: never;
         options?: never;
@@ -2770,6 +2770,29 @@ export interface components {
                     result: "pass" | "fail" | "unknown";
                     /** Format: date-time */
                     checked_at: string;
+                    evidence: {
+                        /** Format: date-time */
+                        fetched_at: string;
+                        post_id: string | null;
+                        status: string | null;
+                        modified_gmt: string | null;
+                        token_at: string | null;
+                        checks: {
+                            post_id: boolean;
+                            draft: boolean;
+                            content: boolean;
+                            after_token: boolean;
+                        } | null;
+                        error: ("read_failed" | "incomplete_readback" | "same_second_as_token" | "no_undo_target" | "unrecognised") | null;
+                    };
+                } | {
+                    /** Format: uuid */
+                    result_id: string;
+                    check: string;
+                    /** @enum {string} */
+                    result: "pass" | "fail" | "unknown";
+                    /** Format: date-time */
+                    checked_at: string;
                     evidence: null;
                 } | {
                     /** Format: uuid */
@@ -3160,6 +3183,7 @@ export interface components {
             };
             /** Format: date-time */
             published_at: string;
+            host?: string;
         };
         ActionStatusV1: {
             /** Format: uuid */
@@ -10375,7 +10399,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked (the account is locked; nothing is written) */
+            /** @description insufficient_role (below owner; required_role names it), not_account_holder (an owner who does not hold the account; nothing was written), csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked (the account is locked; nothing is written) */
             403: {
                 headers: {
                     /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */

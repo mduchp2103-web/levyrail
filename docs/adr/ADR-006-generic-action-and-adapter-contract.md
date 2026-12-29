@@ -205,7 +205,8 @@ binding**, not an adapter:
 - **Canonical payload rules** (enforced by the core before the adapter sees the payload):
   JSON objects, arrays, strings, booleans and null; numbers only as integers within
   ±(2^53 − 1), anything else as a string (amounts of money are always strings, rule 1); every
-  string and key valid Unicode, normalised to NFC; no duplicate key after normalisation; depth
+  string and key valid Unicode with at most 64 combining marks in a row (28/12/2026), normalised
+  to NFC; no duplicate key after normalisation; depth
   at most 16; canonical size at most 64 KiB. A violation is `422`, never a best-effort repair.
   No string or key of the built snapshot holds U+0000, which PostgreSQL cannot store (W2-2): it
   is checked after the adapter (an adapter may refuse it first with its own code) and before

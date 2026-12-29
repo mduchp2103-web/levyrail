@@ -299,9 +299,9 @@ describe("who set a switch (§4.1)", () => {
     const cases: [KillSwitchStatus["org"], string | null][] = [
       [
         { state: "on", since: "x", set_by: "system", rule: "spend_rate" },
-        "Turned on by Levyrail, by the rule Spending fast (spend_rate), not by a person.",
+        "Paused by Levyrail, by the rule Spending fast (spend_rate), not by a person.",
       ],
-      [{ state: "on", since: "x", set_by: "person" }, "Turned on by a person."],
+      [{ state: "on", since: "x", set_by: "person" }, "Paused by a person."],
       [{ state: "on", since: "x", set_by: "operator" }, "Set by: operator."],
       [{ state: "on", since: "x" }, null],
     ];
@@ -313,10 +313,10 @@ describe("who set a switch (§4.1)", () => {
       const region = within(screen.getByRole("region", { name: "Kill switch" }));
       await region.findByTestId("org-switch");
       const all = screen.getByRole("region", { name: "Kill switch" }).textContent;
-      if (text === null) expect(region.queryAllByText(/^(Turned on by|Set by)/)).toEqual([]);
+      if (text === null) expect(region.queryAllByText(/^(Paused by|Set by)/)).toEqual([]);
       else expect(region.getByText(text)).toBeTruthy();
       expect(all).toContain(
-        `Key ${KEY_A1}: switch on since 2026-12-01T09:40:00Z. Turned on by Levyrail, by the rule Many failures (failure_burst)`,
+        `Key ${KEY_A1}: paused since 2026-12-01T09:40:00Z. Paused by Levyrail, by the rule Many failures (failure_burst)`,
       );
       cleanup();
     }

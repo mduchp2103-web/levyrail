@@ -170,6 +170,30 @@ describePg("a stored, signed list of an evidence pack (real Postgres)", () => {
     }
   });
 
+  it("a list whose rebuild was given up is served unsigned, without its old summary, and a new list is queued", async () => {
+    const a = await world("SgE");
+    const b = await world("SgF");
+    for (const [audience, get] of [
+      ["private_withheld", privatePack],
+      ["public", publicPack],
+    ] as const) {
+      for (const w of [a, b]) await stage(w, audience, OLD_KID);
+      // The change was only in the PDF, so the files still match; its job lapsed ten times (0177).
+      await pgx.admin.transaction(async (tx) => {
+        await tx.execute(sql`set local session_replication_role = replica`);
+        await tx.execute(sql`insert into evidence_pack_sign_jobs
+          (id, org_id, action_id, audience, status, run_after, claims, lapses, created_at)
+          values (gen_random_uuid(), ${a.org}::uuid, ${a.action}::uuid, ${audience}, 'cancelled', now(), 10, 10, now())`);
+      });
+      const files = await served(await get(a));
+      expect(files).not.toContain("manifest.jws");
+      expect(files).not.toContain("summary.pdf");
+      expect(await jobsOf(a.org)).toBeGreaterThan(1);
+      expect(await served(await get(b))).toContain("manifest.jws");
+      expect(await jobsOf(b.org)).toBe(0);
+    }
+  });
+
   it("a list signed by a key that was revoked later is not served and is no 503: the unsigned pack is served and a new list is queued", async () => {
     const a = await world("SgC");
     const b = await world("SgD");

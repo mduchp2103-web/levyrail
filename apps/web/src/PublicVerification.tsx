@@ -1,5 +1,6 @@
 import { verifyVerificationReceipt, type VerificationReceiptPayload } from "@levyrail/sdk";
-import { type ReactNode, useEffect, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useState } from "react";
+import { checkWords } from "./check-words.js";
 import { isDefiniteRefusal, type ApiClient } from "./api.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { RECEIPT_KEYS_PATH } from "./receipt-verdict.js";
@@ -63,6 +64,10 @@ const ANSWER_KEYS = [
   "verdict",
   "verification_id",
 ];
+/** ADR-038 §2.5: the one type whose answer may carry a host. */
+const PAGE_CHECK = "web.page_contains";
+/** The contract's `PublicHost` (C3 #2809): lower case, `xn--` for an IDN, never an IP literal. */
+const HOST = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const exactKeys = (o: unknown, keys: readonly string[]): boolean => {
@@ -78,8 +83,13 @@ const exactKeys = (o: unknown, keys: readonly string[]): boolean => {
  */
 const isAnswer = (
   a: unknown,
-): a is { verification_id: string; signature: { kid: string; jws: string } } =>
-  exactKeys(a, ANSWER_KEYS) &&
+): a is { verification_id: string; signature: { kid: string; jws: string }; host?: string } =>
+  (exactKeys(a, ANSWER_KEYS) ||
+    (exactKeys(a, [...ANSWER_KEYS, "host"].sort()) &&
+      field(a, "type") === PAGE_CHECK &&
+      typeof field(a, "host") === "string" &&
+      (field(a, "host") as string).length <= 253 &&
+      HOST.test(field(a, "host") as string))) &&
   field(a, "schema") === PUBLIC_VERIFICATION_SCHEMA &&
   field(a, "verdict") === "VERIFIED" &&
   typeof field(a, "verification_id") === "string" &&
@@ -132,7 +142,51 @@ type State =
       readonly payload: VerificationReceiptPayload;
       readonly retired: boolean;
       readonly jws: string;
+      /** A page check's host: the answer's, not signed (ADR-038 §2.5); `null` when none. */
+      readonly host: string | null;
     };
+
+/**
+ * R7-12f: a check's name as `/rv` shows it. The public receipt's words where it has them, the name
+ * kept in `title`; else the name as given, breaking only after an underscore, never inside a word.
+ */
+export function CheckName({ check }: { check: string }) {
+  const words = checkWords(check);
+  if (words !== undefined) return <span title={check}>{words}</span>;
+  const parts = check.split(/(?<=_)/);
+  return (
+    <code>
+      {parts.map((p, i) => (
+        <Fragment key={i}>
+          {i > 0 && <wbr />}
+          {p}
+        </Fragment>
+      ))}
+    </code>
+  );
+}
+
+/**
+ * A page check's host, each label whole with its dot, a line breaking only after a dot (C12
+ * 8163103489): a break after a hyphen made part of a label read as a name of its own. A label wider
+ * than the line still breaks inside (CSS). Copying gives the plain host.
+ */
+function HostName({ host }: { host: string }) {
+  const labels = host.split(".");
+  return (
+    <code className="public-host">
+      {labels.map((label, i) => {
+        const last = i === labels.length - 1;
+        return (
+          <Fragment key={i}>
+            <span className="public-host-label">{last ? label : `${label}.`}</span>
+            {!last && <wbr />}
+          </Fragment>
+        );
+      })}
+    </code>
+  );
+}
 
 export function PublicVerificationFrame({ children }: { children: ReactNode }) {
   return (
@@ -175,11 +229,14 @@ async function read(
     });
     if ((v.result === "valid" || v.result === "valid_key_retired") && v.payload) {
       if (v.payload.verdict !== "VERIFIED") return { kind: "missing" };
+      // The host is not signed, so it stands only beside the signed type it belongs to.
+      if (answer.host !== undefined && v.payload.type !== PAGE_CHECK) return { kind: "failed" };
       return {
         kind: "signed",
         payload: v.payload,
         retired: v.result === "valid_key_retired",
         jws,
+        host: answer.host ?? null,
       };
     }
     return { kind: BAD.has(v.result) ? "bad" : "unchecked" };
@@ -264,7 +321,8 @@ export function PublicVerificationPage({
         </p>
       </PublicVerificationFrame>
     );
-  const { payload: p, retired, jws } = state;
+  const { payload: p, retired, jws, host } = state;
+  const pageCheck = p.type === PAGE_CHECK;
   return (
     <main>
       <h1>Levyrail verification</h1>
@@ -284,8 +342,21 @@ export function PublicVerificationPage({
         </dd>
         <dt>Provider</dt>
         <dd>{p.provider}</dd>
-        <dt>Checked since</dt>
-        <dd>{absoluteUtc(p.since)}</dd>
+        {/* A page has no "since": it is only the moment of asking (ADR-038 §2.5), not shown. */}
+        {!pageCheck && (
+          <>
+            <dt>Checked since</dt>
+            <dd>{absoluteUtc(p.since)}</dd>
+          </>
+        )}
+        {host !== null && (
+          <>
+            <dt>Site</dt>
+            <dd>
+              <HostName host={host} />
+            </dd>
+          </>
+        )}
         <dt>Tier</dt>
         <dd>{p.tier === "full" ? "Full" : "Lite"}</dd>
       </dl>
@@ -308,7 +379,7 @@ export function PublicVerificationPage({
             {p.checks.map((c) => (
               <tr key={`${c.check}-${c.checked_at}`}>
                 <td>
-                  <code>{c.check}</code>
+                  <CheckName check={c.check} />
                 </td>
                 <td>{CHECK_WORDS[c.result]}</td>
                 <td>{absoluteUtc(c.checked_at)}</td>
@@ -317,11 +388,29 @@ export function PublicVerificationPage({
           </tbody>
         </table>
       )}
+      {pageCheck && (
+        // ADR-038 §2.5's fixed sentences, and C9's meaning line (8138203848 item 3).
+        <>
+          <p>
+            This says the page showed this text to Levyrail at that time. It does not say the text
+            is true, or who wrote it.
+          </p>
+          {host !== null && <p>Other people may be able to publish on this host.</p>}
+        </>
+      )}
       <p role="group" aria-label="Signature" className="signature-note" data-tone="neutral">
         {retired
           ? "Signed by Levyrail, with a key that has since been retired."
           : "Signed by Levyrail."}
       </p>
+      {pageCheck && (
+        // With no host (cleared after 90 days, ADR-038 §2.6), no line speaks of one (C9 8160007561).
+        <p>
+          {host !== null
+            ? "The signature covers a hash of the full address. This page shows only its host; whoever has the full address can check that they belong together."
+            : "The signature covers a hash of the full address. The address was removed after 90 days; whoever still has it can check that it belongs."}
+        </p>
+      )}
       <p className="public-receipt-how">
         Anyone can check this record's signature with Levyrail's{" "}
         <a href={RECEIPT_KEYS_PATH}>public keys</a>. <a href={STANDARD_URL}>How to check it</a>{" "}

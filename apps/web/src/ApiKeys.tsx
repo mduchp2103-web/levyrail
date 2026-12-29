@@ -1,6 +1,6 @@
 import { type SyntheticEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
-import { AGENT_NAME_PATTERN, listAllApiKeys } from "./planned-account.js";
+import { AGENT_NAME_PATTERN, listAllApiKeys, looksLikeKey } from "./planned-account.js";
 import type { AccountApi, ApiKey, CreatedApiKey, NewApiKey } from "./planned-account.js";
 import { refocus } from "./focus.js";
 import { setLeaveCheck } from "./router.js";
@@ -23,6 +23,10 @@ export const KEY_LEAVE_QUESTION =
  * and it cannot be shown again. Creating is not idempotent, so a create whose answer was lost is
  * not sent again: the list is reloaded and the user decides.
  */
+/** The revoke question's sentence for an agent key (C9's words). */
+const REVOKE_AGENT_KEY =
+  "Requests with this key are refused at once, and the actions it proposed that have not started are cancelled. Check the Actions list afterwards. This cannot be undone.";
+
 export function ApiKeys({
   api,
   confirmLeave = (question: string) => window.confirm(question),
@@ -94,6 +98,16 @@ export function ApiKeys({
 
   async function create(e: SyntheticEvent) {
     e.preventDefault();
+    // A key pasted into the name (R10-F10): not sent, and taken off the screen.
+    if (kind === "agent" && looksLikeKey(agentName)) {
+      setAgentName("");
+      setCreated(null);
+      setMessage(
+        "That looks like an API key, not an agent name, so it was not sent. Type a name for the agent.",
+      );
+      settled.current = true;
+      return;
+    }
     // `sandbox` is sent only when ticked: absent is a real key (ADR-014 §2.1).
     const body: NewApiKey =
       kind === "agent"
@@ -241,8 +255,12 @@ export function ApiKeys({
         // Away from the Revoke button, so the second click of a double click cannot confirm.
         <p role="alertdialog" aria-label="Confirm revoke" ref={dialog} tabIndex={-1}>
           Revoke {toConfirm.prefix}… (
-          {toConfirm.kind === "agent" ? toConfirm.agent_name : "human key"})? Requests with this key
-          are refused at once.{" "}
+          {toConfirm.kind === "agent" ? toConfirm.agent_name : "human key"})?{" "}
+          {/* ADR-005 §19: the revoke route cancels the not-started actions an agent key proposed, as
+              far as it can in one request; a human key proposes none, so its sentence is unchanged. */}
+          {toConfirm.kind === "agent"
+            ? REVOKE_AGENT_KEY
+            : "Requests with this key are refused at once. This cannot be undone."}{" "}
           <button
             type="button"
             data-variant="danger"

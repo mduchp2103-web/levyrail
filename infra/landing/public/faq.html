@@ -24,7 +24,7 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-title" content="Levyrail" />
     <meta name="application-name" content="Levyrail" />
-    <link rel="stylesheet" href="/styles.css?v=522140e741" />
+    <link rel="stylesheet" href="/styles.css?v=5729ae188e" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -66,7 +66,7 @@
                 "name": "How does it work?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Your agent connects through MCP or the Python SDK. Each action is proposed to Levyrail, checked against your policy and spending limits, approved in the dashboard when needed, executed with a short-lived token, then verified. A kill switch refuses every new action of an organisation at once and revokes the tokens already issued."
+                  "text": "Your agent connects through MCP or the Python SDK. Each action is proposed to Levyrail, checked against your policy and spending limits, approved by a person when needed, executed with a short-lived token, then verified where Levyrail can read the result back. A kill switch refuses every new action of an organisation at once and revokes the tokens already issued."
                 }
               },
               {
@@ -176,9 +176,10 @@
         <h2 id="q4">How does it work?</h2>
         <p>
           Your agent connects through MCP or the Python SDK. Each action is proposed to Levyrail,
-          checked against your policy and spending limits, approved in the dashboard when needed,
-          executed with a short-lived token, then verified. A kill switch refuses every new action
-          of an organisation at once and revokes the tokens already issued.
+          checked against your policy and spending limits, approved by a person when needed,
+          executed with a short-lived token, then verified where Levyrail can read the result back.
+          A kill switch refuses every new action of an organisation at once and revokes the tokens
+          already issued.
         </p>
         <h2 id="q5">Where is my data?</h2>
         <p>

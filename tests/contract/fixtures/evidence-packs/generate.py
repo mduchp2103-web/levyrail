@@ -532,6 +532,13 @@ for name, signed, result in SIGNATURES:
     result = MALFORMED if result is BAD else result
     CASE = entries(FILES, signed=signed)
     case(f"signature: {name}", CASE, result, "private", {MALFORMED: "malformed"}.get(result, result))
+# The longest issuer: scheme 8, a host of 253 and a port of 6 (F4-14). At the limit it is a form, of an
+# issuer that is not the expected one; one character more is no form at all, whatever is expected.
+HOST_253 = ".".join(["a" * 63] * 3 + ["a" * 61])
+for size, host, result in (("at", HOST_253, "wrong_issuer"), ("one over", HOST_253 + "a", MALFORMED)):
+    iss = f"https://{host}:65535"
+    CASE = entries(FILES, signed=sign(ACTIVE, {**CLAIMS, "iss": iss}))
+    case(f"signature: an issuer of {len(iss)} characters, {size} the limit", CASE, result, "private", {MALFORMED: "malformed"}.get(result, result))
 LONG = SIG + b"A" * (1 + 258 * 800)
 case("signature: a manifest.jws of 200 KB", {**GOOD, "manifest.jws": deflated(LONG, fixed(SIG + b"A", 800))}, MALFORMED, "private", "malformed")
 case("signature: a trusted set that names another issuer", GOOD, "wrong_issuer", signature="wrong_issuer", jwks="other_issuer")

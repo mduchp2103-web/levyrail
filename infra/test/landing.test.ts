@@ -228,7 +228,7 @@ describe("landing pages: the early access form", () => {
       );
       // The site key is filled in by functions/_middleware.ts from the Pages environment.
       expect(html).toContain(
-        `<div class="cf-turnstile" data-sitekey="" data-language="en" data-theme="light" data-size="flexible"></div>`,
+        `<div class="cf-turnstile" data-sitekey="" data-language="en" data-theme="light" data-size="flexible" data-action="early-access"></div>`,
       );
       expect(html).toContain('href="/privacy#early-access"');
     },
@@ -561,7 +561,7 @@ describe("landing pages: what the page may and may not say", () => {
       ],
       [
         "How does it work?",
-        "Your agent connects through MCP or the Python SDK. Each action is proposed to Levyrail, checked against your policy and spending limits, approved in the dashboard when needed, executed with a short-lived token, then verified. A kill switch refuses every new action of an organisation at once and revokes the tokens already issued.",
+        "Your agent connects through MCP or the Python SDK. Each action is proposed to Levyrail, checked against your policy and spending limits, approved by a person when needed, executed with a short-lived token, then verified where Levyrail can read the result back. A kill switch refuses every new action of an organisation at once and revokes the tokens already issued.",
       ],
       [
         "Where is my data?",

@@ -185,6 +185,7 @@ describe("the Confirmations card (ADR-034 §3)", () => {
       "The link goes to the address the agency registered for the client.",
     );
     fireEvent.click(within(region).getByRole("button", { name: "Send a confirmation link" }));
+    fireEvent.click(within(region).getByRole("button", { name: "Send the link" }));
     await within(region).findByText("Link sent");
     expect(region.textContent).toContain("One link at a time.");
     expect(within(region).queryByRole("button", { name: "Send a confirmation link" })).toBeNull();
@@ -211,6 +212,7 @@ describe("the Confirmations card (ADR-034 §3)", () => {
       api.refuseLink = problem;
       const region = await card(api);
       fireEvent.click(within(region).getByRole("button", { name: "Send a confirmation link" }));
+      fireEvent.click(within(region).getByRole("button", { name: "Send the link" }));
       expect((await within(region).findByRole("alert")).textContent).toContain(words);
       cleanup();
     }
@@ -221,6 +223,7 @@ describe("the Confirmations card (ADR-034 §3)", () => {
     api.refuseLink = new ApiProblem({ status: 409, code: "confirmation_email_unchecked" });
     const region = await card(api);
     fireEvent.click(within(region).getByRole("button", { name: "Send a confirmation link" }));
+    fireEvent.click(within(region).getByRole("button", { name: "Send the link" }));
     await within(region).findByText("No address");
     expect(region.textContent).toContain("An admin adds the client's address first.");
     expect(within(region).queryByRole("button", { name: "Send a confirmation link" })).toBeNull();
@@ -348,6 +351,7 @@ describe("the Confirmations card (ADR-034 §3)", () => {
       expect(answers).toHaveLength(2);
     });
     fireEvent.click(within(region).getByRole("button", { name: "Send a confirmation link" }));
+    fireEvent.click(within(region).getByRole("button", { name: "Send the link" }));
     await waitFor(() => {
       expect(answers).toHaveLength(3);
     });

@@ -63,6 +63,7 @@ the system LibreSSL is not tested here; use `base64 | tr -d '\n'` and `shasum -a
 ## 3. First key, per environment
 
 - [ ] **1.** Generate the key (§2). The key for staging and the key for production are two different keys.
+- [ ] **1b. Pin it first (R9-9, if the probe watches the key list):** add `KID:X` to `LEVYRAIL_PROBE_PINNED_KIDS` on `levyrail-probe` (`X` is the public key in base64url, as the list will show it), so that the new key is expected when it appears.
 - [ ] **2. (ops script)** Add the public row as the table owner: `receipt-keys.sh add KID PUBLIC_KEY_HEX ISSUER` (§6).
       For the first key of an issuer the 24-hour wait is waived (ADR-018a §2.6); it may be activated at once. Check that the row
       exists before the next step.
@@ -76,6 +77,7 @@ the system LibreSSL is not tested here; use `base64 | tr -d '\n'` and `shasum -a
 ## 4. Planned rotation (ADR-018a §2.6)
 
 - [ ] **1.** Generate the new key (§2).
+- [ ] **1b. Pin the new key first** (as in §3 step 1b). Never remove the old pin: a retired key stays listed for ever.
 - [ ] **2. (ops script)** `receipt-keys.sh add KID PUBLIC_KEY_HEX ISSUER ACTIVATED_AT` with `ACTIVATED_AT` **at least 24 hours ahead**. The function refuses less. Verifiers that
       cache the key list see the new key from `created_at`, before the worker uses it.
 - [ ] **3.** After `activated_at`: set the two secrets on the worker to the new key and `kid`. Save only, deploy the commit

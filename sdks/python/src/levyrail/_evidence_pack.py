@@ -121,7 +121,8 @@ def check_pack_payload(value: Any) -> PayloadCheck:
                 "file_count",
             ],
         )
-        _text(p["iss"], "$.iss", _ISSUER)
+        if len(_text(p["iss"], "$.iss", _ISSUER)) > 8 + 253 + 6:
+            raise _Bad("$.iss", "too long")
         if p["schema"] != EVIDENCE_PACK_V1:
             raise _Bad("$.schema", "not a known schema")
         _one_of(p["receipt_kind"], "$.receipt_kind", ("action", "verification"))
