@@ -7,7 +7,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { type Db, createMagicLink, signInWithMagicLink } from "../src/index.js";
+import { type Db, createMagicLink, withOrg, signInWithMagicLink } from "../src/index.js";
 import * as schema from "../src/schema.js";
 import { type FreshPostgres, describePg, freshPostgres, queryRows } from "./pg.js";
 
@@ -98,19 +98,24 @@ describePg("customers' second sign-in step: tables and functions (real Postgres)
         sql`select revoked_at is null and expires_at > now() as l from sessions where id = ${id}::uuid`,
       )
     )[0]?.l;
-  const begin = (
+  const pending = new Map<string, Buffer>();
+  const begin = async (
     sid: string,
     secret: string,
     step: number | null = null,
     rec: number | null = null,
-  ) =>
-    asAuth(
-      sql`select two_step_begin(${sid}::uuid, ${secret}, ${sealed()}, ${KEY}, ${step}::bigint, ${rec}::int)`,
+  ) => {
+    const b = sealed();
+    const r = await asAuth(
+      sql`select two_step_begin(${sid}::uuid, ${secret}, ${b}, ${KEY}, ${step}::bigint, ${rec}::int)`,
     );
+    pending.set(sid, b);
+    return r;
+  };
   const confirm = async (sid: string, secret: string, step: number) =>
     (
       await one<{ ok: boolean }>(
-        sql`select two_step_confirm(${sid}::uuid, ${secret}, ${step}::bigint, ${pgBytes(tenCodes())}::bytea[], ${KEY}) as ok`,
+        sql`select two_step_confirm(${sid}::uuid, ${secret}, ${pending.get(sid) ?? null}, ${step}::bigint, ${pgBytes(tenCodes())}::bytea[], ${KEY}) as ok`,
       )
     )?.ok;
   const tryT = (t: { ticket: string; browser: string }, kind = "app", purpose = "verify") =>
@@ -267,7 +272,7 @@ describePg("customers' second sign-in step: tables and functions (real Postgres)
     await pgx.admin.transaction(async (tx) => {
       await tx.execute(sql`set local session_replication_role = replica`);
       await tx.execute(
-        sql`update sessions set created_at = created_at - interval '11 minutes' where id = ${s.session_id}::uuid`,
+        sql`update sessions set created_at = created_at - interval '11 minutes', signed_in_at = signed_in_at - interval '11 minutes' where id = ${s.session_id}::uuid`,
       );
     });
     expect(await sqlstate(begin(s.session_id ?? "", s.secret))).toBe("LRS10");
@@ -305,10 +310,25 @@ describePg("customers' second sign-in step: tables and functions (real Postgres)
     );
     const setReq = (step: number | null) =>
       one<{ ok: boolean }>(
-        sql`select two_step_set_required(${holder.session_id}::uuid, ${holder.secret}, ${acct?.id}::uuid, true, ${step}::bigint, null) as ok`,
+        sql`select two_step_set_required(${holder.session_id}::uuid, ${holder.secret}, true, ${step}::bigint, null) as ok`,
       );
     expect((await setReq(null))?.ok).toBe(false);
     expect((await setReq((await dbStep()) + 1))?.ok).toBe(true);
+    // No runtime role lifts it around the function (guard trigger).
+    expect(
+      await sqlstate(
+        withOrg(pgx.app, acct?.id ?? "", (tx) =>
+          tx.execute(
+            sql`update organizations set require_two_step = false where id = ${acct?.id}::uuid`,
+          ),
+        ),
+      ),
+    ).not.toBe("ok");
+    const [still] = await queryRows<{ r: boolean }>(
+      pgx.admin,
+      sql`select require_two_step as r from organizations where id = ${acct?.id}::uuid`,
+    );
+    expect(still?.r).toBe(true);
     // A member of the account's client with no step.
     const memberEmail = `m${++n}@example.com`;
     const m = await first(memberEmail);
@@ -347,5 +367,24 @@ describePg("customers' second sign-in step: tables and functions (real Postgres)
       sql`select count(*)::int as k from person_second_steps where person_id in (${a.person_id}::uuid, ${b.person_id}::uuid) and secret_sealed is not null`,
     );
     expect(r?.k).toBe(2);
+  });
+
+  it("tries in a session never spend the sign-in allowance; a confirm binds the secret that was compared", async () => {
+    const { email, s } = await enrolled();
+    for (let i = 0; i < 6; i++) {
+      await asAuth(sql`select * from two_step_code_try(${s.session_id}::uuid, ${s.secret}, 'app')`);
+    }
+    const f = await first(email);
+    expect((await tryT(f))?.status).toBe("ok");
+    // A setup after the compare replaces the pending secret: the confirm of the old one fails.
+    const o = await first(`b${++n}@example.com`);
+    const sid = o.session_id ?? "";
+    await begin(sid, o.secret);
+    const old = pending.get(sid);
+    await begin(sid, o.secret);
+    const r = await one<{ ok: boolean }>(
+      sql`select two_step_confirm(${sid}::uuid, ${o.secret}, ${old ?? null}, ${await dbStep()}::bigint, ${pgBytes(tenCodes())}::bytea[], ${KEY}) as ok`,
+    );
+    expect(r?.ok).toBe(false);
   });
 });
