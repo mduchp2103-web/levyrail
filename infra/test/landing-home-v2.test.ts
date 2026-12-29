@@ -32,8 +32,8 @@ describe("home page v2: sections", () => {
     expect(opened).toEqual([
       "hero",
       "connect",
-      "how",
       "demo",
+      "how",
       "receipt",
       "proof",
       "works-with",
@@ -47,8 +47,8 @@ describe("home page v2: sections", () => {
   it("numbers sections 01 to 06 with a small label, one h2 each", () => {
     const labels: [string, string, string][] = [
       ["connect", "01", "Connect"],
-      ["how", "02", "Control"],
-      ["demo", "03", "Verify"],
+      ["demo", "02", "Verify"],
+      ["how", "03", "Control"],
       ["receipt", "04", "Receipt"],
       ["proof", "05", "Proof outside Levyrail"],
       ["works-with", "06", "Works with"],
@@ -111,8 +111,8 @@ describe("home page v2: CSS-only controls", () => {
     expect(pauses).toEqual([
       "pause-hero",
       "pause-connect",
-      "pause-control",
       "pause-verify",
+      "pause-control",
       "pause-proof",
     ]);
   });
@@ -216,7 +216,7 @@ const blocks = (prelude: string): string[] => {
 describe("home page v2, phase 2: clip slots, page transitions, one hover", () => {
   it("gives sections 01 to 04 a 16:9 picture box from 640px up, hooked for a clip later", () => {
     const slots = [...main.matchAll(/<div\b[^>]*\bdata-clip-slot="([a-z]+)"/g)].map((m) => m[1]);
-    expect(slots).toEqual(["connect", "control", "verify", "receipt"]);
+    expect(slots).toEqual(["connect", "verify", "control", "receipt"]);
     for (const [id, slot] of [
       ["connect", "connect"],
       ["how", "control"],
@@ -333,8 +333,8 @@ describe("home page v2, the larger pictures (ops #5 8087060104 points 2 to 4; C1
     const at = [
       "Install prompt, pasted",
       "Levyrail added",
-      "test action",
-      "Approved by you",
+      "test page",
+      "You open the receipt",
       "First receipt",
     ].map((w) => t.indexOf(w));
     expect(at.every((i) => i >= 0)).toBe(true);
@@ -458,7 +458,7 @@ describe("home page v2, the larger pictures (ops #5 8087060104 points 2 to 4; C1
 
 describe("home page v2, the clips (ops #5 8086146457 point 3; C12 8086192514)", () => {
   const js = read("menu.js");
-  const names = ["connect", "control", "verify", "receipt"];
+  const names = ["connect", "verify", "control", "receipt"];
 
   it("draws one 44px Play the clip button under each slot box, with a ▶ and its words", () => {
     const buttons = [
