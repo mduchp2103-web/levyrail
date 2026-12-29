@@ -98,7 +98,11 @@ function isInstant(t: string): boolean {
  * from `undone.at`; anything that is not a strict UTC instant there gives no line (rule 6).
  */
 function undoneAtOf(r: PublicReceipt): string | null {
-  const t = field(r.undone, "at");
+  // As strict as the contract (`{ at }` and nothing else, #2870): a value it would refuse, such as
+  // one that also names a person, shows no line.
+  const u = r.undone;
+  if (typeof u !== "object" || u === null || Object.keys(u).join() !== "at") return null;
+  const t = field(u, "at");
   return typeof t === "string" && isInstant(t) ? t : null;
 }
 function closedAtOf(r: PublicReceipt): string | null {
