@@ -60,7 +60,7 @@ S.step = () => auth(`<h1>One more step</h1><p class="ts-lead">Open your authenti
 <form><label for="c">Code from your authenticator app</label><input id="c" class="ts-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" value="" placeholder="" aria-describedby="h">
 <p class="ts-hint" id="h">Six digits. The code changes every 30 seconds.</p>
 <div class="ts-row"><button class="ts-btn pri wide">Sign in</button></div></form>
-<p class="ts-foot"><button class="ts-link">Use a recovery code instead</button><br>This page works for 5 minutes. After that, <a href="#">start again from the sign-in page</a>.</p>`);
+<p class="ts-foot"><button class="ts-link">Use a recovery code instead</button><br>This page works for 5 minutes. Reloading it means starting again from the <a href="#">sign-in page</a>.</p>`);
 S.stepErr = () => auth(`<h1>One more step</h1><p class="ts-lead">Open your authenticator app and type the code it shows for Levyrail.</p>
 <form><label for="c">Code from your authenticator app</label><input id="c" class="ts-code" inputmode="numeric" maxlength="6" value="" aria-invalid="true" aria-describedby="e">
 <p class="ts-alert" role="alert" id="e">That code did not work. Type the code the app shows now. If this page is more than 5 minutes old, start again from the sign-in page.</p>
@@ -110,5 +110,16 @@ ${checked ? '<p class="ts-alert" role="alert" id="ce">Tick the box once the code
 <div class="ts-row"><button class="ts-btn pri">Done</button></div>`;
 S.codes = () => shell(`<section class="ts-sec"><div class="ts-sec-head"><h2>Two-step sign-in is on</h2><span class="ts-pill ts-on">On</span></div><div class="ts-sec-body">${codes(false)}</div></section>`);
 S.codesUnticked = () => shell(`<section class="ts-sec"><div class="ts-sec-head"><h2>Two-step sign-in is on</h2><span class="ts-pill ts-on">On</span></div><div class="ts-sec-body">${codes(true)}</div></section>`);
+// E. After a recovery-code sign-in: the 15 minutes to set up a new phone without a code (ADR-041 §2.3).
+S.afterRecovery = () => shell(`<div class="ts-note" role="status" style="margin:0 0 16px;border-color:var(--lr-color-warning-border);background:var(--lr-color-warning-soft);color:var(--lr-color-text)"><strong>You signed in with a recovery code.</strong> Set up your new phone now: until 08:31 UTC no code is needed. You have 9 recovery codes left.</div>
+<section class="ts-sec"><div class="ts-sec-head"><h2>Two-step sign-in</h2><span class="ts-pill ts-on">On</span></div><div class="ts-sec-body">
+<dl class="ts-dl"><dt>Since</dt><dd>29 Dec 2026</dd><dt>Recovery codes</dt><dd>9 of 10 left</dd></dl>
+<div class="ts-row"><button class="ts-btn pri">Move to a new phone</button><button class="ts-btn">New recovery codes</button><button class="ts-btn">Turn off</button></div></div></section>`);
+// F. An older step tab after a newer first step in another tab (BroadcastChannel); it sends nothing more.
+S.stepReplaced = () => auth(`<h1>One more step</h1>
+<p class="ts-note" role="status" style="margin:0 0 16px">A newer sign-in started in another tab, so this one has stopped. Carry on in the other tab, or <a href="#">start again here</a>.</p>
+<form><label for="c">Code from your authenticator app</label><input id="c" class="ts-code" inputmode="numeric" maxlength="6" disabled aria-describedby="h">
+<p class="ts-hint" id="h">Six digits. The code changes every 30 seconds.</p>
+<div class="ts-row"><button class="ts-btn pri wide" disabled>Sign in</button></div></form>`);
 for (const [k, f] of Object.entries(S)) for (const dark of [false, true]) fs.writeFileSync(`${k}-${dark ? "dark" : "light"}.html`, page(dark, k, f(), k));
 console.log(Object.keys(S).join(" "));
