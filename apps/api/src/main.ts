@@ -45,6 +45,7 @@ import {
   connectClientsFromEnv,
 } from "./routes/connect-providers.js";
 import { slackClientFromEnv, slackInstallOffNotice } from "./routes/slack-install-provider.js";
+import { serverErrorLog } from "./server-error.js";
 import { type RoleGate, RoleGuardError, startRoleGate } from "./role-guard.js";
 import { slackOtherSecretsOf, slackSigningSecretOf } from "./routes/slack-webhook.js";
 import { StartupError, checkApiStartup } from "./startup.js";
@@ -702,6 +703,8 @@ async function startApi(
     await Promise.all([pool.end(), authPool?.end()]);
     throw e;
   });
+  // Later errors too (an accept that fails for want of a file descriptor): said, never the end of the process.
+  server.on("error", serverErrorLog(logger));
   const address = server.address();
   const close = async () => {
     roleGate?.stop();

@@ -27,6 +27,8 @@ const RESERVED = ranges([
   ["100.64.0.0", 10, "ipv4"], // shared address space
   ["192.0.0.0", 24, "ipv4"],
   ["192.0.2.0", 24, "ipv4"],
+  ["192.88.99.0", 24, "ipv4"], // the old 6to4 relays
+  ["168.63.129.16", 32, "ipv4"], // Azure's platform address, answered inside its networks only
   ["198.18.0.0", 15, "ipv4"],
   ["198.51.100.0", 24, "ipv4"],
   ["203.0.113.0", 24, "ipv4"],
@@ -34,6 +36,9 @@ const RESERVED = ranges([
   ["::", 128, "ipv6"],
   ["64:ff9b::", 96, "ipv6"],
   ["fec0::", 10, "ipv6"], // deprecated site-local, still internal scope
+  ["2001:2::", 48, "ipv6"], // benchmarking
+  ["2001:10::", 28, "ipv6"], // ORCHID: hashes, never routed
+  ["2001:20::", 28, "ipv6"], // ORCHIDv2
   ["2001:db8::", 32, "ipv6"],
   ["ff00::", 8, "ipv6"],
 ]);
