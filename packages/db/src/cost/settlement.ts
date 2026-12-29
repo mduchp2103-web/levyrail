@@ -150,7 +150,7 @@ export async function openBudgetBlocks(tx: Db): Promise<OpenBlock[]> {
           from budget_events e
           join budgets b on b.id = e.budget_id
           left join model_operations o on o.id = e.operation_id
-         where e.org_id = app_current_org_id() and e.kind = 'blocked'
+         where e.org_id = app_current_org_id() and e.kind = 'blocked' and e.occurred_at >= b.blocked_at
            and not exists (select 1 from budget_events c where c.block_id = e.id)
          order by e.occurred_at, e.id`,
   );
