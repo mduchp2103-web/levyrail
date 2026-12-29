@@ -95,7 +95,7 @@ def test_a_proposal_is_sent_with_a_key_and_is_never_called_permission(
 
 
 def test_a_reply_that_is_not_a_proposal_answer_is_still_the_answer(fake: Fake) -> None:
-    r = tools.run_tool(client(fake, reply(201, ["x"])), "propose_action", ARGS)
+    r = tools.run_tool(client(fake, reply(201, {"x": 1})), "propose_action", ARGS)
     assert not r.is_error
     assert "treat as not allowed" in r.content
 
@@ -345,3 +345,9 @@ def test_a_key_that_is_not_a_string_is_refused(fake: Fake) -> None:
     r = tools.run_tool(client(fake), "propose_action", {**ARGS, "payload": {1: "a", "1": "b"}})
     assert first_line(r)["code"] == "invalid_arguments"
     assert fake.seen == []
+
+
+def test_the_check_is_listed_first_where_the_api_serves_it() -> None:
+    names = [t["name"] for t in tools.definitions(verify=True)]
+    assert names[:3] == ["verify", "get_verification", "propose_action"]
+    assert names[2:] == [t["name"] for t in tools.definitions()]

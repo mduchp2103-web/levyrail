@@ -256,6 +256,47 @@ describePg("the clients of a session: list, switch, add (0089, real Postgres)", 
     expect((await signIn(a.email)).orgId).toBe(a.c1);
   });
 
+  it("only the account's holder adds a client: not another owner, not without a holder (ADR-017 §2.5)", async () => {
+    const [a, b] = await pair();
+    const other = await guest(a.c1);
+    const [o] = await admin<{ person: string; role: string }>(
+      sql`select u.person_id as person, u.role from sessions s join users u on u.id = s.user_id
+           where s.id = ${other.sessionId}::uuid`,
+    );
+    if (o === undefined) throw new Error("no guest");
+    expect(o.role).toBe("owner");
+    const refused = { kind: "not_account_holder" };
+    const before = await everything();
+    expect(await add(other, "Theirs")).toEqual(refused);
+    // at the limit too: the limit of an account is not told to a person who may not add to it
+    expect(await add(other, "Theirs", { maxClients: 1 })).toEqual(refused);
+    expect(await everything()).toEqual(before);
+
+    const key = crypto.randomUUID();
+    const third = await add(a.s, "Third", { idempotencyKey: key });
+    expect(third.kind).toBe("added");
+    const name = (person: string | null) =>
+      admin(
+        sql`update organizations set holder_person_id = ${person}::uuid where id = ${a.account}::uuid`,
+      );
+    const more = { maxClients: 10 };
+    // no holder: nobody; the other account's holder still adds
+    await name(null);
+    for (const s of [a.s, other]) expect(await add(s, "Fourth", more)).toEqual(refused);
+    expect((await add(b.s, "Third of B")).kind).toBe("added");
+    // B's holder named for A gives B's holder's session nothing in A, and nobody of A holds it
+    await name(b.person);
+    expect(await add(a.s, "Fourth", more)).toEqual(refused);
+    // the new holder adds; the old one gets the answer of an earlier key, and no new client
+    await admin(sql`select set_account_holder(${a.account}::uuid, ${o.person}::uuid)`);
+    expect((await add(other, "Fourth", more)).kind).toBe("added");
+    expect(await add(a.s, "Fifth", more)).toEqual(refused);
+    expect(await add(a.s, "Third", { idempotencyKey: key })).toEqual({
+      ...third,
+      kind: "replayed",
+    });
+  });
+
   it("the account's limit counts the sample workspace; at the limit nothing is written, and two adds at once cannot both pass", async () => {
     const [a, b] = await pair();
     const before = await everything();

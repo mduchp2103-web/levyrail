@@ -130,6 +130,9 @@ client the credential does not allow is the same generic 404 (§6.3a).
   spelling and an idempotent retry has one fingerprint; `"00"`, `"-0"`, `"1e3"` and `" 1"` are
   `400`. Response amounts can be negative where the field says so (an overdrawn `available`).
 - Text is normalised to NFC with LF line ends before length limits apply and before it is hashed.
+  In a proposal, a run of more than 64 combining marks in a row, as sent or after NFC, is
+  refused: in a managed `title` or `content` it is `400 validation_failed`, and in any string or
+  key of a generic payload `422 invalid_payload`. Other free text is not limited this way.
 - **Requests are strict:** an unknown field is `400 validation_failed`. **Responses may gain
   fields** (§1.9): clients must ignore response fields they do not know.
 
@@ -1005,8 +1008,13 @@ A document that fails any of this is `422 invalid_policy` on publish. Only the c
 - **A condition that cannot be evaluated is read against the caller:** it does not match an `ALLOW`
   rule and it matches a `DENY` or `REQUIRE_APPROVAL` rule. For `url_prefixes` that is a target URL
   whose path contains an encoded `.`, `/`, `\` or `%`, a backslash, a `;`, a `%` not followed by two
-  hex digits or an empty segment (`//`): a server may read such a path as another one, so no prefix
-  is trusted to have matched it (a `DENY` prefix still holds). Host entries are evaluated anyway.
+  hex digits, an escaped control character (`%00` to `%1f`, `%7f`), escapes that are not valid
+  UTF-8 (an overlong `%c0%ae` is `.` to a broken decoder), an escaped `?`, `#` or `;`, a path
+  segment that starts or ends with a space or ends with a dot (`/admin%20` and `/admin.` are
+  `/admin` to a server that trims), or an empty segment (`//`): a server may
+  read such a path as another one, so no prefix is trusted to have matched it (a `DENY` prefix
+  still holds). A stored prefix whose path holds one of these forms can match no target by prefix,
+  and its plain text says so. Host entries are evaluated anyway.
 - A path is compared byte for byte after the one normalisation above, so `/Admin` is not `/admin`;
   a `DENY` for a server that treats paths case-insensitively is written as a host rule. A host
   entry names the host on every port.
@@ -1028,11 +1036,12 @@ exactly as a publish checks it (§4.5), before anything is read: a bad draft is 
 `200`: `{ "data": [Row], "totals": [{ "then", "draft", "count" }], "require_approval_net", "more" }`.
 Each `Row` is `action_id`, `type`, `created_at`, `decision_then` (what the active policy decided at
 the time), `decision_draft` (`ALLOW`, `REQUIRE_APPROVAL`, `DENY`, or `unreadable` when the stored
-action cannot be evaluated) and `matched_rule_ids` (the draft's rule ids, never payload text). Sandbox
-actions are listed too, and each row carries `sandbox` (§4.16). Newest
-first, at most 500; `more` says rows exist beyond them. `totals` holds only the pairs whose count is
-above 0. `require_approval_net` is the number of actions the draft would send to a person minus the
-number the active policy did, so it may be negative. The replay evaluates each action as of its own
+action cannot be evaluated; an undo is never `ALLOW`: it always needs a person, §4.1b) and
+`matched_rule_ids` (the draft's rule ids, never payload text). Sandbox actions are listed too,
+and each row carries `sandbox` (§4.16). Newest first, at most 500; `more` says rows exist
+beyond them. `totals` holds only the pairs whose count is above 0. `require_approval_net` is the
+number of actions the draft would send to a person minus the number the active policy did, so it
+may be negative. The replay evaluates each action as of its own
 `created_at`; a difference of a few milliseconds at the edge of a time window is possible and is
 stated on the screen.
 
@@ -1558,7 +1567,8 @@ binds an agent that asks first, and a key used outside Levyrail is outside it. T
 and verification stays `NOT_CHECKED` (hard rule 6).
 
 **Atomic amounts.** An amount of a token in its smallest unit is a decimal string matching
-`^(0|[1-9][0-9]{0,77})$` (an unsigned 256-bit integer), never a JSON number. It is **not** a cost
+`^(0|[1-9][0-9]{0,77})$` (an unsigned 256-bit integer; a reported amount above 2^256 - 1 is
+`400 validation_failed`), never a JSON number. It is **not** a cost
 micro-amount: it is never added to a cost, never converted to a currency, and two atomic amounts
 compare only within one asset.
 
@@ -1595,8 +1605,11 @@ no hold, no event. It is a `409`, and never shows another wallet's or tenant's f
 The limit is checked again at the approval and at the token, against the row as it is then: a
 recipient removed, a lower per-payment limit or a closed wallet (every limit zero) invalidates the
 action, with the closed reason `wallet_limit_changed`, and releases the hold. **Once a token is
-issued the agent may pay, and a limit lowered after that moment cannot recall it.** What each
-caller gets:
+issued the agent may pay, and a limit lowered after that moment cannot recall it.** The day and month
+totals are **not** compared again. So amounts proposed on several days can all be paid on one day, each
+within the limit of its own day, and a day or month limit that is lowered, but not to zero, stops new
+proposals only, not the amounts already held. To stop those, lower the per-payment limit, close the
+wallet or use the kill switch. What each caller gets:
 
 - _At the token_ (`POST /v1/actions/{id}/execution-token`, §4.2): `409 action_not_executable` with
   `detail` `wallet_limit_changed`. The `INVALIDATED` status and the `RELEASED` hold are **committed**
@@ -2584,6 +2597,14 @@ their codes. The receipt does not change (ADR-017 §2.7).
 | `POST /v1/api-keys`             | Body `{ "kind": "agent", "agent_name", "sandbox"? }` or `{ "kind": "human" }`. `201` an `ApiKey` plus `key`, **shown once**. No `Idempotency-Key`. |
 | `POST /v1/api-keys/{id}/revoke` | `200` the `ApiKey` with `revoked_at`; already revoked → `200`, same body; another org's id → the generic `404`. Revocation is immediate.           |
 
+Revoking a key also cancels the actions it proposed that have not started, except a person's undo:
+one cancel each, with its own event, as the signed-in person, in bounded batches inside the
+request's time budget. This is best effort: an action already claimed by the worker, dispatching
+or holding an execution token is not cancelled, and the same `200` comes when the bound, the
+deadline or a failed batch left actions open. A second `revoke` of a key already revoked goes on
+with what the first left, and each action can also be cancelled on its own (§3.3). The request
+and the answer do not change (ADR-005 §19).
+
 `ApiKey`: `id`, `prefix` (`lr_live_xxxxxxxx` or `lr_test_xxxxxxxx`), `kind` (`agent` or `human`),
 `agent_name` (agent keys) or `user` (`{ id, display_name }`, human keys), `scopes`, `created_at`,
 `revoked_at` (null while live), and `sandbox` (§4.16: a boolean, always present; `true` only on a
@@ -2591,6 +2612,14 @@ sandbox agent key). Scopes are fixed by kind, never chosen: agent `actions:write
 `actions:read`, `receipts:read`; human `actions:read`, `receipts:read`, `approvals:decide`,
 `policies:write`, `kill_switch:write`. A Bearer key on these routes is `403 session_required`;
 more than `LEVYRAIL_FREE_MAX_KEYS` live keys is `409 key_limit_reached`.
+
+**Trial keys** (ADR-005 §10, `planned` until the route serves them). The agent body may add
+`"trial": true`: a key that stops working 24 hours after it is made, for the install prompt.
+`trial` on a human key or `trial` that is not a boolean is `400 validation_failed` and makes no
+key; `false` or absent is an ordinary key, and a sandbox key may also be a trial key (ADR-014).
+Every `ApiKey` then carries `expires_at`: `created_at` plus 24 hours on a trial key, set by the
+server, never changed; `null` on every other key. An expired key answers as a revoked one does
+(`401`), is not revoked in the list, and does not count toward `LEVYRAIL_FREE_MAX_KEYS`.
 
 `agent_name` (proposal for C2 to confirm) matches `^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`. A key's
 `scopes` are exactly the ones of its kind, each once, in any order; a request that names `scopes`,
@@ -2680,6 +2709,22 @@ is built by copying an allowlist, never by deleting from the private receipt:
 | `verification.checks`           | `[{ "check", "result": "pass", "checked_at" }]`, public passing checks only, at least one and at most 50; `check` is a label as in `planned_checks` (`^[a-z][a-z0-9_]{0,63}$`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `signatures`, `unsigned_reason` | The action's own signatures and whether its current content is signed (§6.6d); `planned`: absent until signing runs on production                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `anchors`                       | Each signature's place in a day's Merkle tree and that tree's record on chain, salt included (§6.6e); `planned`: absent until production anchors on mainnet                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+
+`confirmations` (ADR-034 §3.2, `planned`: absent until the projection serves it): the list of
+`GET /v1/actions/{id}/confirmations` (§6.6j), `{ "data", "state" }`, every row of this action's
+receipt. On a connector receipt that does not show its host (no `target`; `host_private`, §6.6d,
+is one) it is instead an array of `{ "as", "confirmed_at", "status",
+"address_changed_since_confirmation" }`, one per confirmation, signed or not: no JWS and no anchor
+entry, since a confirmation's JWS holds a hash of the payload that names the owner's host. No
+person and no address in either form.
+
+`undone` (ADR-020 §13 A6, `planned`: absent until the projection serves it): `null`, or `{ "at" }`,
+the `occurred_at` of the undo's event that recorded its verification as `VERIFIED`, read at each
+public read and not signed. It is on every action type, `host_private` included, and always `null`
+on an undo's own public receipt. It names no undo id, person, reason or target. The page shows the
+date in UTC ("29 Dec 2026") above the verified line: "Undone on <date>; Levyrail verified the undo.
+This receipt shows what was done and checked before it." An undo in progress, failed or `UNKNOWN`
+gives `null`. The signed receipt and the public evidence pack do not change.
 
 Never: tenant, user, agent or key ids, payload, cost, policy, request headers, credentials. A
 **connector receipt** (ADR-037 §3, `planned`: every shown check is `connector_read`) adds exactly
@@ -2997,6 +3042,12 @@ JWKS (RFC 7517) of this deployment's issuer only:
   `active`. It is an open set: a verifier treats a status it does not know as `revoked`, and a key
   of any other shape as absent. An `active` key may have an `activated_at` in the future: it is
   listed from `created_at`. Retired and revoked keys stay listed for ever.
+- A key of this document counts from its `activated_at` (ADR-018 §6, amended for C13-S1): until then
+  a verifier treats it as absent (`unknown_kid`), by the reader's own clock with five minutes
+  allowed, never by a time in the payload. A revoked key gives `key_revoked`, also one revoked
+  before its time. A saved copy needs no update once the time has passed. A key whose `activated_at`
+  is not an RFC 3339 time is absent. A key with no `activated_at` is taken as given; every key
+  Levyrail serves names one.
 - The verifier libraries never fetch this document on their own and never follow a URL in a JWS
   (ADR-018 §6); they take a saved copy and the issuer the caller expects.
 
@@ -3367,7 +3418,9 @@ verification of its own. The contracts are in `packages/contracts/src/api/confir
   in the account org and a row of `approver` or above in the receipt's client org, both read at
   each call. `{ "withdraws": <id> }` withdraws an agency confirmation; it is a new row,
   never an edit. A second agency confirmation while one is active is `409 already_confirmed`; a
-  `withdraws` that names no active agency confirmation is `409 not_withdrawable`. A role below
+  `withdraws` that names no active agency confirmation is `409 not_withdrawable`. A version the agency
+  confirmed ten times, or a client org with 1,000 agency confirmations, in the last 24 hours is `429 rate_limited` with `Retry-After: 86400`; a
+  withdrawal is never refused for it. A role below
   `approver` is `403 insufficient_role`, and a person with no row in the account org is
   `403 not_agency_member` (no `required_role`), both before the receipt is read. When the database is busy (a lock or statement timeout, a serialisation failure or a
   deadlock), the answer is the retryable `503 service_unavailable` with `Retry-After: 1`, and
@@ -3464,7 +3517,8 @@ an unknown one and a malformed id are the generic `404`.
 
 **Eligible** (read again at every public read): `done`, verdict `VERIFIED`, not a re-check
 (`rechecks_of` is `null`), signed by a key that is not revoked (with every key revoked the page is the `404`, and the same
-`public_id` answers again once the verification is signed again), and the org's content not erased.
+`public_id` answers again once the verification is signed again), and the org's content not erased;
+for `web.page_contains` also: its retention time has not passed (ADR-038 §2.6).
 Otherwise `"public": true` is `409 not_publishable`, a signature still `"pending"` included. When the database is busy (a lock or statement timeout, a serialisation failure or a
 deadlock), the answer is the retryable `503 service_unavailable` with `Retry-After: 1`, and
 nothing was written. A later
@@ -3488,11 +3542,17 @@ another tenant's: the **same generic `404`**. The body `PublicVerificationV1` is
 | `object_sha256`                                        | Plain sha256 of `<provider>:<id>`: it binds the object and does not hide a short id                                          |
 | `signature`                                            | `{ "kid", "jws" }`: the newest stored signature whose `kid` is not revoked, checked offline with `verifyVerificationReceipt` |
 | `published_at`                                         | The `occurred_at` of the publishing row that stands (never `since`)                                                          |
+| `host`                                                 | Only for `web.page_contains`, and **not signed** (below)                                                                     |
 
-Never: `external`, `expected`, the object's id or URL, the account, or any tenant, client, user,
-agent, key or site id. Not in this version: `anchors` (none before January 2027), `confirmations`
-and a public evidence pack. The JWS shows its whole signed payload (ADR-032 §3.6a lists what that
-adds), and the publish dialog says so before the person confirms.
+For `web.page_contains`, `object_sha256` is the sha256 of `web:<url>` (ADR-038 §2.5), not of
+`<provider>:<id>`. `host` (ADR-038 §2.5): the host of the checked address, lower case, an IDN in
+its `xn--` form, absent once the address is cleared. The signature covers a hash of the full
+address, not the host.
+
+Never: `external`, `expected`, the object's id or URL (a page check's `host` is the one exception), the account, or any tenant, client, user,
+agent, key or site id. Not in this version: `anchors` (none while anchoring is off, until January
+2027), `confirmations` and a public evidence pack. The JWS shows its whole signed payload
+(ADR-032 §3.6a lists what that adds), and the publish dialog says so before the person confirms.
 
 ### 6.7 Problem codes of ADR-005
 

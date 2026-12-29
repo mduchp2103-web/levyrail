@@ -40,6 +40,7 @@
         "unauthorized",
         "forbidden_scope",
         "insufficient_role",
+        "not_account_holder",
         "rate_limited",
         "quota_exceeded",
         "type_not_verifiable",

@@ -15,6 +15,8 @@
   var ENDERS = ["pointerdown", "keydown", "wheel", "touchstart", "scroll"];
 
   function skip() {
+    // A page prerendered on hover (speculation.json) is shown at once, never behind the splash.
+    if (document.prerendering) return true;
     if (location.pathname !== "/" && location.pathname !== "/index.html") return true;
     if (location.hash !== "") return true;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return true;

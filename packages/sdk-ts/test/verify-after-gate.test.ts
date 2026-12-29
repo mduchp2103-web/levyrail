@@ -347,12 +347,12 @@ describe("the gate's options and the remaining Python cases", () => {
     expect(since[2]).toBe(since[1]);
   });
 
-  it("open: lets quota_exceeded through, never a READING call, and still needs minVerified", async () => {
+  it("open: never lets quota_exceeded or a READING call through, and still needs minVerified", async () => {
     const quota = new LevyrailError({ status: 429, code: "quota_exceeded", title: "t" } as never);
     const a = run(port([v("VERIFIED", 1), quota]).p, { onNoVerdict: "open" });
     await write(a, "a");
     await write(a, "b");
-    expect((await a.gate()).passed).toBe(true);
+    expect((await a.gate()).passed).toBe(false);
     const reading = { verification_id: id(1), verdict: null, state: "reading" };
     const b = run(port([reading], [new Error("down")]).p, { onNoVerdict: "open", minVerified: 0 });
     await write(b, "a");
@@ -373,6 +373,17 @@ describe("the gate's options and the remaining Python cases", () => {
     await write(o, "b");
     await o.gate();
     expect((await o.gate()).passed).toBe(true);
+  });
+
+  it("open: an outage whose next attempt finds the quota spent no longer passes", async () => {
+    const quota = new LevyrailError({ status: 429, code: "quota_exceeded", title: "t" } as never);
+    const r = run(port([outage(), nf(1), quota, v("VERIFIED", 2)]).p, { onNoVerdict: "open" });
+    await write(r, "a");
+    await write(r, "b");
+    expect((await r.gate()).passed).toBe(false); // "b" was not found yet
+    const g = await r.gate();
+    expect([g.passed, g.verified, g.notChecked]).toEqual([false, 1, []]);
+    expect(g.calls[0]?.reason).toBe("quota_exceeded");
   });
 
   it("report never sends an extra attempt", async () => {

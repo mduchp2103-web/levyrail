@@ -81,7 +81,7 @@ describe.each([
     const reason = await screen.findByLabelText(/^Reason \(required, kept in the audit trail\)/);
     expect(reason.hasAttribute("required")).toBe(true);
     const stop = screen.getByRole<HTMLButtonElement>("button", {
-      name: "Switch on: refuse new proposals and tokens",
+      name: "Pause all agents",
     });
     expect(stop.getAttribute("aria-disabled")).toBe("true");
   });
@@ -89,13 +89,11 @@ describe.each([
   it("the banner writes the time as UTC text, not as the raw instant", async () => {
     open();
     fireEvent.change(await screen.findByLabelText(/^Reason/), { target: { value: "test" } });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Switch on: refuse new proposals and tokens" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Pause all agents" }));
     const banner = await screen.findByTestId("org-switch");
     await waitFor(() => {
       expect(banner.textContent).toMatch(
-        /^Workspace switch ON since \d{1,2} [A-Z][a-z]{2} \d{4}, \d\d:\d\d UTC:/,
+        /^Agents paused since \d{1,2} [A-Z][a-z]{2} \d{4}, \d\d:\d\d UTC:/,
       );
     });
     expect(banner.textContent).not.toMatch(/\d{4}-\d\d-\d\dT/);

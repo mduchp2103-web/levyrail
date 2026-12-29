@@ -99,14 +99,15 @@ cannot verify, and there is a daily limit.
 ### First: a check at the source
 
 You need Notion connected on the **Connections** page of your dashboard, and a tool in this agent that
-makes Notion pages. (`verify` also reads Shopify products, articles and refunds.)
+makes Notion pages.
 
 1. Ask Codex: "Make a page titled Levyrail test under my Notion page, then verify it with Levyrail." Say
    which page, and pick one that the Notion connection can read: under any other page the verdict is
    `NOT_FOUND`, although the page exists.
 2. The answer should start with `VERIFIED` and give a verification ID. Any other verdict means the
-   page is not confirmed. "Still reading" means: ask for the verification again later.
-3. Open the receipt in your dashboard: its address, then `/v/` and the verification ID. Once there is
+   page is not confirmed. Do not ask the agent to make it again before you have looked in Notion.
+   "Still reading" means: ask for the verification again later.
+3. Open the receipt at your dashboard's address followed by `/v/<verification ID>`. Once there is
    a verdict you can download the evidence pack there. A public link is offered for a `VERIFIED` check
    once its receipt is signed, if your role allows it.
 

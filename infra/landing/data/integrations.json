@@ -53,49 +53,49 @@
           "label": "Coming soon",
           "evidence": null,
           "logo": null,
-          "checks": "Levyrail checks that the product or page shows the change the agent made."
+          "checks": "Levyrail will check that the product, article or refund shows the change the agent made."
         },
         {
           "name": "WooCommerce",
           "label": "Coming soon",
           "evidence": null,
           "logo": null,
-          "checks": "Levyrail checks that the product or refund is there in the store."
+          "checks": "Levyrail will check that the product or refund is there in the store."
         },
         {
           "name": "Stripe",
           "label": "Coming soon",
           "evidence": null,
           "logo": null,
-          "checks": "Levyrail checks that the refund exists in Stripe."
+          "checks": "Levyrail will check that the refund exists in Stripe."
         },
         {
           "name": "Slack",
           "label": "Coming soon",
           "evidence": null,
           "logo": null,
-          "checks": "Levyrail checks that the message was posted in the channel."
+          "checks": "Levyrail will check that the message was posted in the channel."
         },
         {
           "name": "Gmail",
           "label": "Coming soon",
           "evidence": null,
           "logo": null,
-          "checks": "Levyrail checks that the email is in the sent folder."
+          "checks": "Levyrail will check that the email is in the sent folder."
         },
         {
           "name": "Webflow",
           "label": "Coming soon",
           "evidence": null,
           "logo": null,
-          "checks": "Levyrail checks that the item is published."
+          "checks": "Levyrail will check that the item is published."
         },
         {
           "name": "Mailchimp",
           "label": "Coming soon",
           "evidence": null,
           "logo": null,
-          "checks": "Levyrail checks that the campaign exists."
+          "checks": "Levyrail will check that the campaign exists."
         }
       ]
     },

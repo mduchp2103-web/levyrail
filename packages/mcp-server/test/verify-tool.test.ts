@@ -245,6 +245,13 @@ describe("get_verification and the instructions", () => {
     expect(r.content[0]?.text).toContain("[levyrail] VERIFIED notion.create_page");
   });
 
+  it("lists the check first: verify, get_verification, then the proposal tools", async () => {
+    const c = await connect(stub(() => Promise.resolve(null)).sdk);
+    const names = (await c.listTools()).tools.map((t) => t.name);
+    expect(names.slice(0, 3)).toEqual(["verify", "get_verification", "propose_action"]);
+    expect(new Set(names).size).toBe(names.length);
+  });
+
   it("tells the model when to call verify, and report_result not to", async () => {
     const c = await connect(stub(() => Promise.resolve(null)).sdk);
     expect(c.getInstructions()).toBe(INSTRUCTIONS);
@@ -343,6 +350,15 @@ describe("verify is offered only when the API serves verifications", () => {
       const extra = t.name === "report_result" ? REPORT_NOT_VERIFY : "";
       expect(t.description, t.name).toBe((def?.description ?? "") + extra);
     }
+  });
+
+  // R11-9: a source is readable only once it is connected
+  it("verify names its sources as connected ones, never as readable by default", async () => {
+    const c = await connect(stub(() => Promise.resolve(null)).sdk);
+    const { tools } = await c.listTools();
+    const verify = tools.find((t) => t.name === "verify")?.description ?? "";
+    expect(verify).toContain("through a source connected to Levyrail");
+    expect(verify).not.toContain("something Levyrail can read (");
   });
 });
 

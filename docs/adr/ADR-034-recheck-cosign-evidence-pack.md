@@ -260,17 +260,18 @@ A role just below each minimum gets `403 insufficient_role` (test 11).
 **The answers the routes give** (amended 25/12/2026, the signing amendment; the contract is
 `packages/contracts/src/api/confirmations.ts`):
 
-| Case                                                                                                                           | Answer                                     |
-| ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------ |
-| A person with the client-org role who is not the agency (above)                                                                | `403 not_agency_member`                    |
-| `{ "as": "agency" }`, or a request while the client has no active confirmation, on a receipt that is not `VERIFIED` and signed | `409 not_confirmable`                      |
-| `{ "as": "agency" }` while an agency confirmation of the receipt is active                                                     | `409 already_confirmed`                    |
-| `withdraws` names no active agency confirmation of this receipt                                                                | `409 not_withdrawable`                     |
-| A request while the client org has no checked address                                                                          | `409 confirmation_email_unchecked`         |
-| A request while one is open for the receipt                                                                                    | `409 confirmation_request_open`            |
-| More than 20 requests per org in an hour                                                                                       | `429 rate_limited`                         |
-| A `PUT` of the address over 5 code e-mails per client org, or 3 per address, in an hour                                        | `429 rate_limited`                         |
-| A wrong code, a code after 30 minutes, or a sixth attempt (`check`)                                                            | `409 code_invalid`, the same body for each |
+| Case                                                                                                                                                  | Answer                                     |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| A person with the client-org role who is not the agency (above)                                                                                       | `403 not_agency_member`                    |
+| `{ "as": "agency" }`, or a request while the client has no active confirmation, on a receipt that is not `VERIFIED` and signed                        | `409 not_confirmable`                      |
+| `{ "as": "agency" }` while an agency confirmation of the receipt is active                                                                            | `409 already_confirmed`                    |
+| `withdraws` names no active agency confirmation of this receipt                                                                                       | `409 not_withdrawable`                     |
+| `{ "as": "agency" }` for a version confirmed ten times, or in a client org with 1,000 agency confirmations, in the last 24 hours (amended 28/12/2026) | `429 rate_limited`                         |
+| A request while the client org has no checked address                                                                                                 | `409 confirmation_email_unchecked`         |
+| A request while one is open for the receipt                                                                                                           | `409 confirmation_request_open`            |
+| More than 20 requests per org in an hour                                                                                                              | `429 rate_limited`                         |
+| A `PUT` of the address over 5 code e-mails per client org, or 3 per address, in an hour                                                               | `429 rate_limited`                         |
+| A wrong code, a code after 30 minutes, or a sixth attempt (`check`)                                                                                   | `409 code_invalid`, the same body for each |
 
 - **Order of the checks** (spec §6.3b: credential → lock → `session_changed` → CSRF → limits →
   scope → role → body → route): `insufficient_role`, then `not_agency_member`, both before the
@@ -280,6 +281,9 @@ A role just below each minimum gets `403 insufficient_role` (test 11).
   (as `not_account_holder`, spec §6.3a).
 - `code_invalid` is a `409`, not a `422`, because one body serves the three cases, so it never tells
   a wrong code from an expired or exhausted one.
+- **At most ten agency confirmations of one version, and 1,000 of one client org, in 24 hours**
+  (amended 28/12/2026): each row is signed and is a leaf of the daily anchor, whose size limit all
+  orgs share. A withdrawal is never refused for it. `Retry-After` is 86400: late, but never early.
 - **At most one active confirmation per receipt and side,** in any version. A withdrawal is never
   refused for the receipt's state: `not_confirmable` gates only what would confirm (§3.3, "Who may
   withdraw").
@@ -384,9 +388,10 @@ rule, and no confirmation builder can copy it.
 - The public receipt (`GET /public/receipts/{public_id}`, a published action receipt) gains the same
   list as `confirmations`, since publishing shows them (§4.1). A verification's public page (ADR-032 §3.6a)
   does not show it yet; that needs its own amendment.
-- **A public receipt with `signatures: []`** (`host_private`, ADR-037 §4) lists each confirmation's
-  `as`, `confirmed_at` and state only, with no JWS and no anchor entry: a confirmation's JWS holds
-  `receipt_payload_sha256`, a hash of the payload that names the owner's host. Its public pack has
+- **A public receipt that does not show its host** (a connector receipt with no `target`;
+  `host_private`, ADR-037 §4, is one) lists each confirmation's `as`, `confirmed_at` and state
+  only, with no JWS and no anchor entry: a confirmation's JWS holds `receipt_payload_sha256`, a
+  hash of the payload that names the owner's host. Its public pack has
   no `confirmations/` file for the same reason.
 
 **What the link page shows,** its own allowlist, since the link page is not the public page and the

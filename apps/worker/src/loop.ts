@@ -187,6 +187,11 @@ export interface LoopSettings {
    */
   readonly concurrency?: number;
   /**
+   * Called at every step of the loop: a poll and each job. The watchdog of the process
+   * (`watchdog.ts`) ends it when the steps stop. Not the passes beside the loop: they gate nothing.
+   */
+  readonly progress?: () => void;
+  /**
    * When set, the loop records a heartbeat before a claim, at most once per `pollMs`: an idle
    * worker beats on every poll, a busy one about once per interval.
    */
@@ -237,6 +242,8 @@ export interface LoopSettings {
    * wait for it: a `sync` caller of the API gets its answer within a poll or two.
    */
   readonly verify?: VerifyLoopSettings;
+  /** When set, the checks of public pages (ADR-038 §2.7), a lane of their own, started the same way. */
+  readonly publicChecks?: VerifyLoopSettings;
 }
 
 /** Resolves after `ms`, or at once when `signal` aborts. */
@@ -272,6 +279,7 @@ function report(
     | "signing"
     | "anchor"
     | "verify-only"
+    | "public check"
     | "note",
   e: unknown,
   kind?: string,
@@ -424,32 +432,42 @@ export async function runLoop(
         storingSwitch = undefined;
       });
   };
-  // The verify-only pass: single flight, never a gate for the jobs, started like the kill switch
-  // pass. Reads only, so a pass cut off by a stop leaves its jobs to be read again (rule 5).
-  let verifying: Promise<void> | undefined;
-  let lastVerify: number | undefined;
-  const startVerifyPass = (): void => {
-    const vo = settings.verify;
-    if (vo === undefined || verifying !== undefined || stopped()) return;
-    const at = deps.now().getTime();
-    if (lastVerify !== undefined && at - lastVerify < settings.pollMs && at >= lastVerify) return;
-    lastVerify = at;
-    verifying = vo
-      .run(deps.db, stopped)
-      .then((n) => {
-        if (n > 0) console.log(`worker verify-only: jobs=${String(n)}`);
-      })
-      .catch((e: unknown) => {
-        report("verify-only", e);
-      })
-      .finally(() => {
-        verifying = undefined;
-      });
+  // The verify-only pass and the lane of the public checks: each single flight, never a gate for the
+  // jobs or for the other, started like the kill switch pass. Reads only (rule 5): a stop that cuts
+  // a pass off leaves a verify-only job to be read again, and ends a public check unread.
+  const readPass = (what: "verify-only" | "public check", vo: VerifyLoopSettings | undefined) => {
+    const pass: { running?: Promise<void> | undefined; last?: number; start: () => void } = {
+      start: () => {
+        if (vo === undefined || pass.running !== undefined || stopped()) return;
+        const at = deps.now().getTime();
+        if (pass.last !== undefined && at - pass.last < settings.pollMs && at >= pass.last) return;
+        pass.last = at;
+        pass.running = vo
+          .run(deps.db, stopped)
+          .then((n) => {
+            if (n > 0) console.log(`worker ${what}: jobs=${String(n)}`);
+          })
+          .catch((e: unknown) => {
+            report(what, e);
+          })
+          .finally(() => {
+            pass.running = undefined;
+          });
+      },
+    };
+    return pass;
+  };
+  const verify = readPass("verify-only", settings.verify);
+  const publicChecks = readPass("public check", settings.publicChecks);
+  const startReadPasses = (): void => {
+    verify.start();
+    publicChecks.start();
   };
   let lastAnchor: number | undefined;
   // The anchor pass in flight, if any: single flight, so two passes never hold anchor claims at once.
   let anchoring: Promise<void> | undefined;
   while (!stopped()) {
+    settings.progress?.();
     const anc = settings.anchor;
     if (anc !== undefined && anchoring === undefined) {
       const at = deps.now().getTime();
@@ -468,7 +486,7 @@ export async function runLoop(
       }
     }
     startSwitchPass();
-    startVerifyPass();
+    startReadPasses();
     const wh = settings.webhooks;
     if (wh !== undefined && sendingHooks === undefined) {
       const at = deps.now().getTime();
@@ -726,8 +744,9 @@ export async function runLoop(
     // Per lease: each org's time in site reads.
     const siteMs = new Map<string, number>();
     const runClaimed = async (job: Awaited<ReturnType<typeof claimJobs>>[number]) => {
+      settings.progress?.();
       startSwitchPass();
-      startVerifyPass();
+      startReadPasses();
       // Not enough lease left for this job: leave it untouched; it is handed out again when the
       // lease ends (no attempt was made).
       if (!enoughLeaseLeft(deps, claimedAt, settings.leaseSeconds)) return;
@@ -847,7 +866,8 @@ export async function runLoop(
     p === undefined ? Promise.resolve() : Promise.race([p, pause(ms, over.signal)]);
   await Promise.all([
     bounded(anchoring, settings.anchor?.stopWaitMs ?? ANCHOR_STOP_WAIT_MS),
-    bounded(verifying, settings.verify?.stopWaitMs ?? VERIFY_STOP_WAIT_MS),
+    bounded(verify.running, settings.verify?.stopWaitMs ?? VERIFY_STOP_WAIT_MS),
+    bounded(publicChecks.running, settings.publicChecks?.stopWaitMs ?? VERIFY_STOP_WAIT_MS),
     bounded(sending, settings.chat?.stopWaitMs ?? CHAT_SEND_STOP_WAIT_MS),
     bounded(mailing, settings.confirmationMail?.stopWaitMs ?? CHAT_SEND_STOP_WAIT_MS),
     bounded(packing, settings.evidencePacks?.stopWaitMs ?? EVIDENCE_PACK_STOP_WAIT_MS),

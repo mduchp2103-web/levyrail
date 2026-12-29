@@ -61,24 +61,24 @@ export function PolicyScreen({
   useLayoutEffect(() => {
     if (published !== null) refocus(publishedRef.current);
   }, [published]);
-  /** Resolves true when this read's answer is the one now shown. */
-  const read = useCallback((): Promise<boolean> => {
+  /** Resolves with the policy read when this read's answer is the one now shown, else `null`. */
+  const read = useCallback((): Promise<PolicyVersion | null> => {
     const mine = ++latest.current;
     setState({ kind: "loading" });
     return api.getPolicy().then(
       (value) => {
-        if (mine !== latest.current) return false;
+        if (mine !== latest.current) return null;
         setReadAt(now().toISOString());
         setState({ kind: "ready", value });
         setSettled(true);
-        return true;
+        return value;
       },
       () => {
         if (mine === latest.current) {
           setState({ kind: "failed" });
           setSettled(true);
         }
-        return false;
+        return null;
       },
     );
   }, [api, now]);

@@ -37,13 +37,17 @@ import { Icon } from "./ui/Icon.js";
 import { Time } from "./ui/Time.js";
 import { VerificationBadge } from "./StateBadge.js";
 import { APPROVALS_PATH } from "./routes.js";
+import { KILL_SWITCH_CHANGED } from "./PauseAll.js";
+import type { AccountApi } from "./planned-account.js";
 import { HIDDEN_NOTICE, Marked, hasHidden } from "./hidden-marks.js";
 
 type Api = Pick<LevyrailApi, "getAction" | "getActionReceipt" | "decideApproval"> &
   // Without it the page offers no cancel (a caller that cannot cancel does not get the button).
   Partial<Pick<LevyrailApi, "cancelAction">> &
   // Same for the settlement of an UNKNOWN delegated action (docs/lev-005/screen-resolve.md).
-  Partial<ResolutionApi>;
+  Partial<ResolutionApi> &
+  // Without it an action waiting to run never says the agents are paused (R7-12c).
+  Partial<Pick<AccountApi, "getKillSwitch">>;
 type State =
   | { readonly kind: "loading" }
   | { readonly kind: "missing" }
@@ -146,7 +150,40 @@ function sameTarget(status: ActionStatus, target: ReceiptTarget): boolean {
  * buttons exist only while the status answer names the same hash. After every decision, accepted
  * or refused, the action is loaded again; a decision is never sent a second time by the page.
  */
-export function ActionDetail({ api, id }: { api: Api; id: string }) {
+/**
+ * R6-12f: while the decision bar shows, its height is kept on the page's root, so the scroll
+ * padding (styles.css) stops a focused control above it, not under it. A callback ref: the bar
+ * comes and goes with the decision, and its height grows with the reject question.
+ */
+const BAR_HEIGHT = "--lr-decision-bar-height";
+function useBarHeight(): (el: HTMLDivElement | null) => void {
+  const observer = useRef<ResizeObserver | null>(null);
+  return useCallback((el: HTMLDivElement | null) => {
+    observer.current?.disconnect();
+    observer.current = null;
+    const root = document.documentElement.style;
+    if (el === null || typeof ResizeObserver === "undefined") {
+      root.removeProperty(BAR_HEIGHT);
+      return;
+    }
+    const ro = new ResizeObserver(() => {
+      root.setProperty(BAR_HEIGHT, `${String(Math.ceil(el.getBoundingClientRect().height))}px`);
+    });
+    ro.observe(el);
+    observer.current = ro;
+  }, []);
+}
+
+export function ActionDetail({
+  api,
+  id,
+  clientSwitch = false,
+}: {
+  api: Api;
+  id: string;
+  /** The page has the Clients switch in its menu (the signed-in app): not found names it (R10-F11). */
+  clientSwitch?: boolean;
+}) {
   const cache = useReadCache();
   const [state, setState] = useState<State>(() => {
     const kept = cache.peek(keyOf(id));
@@ -180,6 +217,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   // is gone; the notice that says what happened takes the focus, which also has it read out.
   const noticeRef = useRef<HTMLParagraphElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
+  const barRef = useBarHeight();
   const backToCancel = useRef(false);
   const shown = state.kind === "ready" && notice !== null && sending === null;
   useLayoutEffect(() => {
@@ -253,6 +291,36 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
     setDraft(EMPTY_DRAFT); // another action, another settlement
     load();
   }, [load]);
+
+  // R7-12c: an action that waits for its agent says so only while the agents may run. The
+  // switch is read with each fresh read of such an action, and again when it is changed here;
+  // a switch that cannot be read claims nothing (the line stays as it was).
+  const waitsToRun =
+    state.kind === "ready" &&
+    state.kept !== true &&
+    state.status.status.authorization === "AUTHORIZED" &&
+    state.status.status.execution === "NOT_STARTED";
+  const [paused, setPaused] = useState(false);
+  useEffect(() => {
+    setPaused(false);
+    const read = api.getKillSwitch;
+    if (!waitsToRun || read === undefined) return undefined;
+    let live = true;
+    const again = () => {
+      read().then(
+        (k) => {
+          if (live) setPaused(k.org.state === "on" || k.global.state === "on");
+        },
+        () => undefined, // a lost read keeps what was last read
+      );
+    };
+    again();
+    window.addEventListener(KILL_SWITCH_CHANGED, again);
+    return () => {
+      live = false;
+      window.removeEventListener(KILL_SWITCH_CHANGED, again);
+    };
+  }, [api, waitsToRun, state]);
 
   async function decide(decision: "approve" | "reject", shownHash: string) {
     if (deciding.current || checking || sending !== null) return;
@@ -338,7 +406,11 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       <>
         <h1>Action</h1>
         <p role="alert">
-          Not found. The action does not exist or is not visible to you.{" "}
+          {/* R10-F11, words C9 8147136500: another client's action reads as "not found", so say
+              where else it may be, and how to look there. */}
+          {clientSwitch
+            ? "Not found. This action does not exist, or it belongs to another client or workspace. To look there, switch with Clients in the menu."
+            : "Not found. This action does not exist, or it belongs to a workspace you are not in."}{" "}
           <Link className="go" to={APPROVALS_PATH}>
             Back to approvals
           </Link>
@@ -349,6 +421,9 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
     return (
       <>
         <h1>Action</h1>
+        {/* A decision, cancel or answer just sent says what became of it even when the page
+            cannot be read again (R6-12b): the person must know whether it counted. */}
+        {notice !== null && <p role="status">{notice}</p>}
         <LoadFailed
           onRetry={() => {
             setNotice(null);
@@ -447,9 +522,11 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
     ? null
     : expired
       ? "The time to run this action has passed."
-      : approval !== null
-        ? "Approved. Waiting for the agent to run it."
-        : "Allowed by the policy. Waiting for the agent to run it.";
+      : paused
+        ? `${approval !== null ? "Approved" : "Allowed by the policy"}. All agents are paused, so it can run only after they are resumed.`
+        : approval !== null
+          ? "Approved. Waiting for the agent to run it."
+          : "Allowed by the policy. Waiting for the agent to run it.";
   const rows = splitTechnical(
     targetRows(target, snapshot.content, status.status.authorization === "AUTHORIZED"),
   );
@@ -575,7 +652,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
                   Offer ends
                 </dt>
                 <dd>
-                  <Time at={authorization.expires_at} />
+                  <Time at={authorization.expires_at} exact />
                 </dd>
               </>
             )}
@@ -635,7 +712,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       {decidable && (
         // Web v3: one bar holds the decision and names the version Approve binds to (C12's
         // approval.html item 4); styles.css keeps it on screen.
-        <div role="group" aria-label="Decision" className="decision-bar">
+        <div role="group" aria-label="Decision" className="decision-bar" ref={barRef}>
           <p className="decision-version" data-testid="bar-version">
             Approves version {shortHash(snapshot.hash)}
           </p>

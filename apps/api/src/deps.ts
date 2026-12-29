@@ -11,6 +11,7 @@ import type { ErrorCounter } from "./error-counter.js";
 import type { SignInCodeCounter } from "./signin-code-counter.js";
 import type { ChatRouteDeps } from "./routes/chat.js";
 import type { PlanReservationDeps } from "./routes/plan-reservations.js";
+import type { PublicChecksDeps } from "./routes/public-checks.js";
 import type { BrandingStore } from "./routes/report-branding.js";
 import type { WebhookDeliveryStore, WebhookStore } from "./routes/webhooks.js";
 import type { ExportStore } from "./routes/report-export.js";
@@ -25,9 +26,12 @@ import type { MailchimpNetwork } from "./mailchimp-connect/checks.js";
 import type { SlackInstallDeps, SlackSeal } from "./routes/slack-install.js";
 import type { ConfirmationEmailRouteDeps } from "./routes/confirmation-email.js";
 import type { EmailCheckRouteDeps } from "./routes/email-checks.js";
+import type { OwnerDeps } from "./routes/owner.js";
 
 export interface ApiDeps {
   readonly db: Db;
+  /** The owner's page of totals (ADR-005 §18). Absent → nobody is the owner and the routes are not registered. */
+  readonly owner?: OwnerDeps;
   /**
    * Unused since LEV-005a (tax routes archived): nothing reads `quote` or `webhookSecrets`. They
    * stay optional only so the existing test fixtures that still pass them keep compiling; they
@@ -54,6 +58,12 @@ export interface ApiDeps {
    * `humanCheck: null` → it answers 503 until the check is configured.
    */
   readonly planReservations?: PlanReservationDeps;
+  /**
+   * `POST /public/checks` and the asker's read and withdrawal (ADR-038). Absent → the routes are not
+   * registered; present with `enabled: false` → asking a check is the router's own 404 while the
+   * asker's read and withdrawal keep working.
+   */
+  readonly publicChecks?: PublicChecksDeps;
   /**
    * `GET /internal/e2e/outbox` (ADR-005 §8 item 1). Present only with the `outbox` e-mail
    * provider; absent → the route is not registered.
@@ -88,7 +98,11 @@ export interface ApiDeps {
   readonly signInCodeCounter?: SignInCodeCounter;
   /** The most a kill switch setter waits for its locks, ms (LEVYRAIL_KILL_SWITCH_WAIT_MS, read at start-up by `loadApiConfig`, default 20 000; the route holds it at that setter's request budget − 2 s (`killSwitchBudgetMs`, 20 s at the defaults) and at 0.5 s or more; docs/lev-012/spec.md §5.1). When it is set, `POST /v1/kill-switch` gets its own request budget: `killSwitchBudgetMs`. */
   readonly killSwitchWaitMs?: number;
-  readonly logger?: { error(message: string, error?: unknown): void };
+  readonly logger?: {
+    error(message: string, error?: unknown): void;
+    /** One line without a secret, an address or an id (ADR-005 §19); absent in tests. */
+    info?(message: string): void;
+  };
   /**
    * Connector accounts (F1 §5b): the sealing key and the bounded GET of the key check. Absent →
    * `LEVYRAIL_CONNECTOR_SECRET_KEY` and the production reader.

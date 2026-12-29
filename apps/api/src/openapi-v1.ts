@@ -1970,7 +1970,7 @@ const DEFS: readonly Def[] = [
     audience: "dashboard",
     request: "CreateClientRequest",
     idempotent: true,
-    forbiddenCodes: clientRoute403("the account is locked; nothing is written"),
+    forbiddenCodes: `insufficient_role (below owner; required_role names it), not_account_holder (an owner who does not hold the account; nothing was written), ${clientRoute403("the account is locked; nothing is written")}`,
     ok: [
       ["201", "Created", "CreatedClient"],
       ["200", "Replay: the same body as the 201", "CreatedClient"],
@@ -2044,7 +2044,8 @@ const DEFS: readonly Def[] = [
     path: "/v1/api-keys/{id}/revoke",
     id: "revokeApiKey",
     status: "implemented",
-    summary: "Revoke a key at once; already revoked is the same answer (spec §6.4)",
+    summary:
+      "Revoke a key at once, and cancel the actions it proposed that have not started; already revoked is the same answer (spec §6.4)",
     credential: "session",
     audience: "dashboard",
     params: [ACTION_ID],
