@@ -25,18 +25,6 @@ describePg("customers' second sign-in step: attacks (real Postgres)", () => {
 
   const asAuth = <T extends Record<string, unknown>>(q: SQL) => queryRows<T>(auth, q);
   const one = async <T extends Record<string, unknown>>(q: SQL) => (await asAuth<T>(q))[0];
-  const sqlstate = async (p: Promise<unknown>): Promise<string> => {
-    try {
-      await p;
-    } catch (e) {
-      for (let x: unknown = e; x instanceof Error; x = x.cause) {
-        const code = (x as { code?: unknown }).code;
-        if (typeof code === "string") return code;
-      }
-      return "error";
-    }
-    return "ok";
-  };
   const dbStep = async () =>
     Number(
       (
