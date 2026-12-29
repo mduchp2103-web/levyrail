@@ -29,7 +29,7 @@ import {
   withOrg,
 } from "@levyrail/db";
 import type { Context, Hono } from "hono";
-import { type Env, credentialLimit } from "../auth.js";
+import type { Env } from "../auth.js";
 import type { EmailSender } from "../auth/email-sender.js";
 import { keyedHash, normalizeEmail } from "../auth/identity.js";
 import { requireRole } from "../auth/member-role.js";
@@ -132,8 +132,6 @@ export function registerConfirmationEmailRoutes(
   app.put("/v1/client-org/confirmation-email", async (c) => {
     const state = await signedInPerson(c, deps, { csrf: true });
     if (state instanceof Response) return state;
-    const limited = await credentialLimit(deps, `session:${state.sessionId}`);
-    if (limited !== null) return limited;
     const refused = requireRole(c, state.session.role, "admin");
     if (refused !== null) return refused;
     const { orgId, userId } = state.session;
@@ -205,8 +203,6 @@ export function registerConfirmationEmailRoutes(
   app.post("/v1/client-org/confirmation-email/check", async (c) => {
     const state = await signedInPerson(c, deps, { csrf: true });
     if (state instanceof Response) return state;
-    const limited = await credentialLimit(deps, `session:${state.sessionId}`);
-    if (limited !== null) return limited;
     const refused = requireRole(c, state.session.role, "admin");
     if (refused !== null) return refused;
     const { orgId, userId } = state.session;

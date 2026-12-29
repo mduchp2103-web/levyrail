@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblem, RequestTimeout, type ApiClient } from "./api.js";
+import { Button } from "./ui/Button.js";
 
 export interface SignedIn {
   readonly user: {
@@ -39,29 +40,54 @@ export function isSignedIn(a: unknown): a is SignedIn {
 /**
  * `/auth/callback#token=…` (ADR-005 §2.1). The token is in the fragment, so it never reaches a
  * server; the page removes it from the address bar before posting it, and posts it once.
+ *
+ * F13-28: a link would replace a live session with the account it was sent for, so a link sent by
+ * someone else could sign the opener into their account. When a session may be live (its cookie is
+ * there), the page asks the session first; if one answers, it names that address and posts the
+ * token only after a press. "Stay signed in" keeps the session and never posts the token.
  */
 export function Callback({
   api,
   onSignedIn,
+  // The App passes its own check, where an unknown answer counts as "may be live".
+  sessionMayBeLive = () => api.hasSessionCookie?.() === true,
+  checkSession = () => api.request<unknown>("GET", "/v1/session"),
+  onStay = () => {
+    window.location.assign("/");
+  },
+  onHolding = () => undefined,
 }: {
   api: ApiClient;
   onSignedIn: (s: SignedIn) => void;
+  /** Whether a session cookie is there (the CSRF cookie that comes with it). */
+  sessionMayBeLive?: () => boolean;
+  /**
+   * The session check. The App gives its raw client, so that the session guard's own answers to a
+   * 401 or a locked account do not take this page away while it asks.
+   */
+  checkSession?: () => Promise<unknown>;
+  onStay?: () => void;
+  /** True while this page holds a link, so the App does not reload the session under it. */
+  onHolding?: (holding: boolean) => void;
 }) {
   const [error, setError] = useState<string | null>(null);
+  // The signed-in address, or "" when a session may be live but the check could not say whose.
+  const [asking, setAsking] = useState<string | null>(null);
   const started = useRef(false);
+  const token = useRef<string | null>(null);
+  const pressed = useRef(false);
 
-  useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    const token = new URLSearchParams(window.location.hash.slice(1)).get("token");
-    window.history.replaceState(null, "", window.location.pathname);
-    if (token === null || token === "") {
-      setError("This sign-in link is not valid. Please request a new one.");
-      return;
-    }
+  const verify = useCallback(() => {
+    const t = token.current;
+    if (t === null) return;
+    token.current = null; // posted once
+    setAsking(null);
     api.resetScope();
     api
-      .request<unknown>("POST", "/v1/auth/magic-link/verify", { token })
+      .request<unknown>("POST", "/v1/auth/magic-link/verify", { token: t })
+      .finally(() => {
+        onHolding(false);
+      })
       .then((answer) => {
         // The client does not check shapes; only a real session may reach the signed-in state.
         if (isSignedIn(answer)) onSignedIn(answer);
@@ -96,7 +122,109 @@ export function Callback({
                 : "Could not finish signing you in. Open the link from your e-mail again, or request a new one.",
         );
       });
-  }, [api, onSignedIn]);
+  }, [api, onSignedIn, onHolding]);
 
-  return error === null ? <p role="status">Signing you in…</p> : <p role="alert">{error}</p>;
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    const t = new URLSearchParams(window.location.hash.slice(1)).get("token");
+    window.history.replaceState(null, "", window.location.pathname);
+    if (t === null || t === "") {
+      setError("This sign-in link is not valid. Please request a new one.");
+      return;
+    }
+    token.current = t;
+    onHolding(true);
+    if (!sessionMayBeLive()) {
+      verify();
+      return;
+    }
+    // Only a 401 says there is no session to replace. Any other answer or failure, with the cookie
+    // there, asks too, without an address (C14 on F13-28).
+    checkSession().then(
+      (s) => {
+        setAsking(isSignedIn(s) ? s.user.email : "");
+      },
+      (err: unknown) => {
+        if (err instanceof ApiProblem && err.problem.status === 401) verify();
+        else setAsking("");
+      },
+    );
+  }, [verify, sessionMayBeLive, checkSession, onHolding]);
+
+  // After "Sign in with the link" the pressed button is gone: the focus moves to what replaced it,
+  // not to the page's body (review of #2755, nit 6). One function for the page's life, so a later
+  // render does not focus the line again (C7, #2770 N2).
+  const takeFocus = useCallback((p: HTMLParagraphElement | null) => {
+    if (p !== null && pressed.current) p.focus();
+  }, []);
+
+  const stay = () => {
+    token.current = null; // never posted
+    setAsking(null);
+    onHolding(false);
+    onStay();
+  };
+
+  if (asking !== null)
+    return (
+      <div
+        role="alertdialog"
+        // The first sentence names the dialog; the rest describes it (review of #2755, nit 6).
+        aria-labelledby="callback-ask"
+        aria-describedby="callback-ask-more"
+        className="callback-ask"
+        onKeyDown={(e) => {
+          if (e.key !== "Escape") return;
+          e.preventDefault();
+          stay();
+        }}
+      >
+        <p>
+          <span id="callback-ask">
+            {asking === "" ? (
+              <>You may already be signed in on this browser.</>
+            ) : (
+              <>
+                You are signed in as <strong>{asking}</strong>.
+              </>
+            )}
+          </span>{" "}
+          <span id="callback-ask-more">
+            This link signs this browser into the account it was sent to instead. Only go on if you
+            asked for this link yourself.
+          </span>
+        </p>
+        <p>
+          <Button
+            autoFocus // the safe default takes the focus
+            variant="primary"
+            onClick={stay}
+          >
+            Stay signed in
+          </Button>{" "}
+          <Button
+            onClick={() => {
+              pressed.current = true;
+              verify();
+            }}
+          >
+            Sign in with the link
+          </Button>
+        </p>
+      </div>
+    );
+  if (error !== null)
+    return (
+      // Its own key: an error is a new alert, not the status line with its role changed in place,
+      // which some screen readers do not announce (C7, #2770 N1).
+      <p key="error" role="alert" tabIndex={-1} ref={takeFocus}>
+        {error}
+      </p>
+    );
+  return (
+    <p key="status" role="status" tabIndex={-1} ref={takeFocus}>
+      Signing you in…
+    </p>
+  );
 }

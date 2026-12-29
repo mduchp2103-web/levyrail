@@ -1,3 +1,4 @@
+import { rateLimitedLine } from "./rate-limited.js";
 import {
   lazy,
   type ReactNode,
@@ -8,8 +9,8 @@ import {
   useMemo,
   useRef,
   useState,
+  useTransition,
 } from "react";
-import { ActionQueue } from "./ActionQueue.js";
 import { palettePages, useCommandPalette } from "./CommandPalette.js";
 import { BottomBar } from "./BottomBar.js";
 import { usePauseAll } from "./PauseAll.js";
@@ -57,25 +58,19 @@ import { mcpEndpoint } from "./install-prompt.js";
 import { useMobileMenu, usePhone } from "./mobile-menu.js";
 import { createAccountApi, type AccountApi } from "./planned-account.js";
 import { createLevyrailApi, type LevyrailApi } from "./levyrail-api.js";
-import { ActionDetail } from "./ActionDetail.js";
-import { ReceiptPage } from "./Receipt.js";
 import { receiptSignatureCheck } from "./receipt-check.js";
-import { CLIENT_REPORT_PATH, ClientReport } from "./ClientReport.js";
-import { REPORT_PATH, Report } from "./Report.js";
+import { CLIENT_REPORT_PATH, REPORT_PATH } from "./report-path.js";
 import { ACTIVITY_PATH, activityOn } from "./activity-path.js";
-import { VerificationPage } from "./VerificationPage.js";
 import { createVerificationApi, verificationIdOf, type VerificationApi } from "./verification.js";
 import {
   createVerificationPublicationApi,
-  verificationPublicationOn,
   type VerificationPublicationApi,
 } from "./verification-publication.js";
-import { Overview } from "./Overview.js";
 import { OVERVIEW_PATH } from "./overview.js";
 import { createReportExportApi, type ReportExportApi, sessionRole } from "./report-export.js";
 import { createReportApi, type ReportApi } from "./report.js";
 import { type BrandingApi, createBrandingApi } from "./branding.js";
-import { WALLETS_PATH, WalletLimits } from "./WalletLimits.js";
+import { WALLETS_PATH } from "./wallets-path.js";
 import { createWalletsApi, type WalletsApi } from "./wallets.js";
 import { createPlannedApi, type PlannedApi } from "./planned.js";
 import { createOnboardingApi, type OnboardingApi } from "./onboarding.js";
@@ -89,10 +84,17 @@ import type { PolicySaveApi } from "./policy-save.js";
 import { PolicyPreview, PREVIEW_PATH } from "./PolicyPreview.js";
 import { TEMPLATES_PATH } from "./policy-templates.js";
 import { createPolicyPreviewApi, type PolicyPreviewApi } from "./policy-preview.js";
+import { createConfirmationsApi } from "./confirmations.js";
 import { createPublicationApi, type PublicationApi } from "./publication.js";
 import { SIGNED_OUT_TITLE, titleOf } from "./page-title.js";
 import { endSplashWhenPainted } from "./splash.js";
-import { go, Link, navigate, usePath } from "./router.js";
+import { go, lastMoveOf, Link, navigate, setPrefetcher, usePath } from "./router.js";
+import { ReadCache, ReadCacheProvider } from "./read-cache.js";
+import { readsFor } from "./page-reads.js";
+// An action's page and its receipt stay in the main file: an approval leads there, from a link
+// in a message, and must not wait for a second file.
+import { ActionDetail } from "./ActionDetail.js";
+import { ReceiptPage } from "./Receipt.js";
 import { type NavItem, type NavSection, Sidebar } from "./ui/Sidebar.js";
 import { Icon, type IconName } from "./ui/Icon.js";
 import { TopBar } from "./ui/TopBar.js";
@@ -103,7 +105,7 @@ import { forgetSignInError, takeSignInError } from "./oauth-login.js";
 import { createBudgetApi, type BudgetApi } from "./budget.js";
 import { createResolutionApi, type ResolutionApi } from "./resolution.js";
 import { turnstileCheck, type HumanCheck } from "./turnstile.js";
-import { Loading } from "./PageState.js";
+import { Loading, PageSkeleton } from "./PageState.js";
 import { lazyPage, PageBoundary, preloadWhenIdle } from "./lazy-page.js";
 
 import {
@@ -147,7 +149,22 @@ const WebhookEndpoints = lazyPage(() =>
   import("./WebhookEndpoints.js").then((m) => m.WebhookEndpoints),
 );
 const VerifiedRate = lazyPage(() => import("./VerifiedRate.js").then((m) => m.VerifiedRate));
+// The first screens too (C12's slowness item 7): the shell is drawn from the main file, and each
+// page's code is fetched when a link to it is pointed at, or when the browser is idle.
+const Overview = lazyPage(() => import("./Overview.js").then((m) => m.Overview));
+const ActionQueue = lazyPage(() => import("./ActionQueue.js").then((m) => m.ActionQueue));
+const Report = lazyPage(() => import("./Report.js").then((m) => m.Report));
+const ClientReport = lazyPage(() => import("./ClientReport.js").then((m) => m.ClientReport));
+const WalletLimits = lazyPage(() => import("./WalletLimits.js").then((m) => m.WalletLimits));
+const VerificationPage = lazyPage(() =>
+  import("./VerificationPage.js").then((m) => m.VerificationPage),
+);
 const LAZY_PAGES = [
+  Overview,
+  ActionQueue,
+  Report,
+  WalletLimits,
+  VerificationPage,
   ApiKeys,
   Install,
   Onboarding,
@@ -160,6 +177,24 @@ const LAZY_PAGES = [
   WebhookEndpoints,
   VerifiedRate,
 ];
+/** The code of the page at each fixed path, fetched ahead by the prefetcher. */
+const PAGE_CODE: Partial<Record<string, { preload: () => Promise<unknown> }>> = {
+  [OVERVIEW_PATH]: Overview,
+  [APPROVALS_PATH]: ActionQueue,
+  [ACTIVITY_PATH]: Activity,
+  [API_KEYS_PATH]: ApiKeys,
+  [BUDGETS_PATH]: Budget,
+  [GENERAL_PATH]: UsageAndSwitch,
+  [POLICIES_PATH]: PolicyScreen,
+  [CONNECTORS_PATH]: Connectors,
+  [MEMBERS_PATH]: Members,
+  [WEBHOOKS_PATH]: WebhookEndpoints,
+  [VERIFIED_RATE_PAGE]: VerifiedRate,
+  [REPORT_PATH]: Report,
+  [WALLETS_PATH]: WalletLimits,
+  ["/install"]: Install,
+  ["/start"]: Onboarding,
+};
 
 /** Only this page carries the contract package (its catalog and `describePolicy`). */
 const PolicyTemplatesPage = lazy(() => import("./PolicyTemplatesPage.js"));
@@ -168,8 +203,9 @@ const CHANNEL = "levyrail-session";
 
 type State =
   | { readonly kind: "loading" }
-  | { readonly kind: "unreachable" }
-  | { readonly kind: "signed-out" }
+  | { readonly kind: "unreachable"; readonly limited?: string }
+  /** `ended`: the dashboard path a session ended under (R7-12b), to say so and go back to it. */
+  | { readonly kind: "signed-out"; readonly ended?: string }
   | { readonly kind: "locked" }
   | { readonly kind: "signed-in"; readonly session: SignedIn };
 
@@ -203,9 +239,20 @@ export function App({ client, humanCheck }: AppProps) {
   const [oauthErrorPassed, setOauthErrorPassed] = useState(false);
   // An old path (IA v2, routes.ts) shows its new page at once and the address follows as a
   // replace, before paint, so Back never returns to the old one.
-  const shownPath = usePath();
-  const moved = redirectFor(shownPath, window.location.search, window.location.hash);
-  const path = moved === null ? shownPath : (moved.split(/[?#]/)[0] ?? shownPath);
+  const addressPath = usePath();
+  const moved = redirectFor(addressPath, window.location.search, window.location.hash);
+  // The address and the menu follow a press at once (`livePath`); the page follows in a transition
+  // (`path`), so the page shown stays drawn until the next one is ready: its code, and its first
+  // reads for at most HOLD_MS (read-cache.tsx). No blank frame between two pages (C12 item 2).
+  const livePath = moved === null ? addressPath : (moved.split(/[?#]/)[0] ?? addressPath);
+  const [path, setPath] = useState(livePath);
+  const [, startPageChange] = useTransition();
+  useLayoutEffect(() => {
+    if (livePath !== path)
+      startPageChange(() => {
+        setPath(livePath);
+      });
+  }, [livePath, path]);
   useLayoutEffect(() => {
     if (moved === null) return;
     // Read again: a page may have taken its query or fragment out of the address since render
@@ -220,12 +267,31 @@ export function App({ client, humanCheck }: AppProps) {
   // its content itself (its effects run first) keeps it.
   const main = useRef<HTMLElement>(null);
   const focusedPath = useRef(path);
+  const scrolledPath = useRef(path);
+  useLayoutEffect(() => {
+    if (scrolledPath.current === path) return;
+    scrolledPath.current = path;
+    // A new page lands at its top; Back and Forward go where that entry was left (C12 8102775507).
+    // The browser's own restoring is off: it ran before the next page was drawn.
+    const move = lastMoveOf();
+    if (move.kind !== "replace") {
+      try {
+        window.scrollTo(0, move.kind === "pop" ? move.scrollY : 0);
+      } catch {
+        // jsdom has no scrolling; a browser always has it
+      }
+    }
+  }, [path]);
   useEffect(() => {
     if (focusedPath.current === path) return;
     focusedPath.current = path;
     if (main.current === null || main.current.contains(document.activeElement)) return;
-    main.current.focus();
+    // Without scrolling: focusing <main> would put its top under the sticky top bar.
+    main.current.focus({ preventScroll: true });
   }, [path]);
+  useEffect(() => {
+    if ("scrollRestoration" in window.history) window.history.scrollRestoration = "manual";
+  }, []);
 
   // WCAG 2.4.2: the tab names the page shown. The client version keeps the title it sets itself
   // (this effect runs after the screen's own, so it must not overwrite it).
@@ -261,6 +327,27 @@ export function App({ client, humanCheck }: AppProps) {
     base.resetScope();
     setState({ kind: "signed-out" });
   }, [base]);
+  // The server ended the session under an open page (R7-12b): the sign-in card says so, and a
+  // sign-in by the e-mail's code on this tab goes back to that page. Only a path of this dashboard,
+  // never another origin. The page's other requests meet a 401 too: the first one decides, and the
+  // later ones keep what it said.
+  const endedUnder = useCallback(() => {
+    base.resetScope();
+    const here = `${window.location.pathname}${window.location.search}`;
+    const back =
+      here.startsWith("/") && !here.startsWith("//") && !here.startsWith("/auth")
+        ? here
+        : undefined;
+    // A path that is not one to go back to (`/auth/…`, `//…`) still gets the line; the sign-in
+    // then opens the Overview (C7 S1 on #2665).
+    setState((s) =>
+      s.kind === "signed-out"
+        ? s
+        : s.kind !== "signed-in"
+          ? { kind: "signed-out" }
+          : { kind: "signed-out", ended: back ?? OVERVIEW_PATH },
+    );
+  }, [base]);
   const lock = useCallback(() => {
     base.resetScope();
     setState({ kind: "locked" });
@@ -269,13 +356,13 @@ export function App({ client, humanCheck }: AppProps) {
   const guard = useMemo(
     () =>
       createSessionGuard(base, {
-        ended: end,
+        ended: endedUnder,
         locked: lock,
         check: () => {
           loadLatest.current(true);
         },
       }),
-    [base, end, lock],
+    [base, endedUnder, lock],
   );
   const api = guard.client;
   const planned = useMemo(() => createPlannedApi(api), [api]);
@@ -290,6 +377,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createPolicySaveApi(api),
       ...createPolicyPreviewApi(api),
       ...createPublicationApi(api),
+      ...createConfirmationsApi(api),
       ...createEmailCheckApi(api),
       ...createNotificationsApi(api),
       ...createChatApi(api),
@@ -324,7 +412,7 @@ export function App({ client, humanCheck }: AppProps) {
   // Ctrl+K: go to any page of the sidebar by name (IA v2, CommandPalette.tsx).
   const palette = useCommandPalette(
     palettePages([
-      ...navSections(path),
+      ...navSections(livePath),
       // The sidebar's pinned link, last.
       {
         id: "pinned",
@@ -412,7 +500,11 @@ export function App({ client, humanCheck }: AppProps) {
               setState({ kind: "locked" });
             } else if (err.problem.status !== 401) {
               guard.distrust();
-              if (!quiet) setState({ kind: "unreachable" });
+              const limited = rateLimitedLine(err);
+              if (!quiet)
+                setState(
+                  limited === null ? { kind: "unreachable" } : { kind: "unreachable", limited },
+                );
             }
           },
         )
@@ -425,8 +517,12 @@ export function App({ client, humanCheck }: AppProps) {
   loadLatest.current = load;
 
   // The callback page signs in by itself; asking first would only answer 401.
+  // F13-28: the callback page removes the token from the address at once, then may ask a question;
+  // while it holds the link, a refocus or another tab's message must not reload the session under it.
+  const callbackHolds = useRef(false);
   const signingIn = () =>
-    window.location.pathname === "/auth/callback" && window.location.hash.includes("token=");
+    callbackHolds.current ||
+    (window.location.pathname === "/auth/callback" && window.location.hash.includes("token="));
   const started = useRef(false);
   useEffect(() => {
     if (started.current) return;
@@ -503,7 +599,7 @@ export function App({ client, humanCheck }: AppProps) {
     announce();
   }
 
-  const menu = useMobileMenu(path);
+  const menu = useMobileMenu(livePath);
   const phone = usePhone();
   // The open state sits on the sections the ☰ controls (aria-controls), set before paint; the
   // drawer's CSS reads it there. C12's Sidebar renders that nav, so it is set on the element.
@@ -524,6 +620,24 @@ export function App({ client, humanCheck }: AppProps) {
     [path, screens, state],
   );
 
+  // The session's read cache (read-cache.tsx): a new one for each signed-in user and org, so
+  // nothing read under one tenant is drawn under another.
+  const sessionKey =
+    state.kind === "signed-in" ? `${state.session.org.id}:${state.session.user.id}` : null;
+  const cache = useMemo(() => (sessionKey === null ? null : new ReadCache()), [sessionKey]);
+  // A link pointed at, focused or pressed fetches its page's code and starts its reads.
+  useEffect(() => {
+    if (cache === null) return undefined;
+    setPrefetcher((to) => {
+      const target = to.split(/[?#]/)[0] ?? to;
+      PAGE_CODE[target]?.preload().catch(() => undefined);
+      for (const [key, read] of readsFor(target, screens)) void cache.load(key, read);
+    });
+    return () => {
+      setPrefetcher(null);
+    };
+  }, [cache, screens]);
+
   // Every page outside the signed-in screens still has one landmark and one heading (axe).
   if (state.kind === "loading")
     return (
@@ -534,7 +648,7 @@ export function App({ client, humanCheck }: AppProps) {
   if (state.kind === "unreachable")
     return (
       <AuthFrame title="Levyrail">
-        <p role="alert">Could not reach Levyrail.</p>
+        <p role="alert">{state.limited ?? "Could not reach Levyrail."}</p>
         <button
           type="button"
           onClick={() => {
@@ -562,6 +676,16 @@ export function App({ client, humanCheck }: AppProps) {
             onSignedIn={(session) => {
               signedIn(session, OVERVIEW_PATH);
             }}
+            // F13-28: a live session is named before a link replaces it, and can be kept.
+            sessionMayBeLive={() => base.hasSessionCookie?.() !== false}
+            checkSession={() => base.request<unknown>("GET", "/v1/session")}
+            onHolding={(holding) => {
+              callbackHolds.current = holding;
+            }}
+            onStay={() => {
+              navigate(OVERVIEW_PATH, { replace: true }); // through the router (review of #2755, nit 5)
+              load();
+            }}
           />
         </AuthFrame>
       );
@@ -576,6 +700,11 @@ export function App({ client, humanCheck }: AppProps) {
       );
     return (
       <AuthFrame title="Sign in to Levyrail" lead="Trust your agents. Verify their work.">
+        {state.ended !== undefined && (
+          <p role="status" className="session-ended">
+            Your session ended, so nothing more was recorded. Sign in again.
+          </p>
+        )}
         <SignIn
           api={api}
           humanCheck={check}
@@ -583,9 +712,10 @@ export function App({ client, humanCheck }: AppProps) {
             forgetSignInError();
             setOauthErrorPassed(true);
           }}
-          // The e-mail's code signs in as its link does: the Overview, as after the callback.
+          // The e-mail's code signs in as its link does: the Overview, as after the callback; after
+          // a session that ended under a page, that page (R7-12b).
           onSignedIn={(session) => {
-            signedIn(session, OVERVIEW_PATH);
+            signedIn(session, state.ended ?? OVERVIEW_PATH);
           }}
         />
         <OAuthSignIn
@@ -601,14 +731,34 @@ export function App({ client, humanCheck }: AppProps) {
   if (path === CLIENT_REPORT_PATH)
     return (
       <main key={`${session.org.id}:${session.user.id}`} id="main" tabIndex={-1} ref={main}>
-        <ClientReport api={screens} />
+        <Suspense fallback={<PageSkeleton />}>
+          <ClientReport api={screens} />
+        </Suspense>
       </main>
     );
   // Who is signed in, the clients and Sign out, in one place only: at the foot of the drawer on a
-  // phone, in the TopBar from 960px (spec v1: the account in the top bar).
+  // phone and from 960px alike: the foot of the menu (web-v3, shell.html).
+  // The workspace (and, for an agency, the client) this session acts for, at the head of the menu
+  // in the order of the drawer's keyboard ring the way to another client stays at the foot, before Sign out (C12's shell.html: "Nothing says which client you are looking
+  // at" was item 02 of today's screens).
+  const workspace = (
+    <div className="lr-workspace">
+      <span className="lr-workspace-mark" aria-hidden="true">
+        {initials(session.org.name)}
+      </span>
+      <span className="lr-workspace-name" title={session.org.name}>
+        {session.org.name}
+      </span>
+    </div>
+  );
+  // Who is signed in and Sign out, at the foot of the menu at every width; a long address ends in
+  // "…" inside the column, its whole text in the title (C12 8101278864).
   const account = (
     <div className="account">
-      <span>
+      <span className="lr-account-mark" aria-hidden="true">
+        {initials(session.user.email)}
+      </span>
+      <span className="lr-account-who" title={`${session.user.email} · ${session.org.name}`}>
         Signed in as {session.user.email} · {session.org.name}
       </span>
       {/* Keyed by org: after a switch the list is read again for the new session. */}
@@ -631,6 +781,7 @@ export function App({ client, humanCheck }: AppProps) {
       </button>
     </div>
   );
+  const pageName = titleOf(livePath).replace(/ · Levyrail$/, "");
   return (
     <>
       {/* WCAG 2.4.1: the first stop of the keyboard jumps past the header to the page. */}
@@ -667,18 +818,19 @@ export function App({ client, humanCheck }: AppProps) {
                   <span className="lr-brand-name">Levyrail</span>
                 </Link>
               }
-              sections={navSections(path)}
+              sections={navSections(livePath)}
               pinned={{
                 href: GENERAL_PATH,
                 label: "General",
-                current: path === GENERAL_PATH,
+                current: livePath === GENERAL_PATH,
                 icon: <Icon name="power" />,
               }}
               onNavigate={(href, e) => {
                 e.preventDefault();
                 go(href);
               }}
-              footer={phone ? account : undefined}
+              workspace={workspace}
+              footer={account}
             />
           </div>
           <div
@@ -693,13 +845,24 @@ export function App({ client, humanCheck }: AppProps) {
               /* On a phone the account line is in the drawer: the closed bar still names the
                  client this session acts for (spec §6.3a). */
               switcher={<span className="current-client">{session.org.name}</span>}
+              /* From 960px: where you are, the workspace and the page (shell.html). */
+              title={
+                <span className="lr-crumb">
+                  <span className="lr-crumb-org">{session.org.name}</span>
+                  <span className="lr-crumb-sep" aria-hidden="true">
+                    /
+                  </span>
+                  {/* Drawn from the attribute (v3-shell.css): the page's own h1 names it, so the
+                      trail adds no second text of it to the page. */}
+                  <span className="lr-crumb-page" data-page={pageName} aria-hidden="true" />
+                </span>
+              }
               actions={
                 <>
                   {palette.button}
                   {pause.button}
                 </>
               }
-              account={phone ? undefined : account}
             />
             {signOutFailed && <p role="alert">Could not sign out. You are still signed in.</p>}
           </div>
@@ -719,26 +882,29 @@ export function App({ client, humanCheck }: AppProps) {
         >
           {pause.banner}
           {pause.dialog}
-          {/* Keyed by path: a page that did not load leaves nothing behind for the next one. */}
-          {isSettingsPath(path) ? (
-            // The hub's list of sections stays drawn while a section's page loads.
-            <SettingsFrame>
-              <PageBoundary key={path}>
-                <Suspense fallback={<Loading>Loading the page…</Loading>}>{page}</Suspense>
-              </PageBoundary>
-            </SettingsFrame>
-          ) : (
-            <PageBoundary key={path}>
-              <Suspense fallback={<Loading>Loading the page…</Loading>}>{page}</Suspense>
-            </PageBoundary>
-          )}
+          {/* One Suspense for every page, outside the keyed boundary: a page change is a
+              transition, so while the next page's code or first reads are on their way the page
+              shown stays drawn (no "Loading" frame). Keyed by path: a page that did not load
+              leaves nothing behind for the next one. */}
+          <ReadCacheProvider cache={cache ?? new ReadCache()}>
+            <Suspense fallback={<PageSkeleton />}>
+              {isSettingsPath(path) ? (
+                // The hub's list of sections stays drawn while a section's page loads.
+                <SettingsFrame>
+                  <PageBoundary key={path}>{page}</PageBoundary>
+                </SettingsFrame>
+              ) : (
+                <PageBoundary key={path}>{page}</PageBoundary>
+              )}
+            </Suspense>
+          </ReadCacheProvider>
         </main>
         {/* Outside main: main is hidden while the first kill switch read is out (PAUSE_HOLD_MS). */}
         {palette.dialog}
         {/* A phone's bar at the foot (styles.css shows it up to 768px). Not drawn where the window
             cannot be measured (a test's DOM), so its links never double the sidebar's there. */}
         {phone && typeof window.matchMedia === "function" && (
-          <BottomBar path={path} menuOpen={menu.open} onMenu={menu.toggle} />
+          <BottomBar path={livePath} menuOpen={menu.open} onMenu={menu.toggle} />
         )}
       </div>
     </>
@@ -841,7 +1007,7 @@ function route(
         id={verification}
         pack={api}
         signatureCheck={api.verificationSignature}
-        publication={verificationPublicationOn() ? api : undefined}
+        publication={api}
       />
     );
   if (path === NOTIFICATIONS_PATH)
@@ -867,9 +1033,10 @@ function route(
             api={api}
             id={actionId}
             signatureCheck={receiptSignatureCheck()}
+            pack={api}
           />
         );
-      return <ActionDetail key={actionId} api={api} id={actionId} />;
+      return <ActionDetail key={actionId} api={api} id={actionId} clientSwitch />;
     } catch {
       // A malformed escape is not an action id: fall through to "not found".
     }
@@ -975,4 +1142,17 @@ function navSections(path: string): NavSection[] {
     ...g,
     items: g.items.map((i) => (i.current && i.href !== longest ? { ...i, current: false } : i)),
   }));
+}
+
+/** Two letters for a name's mark: "Northwind Studio" → "NS", "dev@example.test" → "DE". */
+function initials(name: string): string {
+  const words = name
+    .replace(/@.*$/, "")
+    .split(/[\s._-]+/)
+    .filter((w) => w.length > 0);
+  const two =
+    words.length >= 2
+      ? `${words[0]?.[0] ?? ""}${words[1]?.[0] ?? ""}`
+      : (words[0] ?? "").slice(0, 2);
+  return two.toUpperCase();
 }

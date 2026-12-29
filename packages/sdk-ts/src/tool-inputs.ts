@@ -118,7 +118,11 @@ export const TOOL_INPUTS = {
           "the first address) and `expect`, an object of `status` (200 to 299) and, if wanted, " +
           "`body_contains` (1 to 256 characters) and `body_sha256`. An http.request payload " +
           "takes no other field: never put a header, a body or a key in it. Without " +
-          "`verification` its result stays self-reported.",
+          "`verification` its result stays self-reported. The result can be verified only by a " +
+          "check whose `url` has exactly the host name of the action's `url` (www.example.com is " +
+          "not example.com) and whose `expect` has `body_contains` (text that is there only after " +
+          "the action) or `body_sha256` (of the page Levyrail reads, not of the body you send); " +
+          "any other check is accepted but never run.",
       },
       estimate: {
         type: "object",
@@ -245,23 +249,34 @@ export const TOOL_INPUTS = {
       },
     },
   },
+  // held to the API's own adapters by test/tool-inputs-verify-expected.test.ts
   verify: {
     type: "object",
     fields: {
       type: {
         type: "string",
         pattern: /^[a-z][a-z0-9_]{0,31}\.[a-z][a-z0-9_]{0,63}$/,
-        description: "The action type of the write you made, e.g. notion.create_page.",
+        description:
+          "The action type of the write you made. These can be checked: " +
+          "notion.create_page, notion.update_page, shopify.publish_product, shopify.publish_article, shopify.refund_order.",
       },
       expected: {
         type: "payload",
-        description: "What the write should have left at the source, as the type defines it.",
+        description:
+          "What the write should have left at the source: exactly the fields of the example for its type, with your values. " +
+          'For notion.create_page: {"parent":{"page_id":"<uuid>"},"title":"Launch notes"} ("database_id" when the parent is a database; ids in lower case with dashes). ' +
+          'For notion.update_page: {"page_id":"<uuid>","properties":{"Status":"Done"}}, only the text, select, date, checkbox or whole-number properties you changed, as text (a date as Notion returns its start), true or false, or a number; other kinds cannot be compared. ' +
+          'For shopify.publish_product: {"shop":"<shop>.myshopify.com","handle":"blue-mug","title":"Blue mug"}, for a product you published after `since`: an edit of one already live cannot be confirmed. ' +
+          'For shopify.publish_article: {"shop":"<shop>.myshopify.com","blog_id":"123","handle":"blue-mugs","title":"Blue mugs"}, the same way. ' +
+          'For shopify.refund_order: {"shop":"<shop>.myshopify.com","order_id":"123","amount":{"amount_micros":"50000000","currency":"USD"},"reason":"damaged"} (50.00 USD).',
       },
       object_id: {
         type: "string",
         pattern: /^[\x21-\x7E]{1,255}$/,
         optional: true,
-        description: "The id of the object your write tool returned, when it returned one.",
+        description:
+          "The id your write tool returned. Required for notion.create_page (the page's id) and shopify.refund_order " +
+          "(the refund's id, digits only). Leave it out for shopify.publish_product and shopify.publish_article: they are found by handle. For notion.update_page it may only repeat page_id.",
       },
       since: {
         type: "string",

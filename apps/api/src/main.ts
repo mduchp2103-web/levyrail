@@ -21,16 +21,19 @@ import {
   AuthConfigError,
   type SignInConfig,
   loadAuthConfig,
+  publicCheckStartupNote,
   urlSetsPoolLimit,
 } from "./auth/config.js";
 import { type EmailSender, OutboxEmailSender, consoleEmailSender } from "./auth/email-sender.js";
 import { fakeHumanCheck, turnstileHumanCheck } from "./auth/human-check.js";
 import { RESERVATION_HUMAN_CHECK_ACTION } from "./routes/plan-reservations.js";
+import { PUBLIC_CHECK_HUMAN_CHECK_ACTION } from "./routes/public-checks.js";
 import { resendEmailSender } from "./auth/resend-sender.js";
 import { dbBrandingStore } from "./db-branding-store.js";
 import { dbClientsStore } from "./db-clients-store.js";
 import { dbConnectFlowStore } from "./db-connect-flow-store.js";
 import { dbWoocommerceConnectStore } from "./db-woocommerce-connect-store.js";
+import { ownerFromEnv } from "./owner/wiring.js";
 import { mailchimpConnectEnabled } from "./mailchimp-connect-config.js";
 import { woocommerceConnectEnabled } from "./woocommerce-connect/config.js";
 import { dbReportExportStore } from "./db-report-export-store.js";
@@ -42,6 +45,7 @@ import {
   connectClientsFromEnv,
 } from "./routes/connect-providers.js";
 import { slackClientFromEnv, slackInstallOffNotice } from "./routes/slack-install-provider.js";
+import { serverErrorLog } from "./server-error.js";
 import { type RoleGate, RoleGuardError, startRoleGate } from "./role-guard.js";
 import { slackOtherSecretsOf, slackSigningSecretOf } from "./routes/slack-webhook.js";
 import { StartupError, checkApiStartup } from "./startup.js";
@@ -63,6 +67,8 @@ export interface ApiConfig {
   readonly costCurrency: string;
   /** Budget of one request, ms. The same value ends its statements in the database. */
   readonly requestTimeoutMs: number;
+  /** `LEVYRAIL_MAX_IN_FLIGHT` (ADR-005 §16, default 200, 10 to 5000): requests handled at once; over it a 503 with `Retry-After`. */
+  readonly maxInFlight: number;
   /**
    * `LEVYRAIL_KILL_SWITCH_WAIT_MS` (docs/lev-012/spec.md §5.1, default 20 000): the most a kill
    * switch setter waits for its locks. The route still holds it under the request budget.
@@ -100,6 +106,14 @@ export const IDLE_IN_TRANSACTION_MAX_MS = 15_000;
  */
 const idleInTransactionMs = (config: ApiConfig): number =>
   Math.min(2 * config.requestTimeoutMs, IDLE_IN_TRANSACTION_MAX_MS);
+
+/**
+ * How long a connection in use may be silent before it is ended on this side: a little over the longest
+ * the database itself allows, so on a working path the database's own limit always answers first. A kill
+ * switch setter raises its own limits to `killSwitchWaitMs` (docs/lev-012/spec.md §5.1): that counts too.
+ */
+export const silentMs = (config: ApiConfig): number =>
+  Math.max(config.requestTimeoutMs, idleInTransactionMs(config), config.killSwitchWaitMs) + 2_000;
 
 function integer(env: Env, name: string, fallback: number, min: number, max: number): number {
   const raw = env[name];
@@ -174,6 +188,7 @@ export function loadApiConfig(env: Env): ApiConfig {
     poolMax: integer(env, "LEVYRAIL_DB_POOL_MAX", 10, 1, 100),
     costCurrency,
     requestTimeoutMs: integer(env, "LEVYRAIL_REQUEST_TIMEOUT_MS", 10_000, 1_000, 60_000),
+    maxInFlight: integer(env, "LEVYRAIL_MAX_IN_FLIGHT", 200, 10, 5_000),
     // At most the runtime roles' `transaction_timeout` (60 s): the database ends the setter there.
     // A wait below the roles' idle limit (15 s) is accepted: the setter then may not outlast an
     // idle holder and the person sends the request again (spec §5.1; issue #542 item 2).
@@ -244,16 +259,38 @@ export function createPool(
   const pool = createPinnedPool({
     connectionString: config.databaseUrl,
     max: config.poolMax,
+    // A request that waits for a connection longer than its budget has been answered already (the
+    // budget does not cancel the handler); the wait ends there, so abandoned work cannot pile up
+    // behind a stalled database (ADR-005 §16, review of L2-1).
+    connectionTimeoutMillis: config.requestTimeoutMs,
+    silentMs: silentMs(config),
     // The request budget only answers the client. These end the work in the database too, so a
     // request that ran out of time (a lock, a slow plan) gives its connection back.
     statement_timeout: config.requestTimeoutMs,
     lock_timeout: config.requestTimeoutMs,
     idle_in_transaction_session_timeout: idleInTransactionMs(config),
   });
-  pool.on("error", (e: unknown) => {
+  const report = (e: unknown) => {
     log(`database pool error: ${e instanceof Error ? e.name : "error"}`);
-  });
+  };
+  pool.on("error", report);
+  keepClientErrorListener(pool, report);
   return pool;
+}
+
+/**
+ * pg-pool takes its own `error` listener off a client that is checked out (every `withOrg` and
+ * transaction holds one), and `pg` emits `error` on that client when the server ends the
+ * connection: a restart, a failover, `pg_terminate_backend`, the idle-in-transaction limit. With no
+ * listener left Node ends the whole process and every request in flight with it (F13-20; the
+ * worker has had this since #237). The query's own rejection is what the request sees; the
+ * listener only keeps the event from being thrown. A client that fails while idle is reported by
+ * both listeners, two lines for one event.
+ */
+function keepClientErrorListener(pool: pg.Pool, report: (e: unknown) => void): void {
+  pool.on("connect", (client) => {
+    client.on("error", report);
+  });
 }
 
 /**
@@ -278,15 +315,20 @@ export function createAuthPool(
     // Tells the sign-in connections from the tenant pool's in pg_stat_activity.
     application_name: "levyrail-api-auth",
     max: 3,
+    // As the tenant pool's: the wait for a place, and a connection that no longer answers.
+    connectionTimeoutMillis: config.requestTimeoutMs,
+    silentMs: silentMs(config),
     statement_timeout: config.requestTimeoutMs,
     lock_timeout: config.requestTimeoutMs,
     idle_in_transaction_session_timeout: idleInTransactionMs(config),
     // Development only: one URL, the role is taken per connection before any query runs.
     ...(auth.authDatabaseUrl === null ? { options: "-c role=levyrail_auth" } : {}),
   });
-  pool.on("error", (e: unknown) => {
+  const report = (e: unknown) => {
     log(`auth database pool error: ${e instanceof Error ? e.name : "error"}`);
-  });
+  };
+  pool.on("error", report);
+  keepClientErrorListener(pool, report);
   return pool;
 }
 
@@ -422,6 +464,9 @@ async function startApi(
   const signIn = auth.signIn;
   const authPool = signIn === null ? null : createAuthPool(config, signIn);
   const logger = {
+    info: (message: string) => {
+      console.log(message);
+    },
     // Never the error itself: it may carry a connection string or a row.
     error: (message: string, e?: unknown) => {
       console.error(`${message}: ${e instanceof Error ? e.name : "error"}`);
@@ -487,12 +532,20 @@ async function startApi(
   // The sign-in pool as a Db, shared by the sign-in routes and the client routes (switch, add).
   const authDb = authPool === null ? null : (drizzle(authPool, { schema }) as unknown as Db);
   const webhooks = webhookDeps(db, env);
+  // The owner's page of totals (ADR-005 §18): three values, all right, or nobody.
+  const owner = ownerFromEnv(env, (line) => {
+    console.error(line);
+  });
+  // ADR-038: switched on without a configured human check, the routes answer 503: say why, once.
+  const publicCheckNote = publicCheckStartupNote(env, auth);
+  if (publicCheckNote !== null) console.error(publicCheckNote);
   const app = createApp({
     db,
     apiKey: apiKeyOptions(runtimeEnv, config.apiKeyPepper),
     runtimeEnv,
     costCurrency: config.costCurrency,
     timeoutMs: config.requestTimeoutMs,
+    maxInFlight: config.maxInFlight,
     killSwitchWaitMs: config.killSwitchWaitMs,
     ...(config.tokenKeys === null ? {} : { tokenKeys: config.tokenKeys }),
     tokenTtlSeconds: config.tokenTtlSeconds,
@@ -503,6 +556,7 @@ async function startApi(
     rateLimit: {
       ipHashKey: auth.ipHashKey,
       trustedProxyHops: auth.trustedProxyHops,
+      clientAddress: auth.clientAddress,
       ipPerMinute: auth.limits.ipPerMinute,
       publicIpPerMinute: auth.limits.publicIpPerMinute,
       keyPerMinute: auth.limits.keyPerMinute,
@@ -510,6 +564,7 @@ async function startApi(
     },
     ...(roleGate === null ? {} : { roleGate: () => roleGate.open() }),
     session: { sessionSecret: auth.sessionSecret },
+    ...(owner === undefined ? {} : { owner }),
     ...(auth.chatCodeKey === null ? {} : { chat: { codeKey: auth.chatCodeKey } }),
     // The login providers (ADR-011 §2.7) work through the sign-in routes: without them, none.
     ...(auth.oauth === null || signIn === null ? {} : { oauthLogin: auth.oauth }),
@@ -597,6 +652,28 @@ async function startApi(
       appOrigin: auth.reservations?.appOrigin ?? null,
       ipHashKey: auth.ipHashKey,
       trustedProxyHops: auth.trustedProxyHops,
+      clientAddress: auth.clientAddress,
+      logger,
+    },
+    // ADR-038: the check of a public page without an account. Only the exact value `on` turns asking
+    // on; unset or anything else is off. Without a configured human check it answers 503.
+    publicChecks: {
+      db,
+      enabled: env.LEVYRAIL_PUBLIC_CHECK === "on",
+      humanCheck:
+        auth.publicCheck === null
+          ? null
+          : auth.publicCheck.humanCheck.kind === "fake"
+            ? fakeHumanCheck()
+            : turnstileHumanCheck({
+                secret: auth.publicCheck.humanCheck.secret,
+                hostname: auth.publicCheck.humanCheck.hostname,
+                action: PUBLIC_CHECK_HUMAN_CHECK_ACTION,
+              }),
+      appOrigin: auth.publicCheckOrigin,
+      ipHashKey: auth.ipHashKey,
+      trustedProxyHops: auth.trustedProxyHops,
+      clientAddress: auth.clientAddress,
       logger,
     },
     auth:
@@ -616,6 +693,7 @@ async function startApi(
             ipHashKey: auth.ipHashKey,
             appOrigin: signIn.appOrigin,
             trustedProxyHops: auth.trustedProxyHops,
+            clientAddress: auth.clientAddress,
             magicLinkIpPerHour: auth.limits.magicLinkIpPerHour,
             verify: {
               signupsPerIpDay: signIn.signupsPerIpDay,
@@ -637,6 +715,8 @@ async function startApi(
     await Promise.all([pool.end(), authPool?.end()]);
     throw e;
   });
+  // Later errors too (an accept that fails for want of a file descriptor): said, never the end of the process.
+  server.on("error", serverErrorLog(logger));
   const address = server.address();
   const close = async () => {
     roleGate?.stop();

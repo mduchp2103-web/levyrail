@@ -613,7 +613,7 @@ export interface paths {
         };
         /** The org's report branding (name, logo, accent, footer), or null before it was saved (session; spec §4.12a) */
         get: operations["getReportBranding"];
-        /** Replace the org's report branding, the whole object; recorded as an event (session, a person of the org; spec §4.12a) */
+        /** Replace the org's report branding, the whole object; recorded as an event (session, admin or above; spec §4.12a) */
         put: operations["setReportBranding"];
         post?: never;
         delete?: never;
@@ -994,7 +994,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Revoke a key at once; already revoked is the same answer (spec §6.4) */
+        /** Revoke a key at once, and cancel the actions it proposed that have not started; already revoked is the same answer (spec §6.4) */
         post: operations["revokeApiKey"];
         delete?: never;
         options?: never;
@@ -1930,6 +1930,7 @@ export interface components {
             agent_name: string;
             /** @constant */
             sandbox?: true;
+            trial?: boolean;
         } | {
             /** @constant */
             kind: "human";
@@ -2321,6 +2322,9 @@ export interface components {
                     observed: number;
                     self_reported: number;
                 };
+                invalidated?: number;
+                expired?: number;
+                verification_failed?: number;
             };
             cost: {
                 currency: string;
@@ -2363,9 +2367,11 @@ export interface components {
                 agent_name: string;
                 /** @enum {string} */
                 policy_decision: "ALLOW" | "DENY" | "REQUIRE_APPROVAL";
-                approval: ("approved" | "refused" | "waiting") | null;
+                approval: ("approved" | "refused" | "waiting" | "invalidated" | "expired") | null;
                 outcome: ("SUCCEEDED" | "FAILED" | "UNKNOWN") | null;
                 evidence_level: ("self_reported" | "observed" | "verified") | null;
+                /** @enum {string} */
+                verification?: "VERIFIED" | "FAILED" | "UNKNOWN" | "NOT_CHECKED";
                 settled_by_customer: boolean;
                 cost: {
                     /** @enum {string} */
@@ -2765,6 +2771,29 @@ export interface components {
                     result: "pass" | "fail" | "unknown";
                     /** Format: date-time */
                     checked_at: string;
+                    evidence: {
+                        /** Format: date-time */
+                        fetched_at: string;
+                        post_id: string | null;
+                        status: string | null;
+                        modified_gmt: string | null;
+                        token_at: string | null;
+                        checks: {
+                            post_id: boolean;
+                            draft: boolean;
+                            content: boolean;
+                            after_token: boolean;
+                        } | null;
+                        error: ("read_failed" | "incomplete_readback" | "same_second_as_token" | "no_undo_target" | "unrecognised") | null;
+                    };
+                } | {
+                    /** Format: uuid */
+                    result_id: string;
+                    check: string;
+                    /** @enum {string} */
+                    result: "pass" | "fail" | "unknown";
+                    /** Format: date-time */
+                    checked_at: string;
                     evidence: null;
                 } | {
                     /** Format: uuid */
@@ -2914,6 +2943,7 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             revoked_at: null;
+            expires_at?: string | null;
             /** @constant */
             kind: "agent";
             agent_name: string;
@@ -2927,6 +2957,7 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             revoked_at: null;
+            expires_at?: string | null;
             /** @constant */
             kind: "human";
             user: {
@@ -3119,6 +3150,81 @@ export interface components {
                     token_sha256: string | null;
                 };
             }[];
+            confirmations?: {
+                data: {
+                    /** Format: uuid */
+                    id: string;
+                    /** @enum {string} */
+                    receipt_kind: "action" | "verification";
+                    /** Format: uuid */
+                    receipt_id: string;
+                    receipt_version: number;
+                    /** @enum {string} */
+                    as: "agency" | "client";
+                    /** @enum {string} */
+                    channel: "session" | "email_link";
+                    withdraws: string | null;
+                    /** Format: date-time */
+                    confirmed_at: string;
+                    /** @enum {string} */
+                    signature_status: "pending" | "signed";
+                    signatures: {
+                        kid: string;
+                        jws: string;
+                        /** Format: date-time */
+                        signed_at: string;
+                    }[];
+                    anchors: {
+                        /** @constant */
+                        schema: "levyrail.confirmation_anchor.v1";
+                        confirmation_id: string;
+                        kid: string;
+                        period: string;
+                        tree_size: number;
+                        leaf_index: number;
+                        salt: string;
+                        path: string[];
+                        root: string;
+                        chains: {
+                            /** @enum {string} */
+                            chain: "eip155:8453" | "eip155:84532" | "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp" | "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
+                            tx: string | null;
+                            /** @enum {string} */
+                            status: "pending" | "anchored" | "unknown";
+                            block: string | null;
+                            block_time: string | null;
+                        }[];
+                        timestamp?: {
+                            /** @enum {string} */
+                            status: "pending" | "stamped" | "failed";
+                            gen_time: string | null;
+                            tsa: string | null;
+                            token_sha256: string | null;
+                        };
+                    }[];
+                    address_changed_since_confirmation: boolean;
+                }[];
+                state: {
+                    /** Format: uuid */
+                    confirmation_id: string;
+                    /** @enum {string} */
+                    as: "agency" | "client";
+                    /** @enum {string} */
+                    status: "active" | "withdrawn";
+                }[];
+            } | {
+                /** @enum {string} */
+                as: "agency" | "client";
+                /** Format: date-time */
+                confirmed_at: string;
+                /** @enum {string} */
+                status: "active" | "withdrawn";
+                address_changed_since_confirmation: boolean;
+            }[];
+            undone?: {
+                /** Format: date-time */
+                at: string;
+            } | null;
         };
         VerificationPublicationResponse: {
             /** Format: uuid */
@@ -3155,6 +3261,7 @@ export interface components {
             };
             /** Format: date-time */
             published_at: string;
+            host?: string;
         };
         ActionStatusV1: {
             /** Format: uuid */
@@ -3190,6 +3297,7 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             revoked_at: string | null;
+            expires_at?: string | null;
             /** @constant */
             kind: "agent";
             agent_name: string;
@@ -3202,6 +3310,7 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             revoked_at: string | null;
+            expires_at?: string | null;
             /** @constant */
             kind: "human";
             user: {
@@ -8307,7 +8416,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description csrf_failed, session_required or account_locked */
+            /** @description csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (ADR-017 §2.2: below admin; required_role names it) or account_locked */
             403: {
                 headers: {
                     /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
@@ -10370,7 +10479,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked (the account is locked; nothing is written) */
+            /** @description insufficient_role (below owner; required_role names it), not_account_holder (an owner who does not hold the account; nothing was written), csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked (the account is locked; nothing is written) */
             403: {
                 headers: {
                     /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
@@ -12364,7 +12473,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description csrf_failed, session_required or account_locked */
+            /** @description csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (ADR-017 §2.2: below admin; required_role names it) or account_locked */
             403: {
                 headers: {
                     /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */

@@ -33,17 +33,37 @@ import {
   openWorkflow,
   prepareProposal,
   readProposalDraft,
+  memberRole,
   secondsToQuotaReset,
+  users,
   withOrg,
+  withOrgSnapshot,
 } from "@levyrail/db";
 import { and, eq } from "drizzle-orm";
 import type { z } from "zod";
 import type { Context, Hono } from "hono";
 import { type Env, requireScope, requireScopeFor } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
+import { requireRole } from "../auth/member-role.js";
 import { problemResponse } from "../problems.js";
+import { readCapped } from "../read-capped.js";
 import { isGenericProposal, proposeDelegated } from "./delegated.js";
 import { agentPrincipal } from "./agent-principal.js";
+import { busyAnswer, databaseBusy } from "./database-busy.js";
+
+/**
+ * The role a person decides or cancels with (R7-12a): the stored role of the credential's user in
+ * the credential's org, read now, as the approvals trigger reads it (0110 `check_approver_role`),
+ * so the route refuses exactly whom the trigger would refuse, only earlier and as a 403. It is not
+ * the key's own `role`, which reads a user without a person as a viewer (0109): that would refuse
+ * deciders the database accepts. A missing or unknown role is a viewer (fails closed).
+ */
+async function decidingRole(deps: ApiDeps, orgId: string, userId: string): Promise<string> {
+  const rows = await withOrgSnapshot(deps.db, orgId, (tx) =>
+    tx.select({ role: users.role }).from(users).where(eq(users.id, userId)),
+  );
+  return memberRole(rows[0]?.role);
+}
 
 const MAX_BODY = 512 * 1024;
 const MAX_OFFER_MS = 7 * 24 * 3_600_000;
@@ -109,26 +129,8 @@ const hasConstraint = (e: unknown, name: string): boolean => {
  */
 export async function readBounded(req: Request, limit: number): Promise<string | null> {
   if (req.body === null) return "";
-  const reader = req.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > limit) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
-  const all = new Uint8Array(size);
-  let at = 0;
-  for (const ch of chunks) {
-    all.set(ch, at);
-    at += ch.byteLength;
-  }
-  return new TextDecoder().decode(all);
+  const all = await readCapped(req.body, limit);
+  return all === null ? null : new TextDecoder().decode(all);
 }
 
 /** The JSON body under the size limit, with its text; a Response on failure. */
@@ -177,6 +179,12 @@ export async function parseBody<T>(
 
 const fail = (c: Context<Env>, code: ProblemCode, detail?: string) =>
   problemResponse(c, code, detail === undefined ? {} : { detail });
+
+/** A wait or an order the database ended (F14-9): the route answers `busyAnswer`. */
+const orBusy = (e: unknown): { outcome: "busy" } => {
+  if (databaseBusy(e)) return { outcome: "busy" };
+  throw e;
+};
 
 export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
   const now = () => (deps.now ?? (() => new Date()))();
@@ -321,6 +329,7 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
       if (e instanceof KillSwitchActive)
         return problemResponse(c, "kill_switch_active", { scope: e.scope });
       if (hasConstraint(e, "actions_one_open_per_post")) return fail(c, "action_already_open");
+      if (databaseBusy(e)) return busyAnswer(c);
       if (!(e instanceof ActionError)) throw e;
       if (e.code === "not_found" || e.code === "forbidden") return notFound();
       if (e.code === "idempotency_conflict") return fail(c, "idempotency_key_mismatch");
@@ -363,6 +372,13 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
     ),
     async (c) => {
       const key = c.get("auth");
+      // ADR-017 §2.2: a person cancels as an `approver`, read before the body (spec §6.3b;
+      // R7-12a). An agent key holds no role and cancels its own actions as before.
+      if (key.userId !== undefined) {
+        const role = await decidingRole(deps, key.orgId, key.userId);
+        const roleRefused = requireRole(c, role, "approver");
+        if (roleRefused !== null) return roleRefused;
+      }
       const id = c.req.param("id");
       const body = await parseBody(c, CancelActionRequest, {});
       if (body instanceof Response) return body;
@@ -376,7 +392,8 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
           // After NFC, as the contract counts it (spec §4.7).
           body.reason == null ? null : normalizeText(body.reason),
         ),
-      );
+      ).catch(orBusy);
+      if (r.outcome === "busy") return busyAnswer(c);
       if (r.outcome === "not_found") return notFound();
       if (r.outcome === "too_late") return fail(c, "too_late", `the action is ${r.state}`);
       const out: CancelActionResponse = {
@@ -395,6 +412,13 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
     async (c) => {
       const key = c.get("auth");
       if (key.userId === undefined) return fail(c, "wrong_principal_kind", "needs a human key");
+      // ADR-017 §2.2: deciding needs `approver`, read before the body (spec §6.3b; R7-12a).
+      const roleRefused = requireRole(
+        c,
+        await decidingRole(deps, key.orgId, key.userId),
+        "approver",
+      );
+      if (roleRefused !== null) return roleRefused;
       const id = c.req.param("action_id");
       const body = await parseBody(c, DecisionRequest);
       if (body instanceof Response) return body;
@@ -409,8 +433,12 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
           { decision: body.decision, snapshotHash: body.snapshot_hash },
           now(),
         ),
-      );
+      ).catch(orBusy);
+      if (r.outcome === "busy") return busyAnswer(c);
       if (r.outcome === "not_found") return notFound();
+      // A role lowered after the read above meets the approvals trigger: the same 403.
+      if (r.outcome === "role_refused")
+        return problemResponse(c, "insufficient_role", { required_role: "approver" });
       if (r.outcome === "expired") return fail(c, "action_expired");
       if (r.outcome === "mismatch") return fail(c, "snapshot_mismatch");
       if (!("approval" in r)) return fail(c, "not_pending");

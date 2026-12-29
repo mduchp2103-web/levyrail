@@ -8,21 +8,12 @@ Levyrail is not affiliated with LangChain. Tested in CI with `@langchain/core` 1
 `@langchain/langgraph` 1.8.2 and LangChain's fake chat model. `@langchain/core` is a peer
 dependency (^1.5.7); LangGraph is not needed.
 
-Not on npm yet: until its first release is approved, build and pack it from this repository together
-with [`@levyrail/sdk`](../sdk-ts/README.md), which it needs, then install both files in your project. From the repository root, with Node.js 24 and pnpm 10:
-
 ```sh
-pnpm install
-for p in sdk-ts langchain; do
-  (cd packages/$p && pnpm build && pnpm pack --pack-destination <absolute folder outside the repository>)
-done
+npm install @levyrail/sdk @levyrail/langchain
 ```
 
-Then, in your project, which must use ES modules (`"type": "module"` in its `package.json`):
-
-```sh
-npm install <that folder>/levyrail-sdk-*.tgz <that folder>/levyrail-langchain-*.tgz
-```
+Your project must use ES modules (`"type": "module"` in its `package.json`). If npm does not find the packages,
+their first release is not out yet: [build them from the repository](https://github.com/mduchp2103-web/levyrail/blob/main/docs/integrations/npm-packages.md).
 
 ```ts
 import type { BaseMessageLike } from "@langchain/core/messages";
@@ -63,7 +54,7 @@ if (gate === null) {
 }
 ```
 
-[`examples/`](examples/) has this as one script. It runs with no account, against the contract mock and
+[`examples/`](https://github.com/mduchp2103-web/levyrail/tree/main/packages/langchain/examples) has this as one script. It runs with no account, against the contract mock and
 a fake Notion, or with your own agent key and connector.
 
 ## What it does
@@ -155,4 +146,4 @@ error and call `levyrail.finish()`, or run the graph through `runWithGate` too.
 - **Nothing is guessed from a tool's name:** only the tools you map are verified.
 
 To ask for a decision before the write instead, see the propose-first template for LangChain in
-[`templates/langchain`](../../templates/langchain).
+[`templates/langchain`](https://github.com/mduchp2103-web/levyrail/tree/main/templates/langchain).

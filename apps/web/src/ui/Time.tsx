@@ -81,13 +81,34 @@ export function relative(iso: string, now: number): string {
  * The exact time is in `title` for mouse users and in visually hidden text for everyone else
  * (keyboard, touch, screen readers), so "3 hours ago" never stands without its instant.
  */
-export function Time({ at, now = Date.now() }: { at: string; now?: number }) {
+export function Time({
+  at,
+  now = Date.now(),
+  exact: shown = false,
+}: {
+  at: string;
+  now?: number;
+  /**
+   * Show the exact instant in sight, beside the words (R10-F8): for a deadline such as "Offer
+   * ends", whose words do not tick on an open tab and which a phone cannot hover.
+   */
+  exact?: boolean;
+}) {
   if (!readable(at)) return <span className="lr-time">time unknown</span>;
   const exact = absoluteUtc(at);
   return (
-    <time className="lr-time" dateTime={at} title={exact}>
-      {relative(at, now)}
-      <span className="lr-visually-hidden">, {exact}</span>
+    // With the instant in sight, the line may break before " · ", never inside either part, so a
+    // narrow table cell does not scroll (C7's nit on #2713, C12 8146491570).
+    <time className={shown ? "lr-time lr-time--exact" : "lr-time"} dateTime={at} title={exact}>
+      {shown ? <span className="lr-time-words">{relative(at, now)}</span> : relative(at, now)}
+      {shown ? (
+        <>
+          {" "}
+          <span className="lr-time-exact">· {exact}</span>
+        </>
+      ) : (
+        <span className="lr-visually-hidden">, {exact}</span>
+      )}
     </time>
   );
 }

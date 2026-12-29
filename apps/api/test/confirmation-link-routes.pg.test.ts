@@ -118,9 +118,16 @@ describePg("the routes of the client's link (real Postgres)", () => {
 
   it("a view shows the page's allowlist and changes nothing; the click confirms once in the token's own org", async () => {
     const { A, B, a, b } = await ready();
-    for (const [t, user] of [
-      [A, a],
-      [B, b],
+    for (const [t, user, name] of [
+      [A, a, "Studio A"],
+      [B, b, "Studio B"],
+    ] as const)
+      await pgx.admin
+        .execute(sql`insert into report_branding (org_id, display_name, updated_at, updated_by)
+                                  values (${t.org}::uuid, ${name}, now(), ${user}::uuid)`);
+    for (const [t, user, name] of [
+      [A, a, "Studio A"],
+      [B, b, "Studio B"],
     ] as const)
       for (const kind of KINDS) {
         const x = await receipt(t, kind);
@@ -143,8 +150,9 @@ describePg("the routes of the client's link (real Postgres)", () => {
           pgx.admin,
           sql`select name from organizations where id = ${t.agency}::uuid`,
         );
-        expect(v.agency_display_name).toBe(org?.name);
+        expect(v.agency_display_name).toBe(name);
         const never = [
+          org?.name ?? "",
           x,
           t.org,
           t.agency,

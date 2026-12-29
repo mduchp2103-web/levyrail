@@ -94,3 +94,14 @@ export async function receiptUnsignedReason(
   }
   return reason as ReceiptUnsignedReason | null;
 }
+
+/**
+ * The `target.host` the receipt payload builder gives one action now (0191, ADR-018a §2.5): a
+ * public host, or null (no public host, no site, another org's action, an erased org). For the
+ * private receipt of an action that has no signed payload yet (R10-F2).
+ */
+export async function receiptTargetHost(db: Db, actionId: string): Promise<string | null> {
+  const res: unknown = await db.execute(sql`select receipt_target_host(${actionId}::uuid) as host`);
+  const [row] = (res as { rows: { host: string | null }[] }).rows;
+  return row?.host ?? null;
+}

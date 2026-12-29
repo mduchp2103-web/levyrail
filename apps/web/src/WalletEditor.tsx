@@ -277,7 +277,7 @@ export function WalletEditor({
 
   const fixed = choice !== NEW;
   return (
-    <form noValidate onSubmit={(e) => void save(e)}>
+    <form className="lr-card wallet-editor" noValidate onSubmit={(e) => void save(e)}>
       <fieldset disabled={busy}>
         <legend>Set a wallet&apos;s limits</legend>
         {unreadable > 0 && (
@@ -315,7 +315,6 @@ export function WalletEditor({
             })}
           </select>
         </label>
-        <br />
         <label>
           Token{" "}
           <select
@@ -333,7 +332,6 @@ export function WalletEditor({
             ))}
           </select>
         </label>
-        <br />
         <label>
           Wallet address{" "}
           <input
@@ -354,7 +352,7 @@ export function WalletEditor({
             ["perMonth", "Per month (UTC)"],
           ] as const
         ).map(([field, label]) => (
-          <label key={field} style={{ display: "block" }}>
+          <label key={field}>
             {`${label}${asset === undefined ? "" : `, in ${asset.symbol}`}`}{" "}
             <input
               {...fault(field)}

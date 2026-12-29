@@ -20,10 +20,12 @@ const money = (micros: string, currency: string): string =>
 const part = (jws: string, i: number): Record<string, unknown> =>
   JSON.parse(Buffer.from(jws.split(".")[i] ?? "", "base64url").toString("utf8")) as Record<string, unknown>; // prettier-ignore
 
-/** The evidence words of the receipt page (`apps/web/src/evidence.ts`), for a receipt that holds them. */
+/** What a level may claim, and no more (ADR-006 A1 §7.2 item 5). The receipt page has its own copy: `apps/web/src/evidence.ts`. */
 const LEVELS: Readonly<Record<string, string>> = {
-  verified: "Verified: Levyrail read the result itself and stored the evidence",
-  observed: "Observed: Levyrail saw the outcome of its own call; no independent check",
+  verified:
+    "Verified: Levyrail read the target itself, found what was declared, and stored the evidence",
+  observed:
+    "Observed: Levyrail saw a sign of the outcome (the answer to its own call, or a read of the target); not an independent check",
   self_reported: "Self-reported by the customer: not checked by Levyrail",
 };
 
@@ -154,6 +156,10 @@ const publicParts = (r: PublicReceiptV1) => {
   };
 };
 
+/** When a key of the pack was revoked, as its `jwks.json` says; null for a key that is not revoked. */
+const revokedAt = (c: PackContent, kid: unknown): string | null =>
+  (c.keys as { keys: readonly { kid: string; revoked_at?: string | null }[] } | null)?.keys.find((k) => k.kid === kid)?.revoked_at ?? null; // prettier-ignore
+
 /** ADR-034 §3.3, word for word. */
 const WHO = {
   agency: "by the agency",
@@ -161,13 +167,19 @@ const WHO = {
 } as const;
 const CHANGED = " The address was changed after the confirmation.";
 
-const stateLine = (c: ListedConfirmationRow, current: number | null, withheld: boolean): string => {
+/** The confirmation is signed, and every key that signed it is revoked. */
+const onlyRevoked = (c: ListedConfirmationRow, pack: PackContent): boolean =>
+  c.signatures.length > 0 && c.signatures.every((s) => revokedAt(pack, s.kid) !== null);
+
+const stateLine = (c: ListedConfirmationRow, current: number | null, pack: PackContent): string => {
+  const withheld = pack.signaturesWithheld;
   const version = ` · version ${String(c.receiptVersion)}${c.receiptVersion === current ? "" : " (an earlier version)"}`; // prettier-ignore
   const parts = [
     `${c.withdraws === null ? "Confirmed" : "Withdrawn"} ${WHO[c.as]}, ${at(c.confirmedAt)}`,
     // A confirmation without its signature shows its party, time and state only (`host_private`).
     withheld ? "" : version,
     withheld || c.signatures.length > 0 ? "" : " · not signed yet",
+    !withheld && onlyRevoked(c, pack) ? " · signed by a key revoked since" : "",
     ".",
     c.addressChangedSinceConfirmation && !withheld ? CHANGED : "",
   ];
@@ -193,7 +205,7 @@ const signatureOf = (
   receipt: { readonly unsigned_reason?: string | null | undefined },
   c: PackContent,
   only: number | null = null,
-): { current: number | null; line: PackSummary["signature"] } => {
+): { current: number | null; line: PackSummary["signature"]; revoked?: boolean } => {
   if (c.signaturesWithheld) return { current: null, line: [{ text: WITHHELD }] };
   // The newest version comes first, its oldest signature first (ADR-018 §2): the newest one of it.
   const of = (jws: string) => only ?? versionOf(jws);
@@ -202,10 +214,13 @@ const signatureOf = (
   const why = UNSIGNED.get(receipt.unsigned_reason) ?? "Not signed";
   if (newest === undefined || version === null) return { current: only, line: [{ text: why }] };
   const kid = { text: String(part(newest, 0)["kid"]), mono: true };
+  // A verifier refuses a revoked key's signature (without an earlier anchor), so the line says it (#1401).
+  const gone = revokedAt(c, kid.text);
+  const note = gone === null ? [] : [{ text: `· key revoked ${at(gone)}` }];
   // With signatures, only `null` says that the content shown is the signed one (ADR-018 §4).
   return receipt.unsigned_reason === null
-    ? { current: version, line: [{ text: "Signed by Levyrail · key" }, kid, ...(only === null ? [{ text: `· Version ${String(version)}` }] : [])] } // prettier-ignore
-    : { current: null, line: [{ text: `${why}${why.includes(":") ? ". This" : ": this"} receipt changed after Levyrail signed version ${String(version)} (key` }, kid, { text: ").", close: true }] }; // prettier-ignore
+    ? { current: version, revoked: gone !== null, line: [{ text: "Signed by Levyrail · key" }, kid, ...(only === null ? [{ text: `· Version ${String(version)}` }] : []), ...note] } // prettier-ignore
+    : { current: null, revoked: gone !== null, line: [{ text: `${why}${why.includes(":") ? ". This" : ": this"} receipt changed after Levyrail signed version ${String(version)} (key` }, kid, { text: ").", close: true }] }; // prettier-ignore
 };
 
 const joined = (parts: readonly string[]): string =>
@@ -251,6 +266,8 @@ const summaryOf = (
     readonly checks: readonly { check: string; result: string; checked_at: string }[];
     /** The version a confirmation is held to; null when the current content has none. */
     readonly current: number | null;
+    /** The signature named is by a revoked key: no proof that a verifier accepts. */
+    readonly revoked: boolean;
   },
 ): PackSummary => {
   const has = (path: RegExp) => list.files.some((f) => path.test(f.path));
@@ -268,14 +285,23 @@ const summaryOf = (
       ? []
       : [`the receipt's place in a daily fingerprint on ${name}`, ...(tsa == null ? [] : [`a time stamp on that fingerprint from ${authorityName(tsa)}`])]; // prettier-ignore
   });
+  const { checks, current, revoked, ...shown } = own;
+  // What a verifier accepts, and whether it is of the receipt as it is shown (F8-4).
+  const accepted = has(/^confirmations\//)
+    ? facts.confirmations.filter((x) => x.signatures.length > 0 && !onlyRevoked(x, c))
+    : [];
+  const stands = accepted.some((x) => x.state === "active" && x.withdraws === null && x.receiptVersion === current); // prettier-ignore
   const proofs = [
-    ...(has(/^receipt\.jws$/) ? ["Levyrail's signature on the receipt"] : []),
-    ...(has(/^confirmations\//) ? ["the signed confirmations"] : []),
+    ...(has(/^receipt\.jws$/) && !revoked
+      ? [`Levyrail's signature on ${current === null ? "an earlier version of " : ""}the receipt`]
+      : []),
+    ...(accepted.length === 0
+      ? []
+      : [`the signed confirmations${stands ? "" : " (withdrawn or of an earlier version)"}`]),
     // The summary is only ever drawn for a list that is signed next.
     "the signed list of files",
     ...held,
   ];
-  const { checks, current, ...shown } = own;
   return {
     ...shown,
     receiptId: of.receiptId,
@@ -289,7 +315,7 @@ const summaryOf = (
       lines: facts.confirmations
         .filter((x) => x.as === party)
         .toReversed()
-        .map((x) => stateLine(x, current, c.signaturesWithheld)),
+        .map((x) => stateLine(x, current, c)),
     })),
     files: list.listed.map((f) => ({ path: f.path, size: f.size, sha256: f.sha256 })),
     proof: `The proof is in the signed files of this pack, checked with an open verifier: ${joined(proofs)}.`,
@@ -301,11 +327,12 @@ export const actionSummary = (of: PackOf, content: Content, list: PackList): Pac
   const receipt = content.receipt as ActionReceiptV1 | PublicReceiptV1;
   const { status, rows, checks } =
     receipt.schema === "levyrail.public_receipt.v1" ? publicParts(receipt) : privateParts(receipt);
-  const { current, line } = signatureOf(receipt, content);
+  const { current, line, revoked = false } = signatureOf(receipt, content);
   return summaryOf(of, content, list, {
     title: receipt.type,
     status,
     signature: line,
+    revoked,
     receipt: rows,
     checks,
     current,
@@ -343,13 +370,14 @@ export const verificationSummary = (of: PackOf, content: Content, list: PackList
   if (verdict === null) throw new Error("no summary of a verification that is still reading");
   // One version, and nothing of it changes once it is signed (ADR-032 §3.6).
   const unsigned = v.signature === null || v.signature === "pending";
-  const { current, line } = signatureOf({ unsigned_reason: unsigned ? "not_signed_yet" : null }, content, 1); // prettier-ignore
+  const { current, line, revoked = false } = signatureOf({ unsigned_reason: unsigned ? "not_signed_yet" : null }, content, 1); // prettier-ignore
   const row = (label: string, value: string | null, mono = false): Row[] =>
     value === null ? [] : [{ label, value, ...(mono ? { mono } : {}) }];
   return summaryOf(of, content, list, {
     title: "Verification",
     status: verdict,
     signature: line,
+    revoked,
     notShown: NOT_SHOWN_OF_VERIFICATION,
     receipt: [
       ...row("Type", v.type, true),

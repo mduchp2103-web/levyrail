@@ -102,8 +102,8 @@ verify transaction. It creates, and commits all together or nothing:
 - In the beta a person has exactly one `users` row (one client org). Several orgs per person,
   invitations and memberships are after the beta (LEV-006 later); nothing in the schema
   prevents them.
-- Sign-up throttle: at most `LEVYRAIL_SIGNUPS_PER_IP_DAY` (default 5) new accounts per IP HMAC
-  per UTC day, counted inside `provision_account`; over it → `429 rate_limited` and the token is
+- Sign-up throttle: at most `LEVYRAIL_SIGNUPS_PER_IP_DAY` (default 5) new accounts per client
+  (the keyed hash of the §7 subject, §13 item 4) per UTC day, counted inside `provision_account`; over it → `429 rate_limited` and the token is
   **not** consumed (the transaction rolls back).
 
 ### 2.3 Session
@@ -304,6 +304,12 @@ actions:
   projected, except the passing `rest_readback` row of a `cms.publish_post` receipt (api-spec
   §6.6.1); a `connector_read` row never is. For `cms_post`, api-spec §4.3 point 3 still applies
   on top: both `rest_readback` and `public_url` pass.) A selection of an ineligible action → `409 not_publishable`.
+- **A locked account publishes nothing (26/12/2026, C-1 of round 3, decided by the maintainer):** one more
+  condition of the list above, **the action's org is not locked** (§2.4). It is checked at every public
+  read, like the others: while a lock stands, the public page and the evidence pack answer the same generic
+  `404`; on unlock they come back under the **same** `public_id`, and no row is written (the selection
+  rows of `receipt_publications` are not touched by a lock). A locked org's sessions are already refused
+  at sign-in, so the selection route needs no change.
 - `GET /public/receipts/{public_id}`: no credential, per-IP limit, `Cache-Control: no-store`.
   Read through one `SECURITY DEFINER` function that returns the action only when the latest
   publication row is `true` with this `public_id` and the gates still hold. **Unknown id,
@@ -431,6 +437,23 @@ caller may do.
    lower-casing, so one address typed in composed and decomposed form is one person and one
    limit (review of #266). The length limit is **254 bytes of UTF-8**, as the database counts.
    Whitespace, control and invisible format characters anywhere refuse the address.
+   **One plain address (round 3, F13-29, 26/12/2026).** The local part may not contain
+   `< > ( ) [ ] \ , ; : "`, `=?` (an RFC 2047 encoded word), a leading, a trailing or a doubled dot, nor
+   any of these in its NFKC form (`＜`, `＠`, `﹐`); no invisible code point (default-ignorable, such as a
+   variation selector or the combining grapheme joiner) may be anywhere in the address; and the domain
+   is dot-separated labels of letters, digits and inner hyphens, each at most 63 characters, **in the
+   canonical form that IDNA gives** (`domainToUnicode(domainToASCII(d)) === d`: full-width or
+   superscript forms and the `xn--` form of a name that has a Unicode form are refused). So an
+   address that a mail provider could read as two (`a,b@x.com`), as a name with an address
+   (`x<b@x.com>`), as a quoted name or as an encoded word is refused, and one mailbox is one string
+   with one set of limits. Every other character of a real address stays: sub-addresses,
+   apostrophes, underscores, the other characters of RFC 5322 `atext` and non-ASCII letters.
+   **Effect on what exists:** a person already stored with a refused address can no longer ask for a
+   link or a code (`400 validation_failed`; OAuth answers `email_not_verified`) once their session
+   ends; such addresses are almost surely abuse, and a count of them is read before the deploy. The
+   database check is looser and is not changed; the contract's `EmailIn`, `docs/api-spec-v1.md` §6.2,
+   the OpenAPI text and the operator copy `normalizeAddress` of `packages/db/src/ops/link-person.ts`
+   keep their wider check until a contract change and C1's copy are aligned (tracked in an issue).
 4. **Request shape (§2.1).** `POST /v1/auth/magic-link` accepts only `Content-Type:
 application/json`, at most 4 KiB read with a bound (also for a chunked body), with exactly
    `email` and `turnstile_token`, and no `Authorization` header. A cross-site form cannot send
@@ -915,6 +938,16 @@ caller of the direct host choose the counted address (the case C3 pointed out fo
 `LEVYRAIL_RL_IP_PER_MIN`), put back after the fix. Not a production setting: it moves the shared
 bucket, it does not give anyone their own.
 
+**Interim production exception (decided 25 to 26/12/2026, in force from the 28/12 deploy).** The three
+limits above that count the shared address and the limit of `/public` (`LEVYRAIL_RL_PUBLIC_IP_PER_MIN`) are
+set on `levyrail-api` only, to `LEVYRAIL_RL_MAGIC_IP_PER_HOUR=100`, `LEVYRAIL_RL_VERIFY_IP_PER_HOUR=300`,
+`LEVYRAIL_RL_IP_PER_MIN=600` and `LEVYRAIL_RL_PUBLIC_IP_PER_MIN=300`, because the defaults would refuse real
+visitors who all arrive as one address. It raises the price of an attack and does not give anyone their own
+bucket, so it is not the fix. `LEVYRAIL_SIGNUPS_PER_IP_DAY` is deliberately not raised. It ends when
+`LEVYRAIL_CLIENT_ADDRESS_SOURCE` (item 5) is set to the source the measurement chose and the four values go
+back to their defaults; until the measurement is done and that is set, sign-ups stay closed (`existing` or
+`false`).
+
 **Decision.**
 
 1. **A measurement before the fix, behind the secret of §8 item 1.** One diagnostic route,
@@ -966,12 +999,55 @@ bucket, it does not give anyone their own.
    `create_magic_link` (3 links an hour, 10 a day, 3 live: it is per e-mail address and
    not changed here); the per-key limits; Turnstile still receives the address the API counted.
 
+4. **One subject, everywhere (F14-3, 26/12/2026).** §7 says one client is one IPv4 address or one
+   IPv6 /64. The rate-limit buckets already counted that subject (`ipSubject`); the daily sign-up
+   limit (`signup:<ip_hmac>`, migration 0167) counted the full address, so six addresses of one /64
+   made six accounts. Every `ip_hmac` the API passes to the database (sign-in by link, code, GitHub
+   and Google, the client's session) is now the keyed hash of that subject, so the limit and the
+   stored value are one value, and a person who moves inside a /64 is one client. Sessions stored
+   before this change keep their old value; no stored row is rewritten.
+5. **One function, chosen by one setting (26/12/2026).** Both variants of item 2 are one function,
+   `countedClientAddress` (`apps/api/src/auth/client-address.ts`), and `LEVYRAIL_CLIENT_ADDRESS_SOURCE`
+   picks the source: `chain` (the default, today's count, so nothing changes until it is set),
+   `true-client-ip` or `cf-connecting-ip` (variant (a): that header when it is an address, the chain
+   otherwise), or `forwarder` (variant (b), needing `LEVYRAIL_WEB_FORWARD_SECRET`: 32 bytes or more,
+   different from every other secret, `sync: false`). Unset or empty is `chain`; any other value stops
+   the start-up, so a typo is not read as `chain`. The secret, whenever it is set, is 32 or more visible
+   ASCII characters (it travels in a header) and different from every other secret, also with
+   `chain`, so one set without its source is not silent. The measurement of item 1 decides which value is set, and it is set only when
+   the call with invented headers shows that a caller cannot choose its own address on any path.
+   A forwarder secret that does not match is one log line with a counter and no value; a matching one
+   with an address that is none is `503`, never the chain. **A header source is read on every path,
+   including a direct call to the API's own host, and start-up cannot check that** (round 3, R7): it is
+   chosen only when the call with invented headers shows that the header was not changed **and** the API's
+   host is reachable only through the edge that overwrites it; otherwise it stays `chain` or becomes
+   `forwarder`.
+6. **The MCP service names the address it counted (round 3, F13-25 / R7-2, #844; 26/12/2026).** Every
+   request that `levyrail-mcp` makes for a user reaches the API from the MCP's own egress, so one
+   per-address bucket would be shared by every MCP user of every tenant. The MCP therefore sends
+   `X-Levyrail-Mcp-Secret` and `X-Levyrail-Client-Address` (the address it counted, from its own
+   forwarded-for rule, in its raw form, not the /64 bucket; with no address it sends neither header). The API counts that
+   address **only when the secret equals `LEVYRAIL_MCP_FORWARD_SECRET`** (SHA-256 digests with
+   `timingSafeEqual`, as in item 5), whatever `LEVYRAIL_CLIENT_ADDRESS_SOURCE` says; with no secret, or a
+   wrong one, both headers are ignored (a wrong one is the same one log line with a counter and no value)
+   and the source rule applies, so no direct caller can choose its bucket. A matching secret with an
+   address that is none is `503`, never the chain. The secret is a secret of its own: 32 or more visible
+   ASCII characters, different from every other secret **and from `LEVYRAIL_WEB_FORWARD_SECRET`**, set on
+   `levyrail-api` and `levyrail-mcp` only, `sync: false`; unset, nothing changes (the bucket stays shared,
+   and the MCP is not announced before the value is set). It does not make many users behind one hosted
+   client's address independent of each other: they share that address's bucket at the API (the per-address
+   limit runs before the key lookup, so it counts accepted keys too) and the MCP's own per-address limits.
+   **Pending, in other PRs:** the MCP sending the two headers (C3, after this ADR line) and
+   `LEVYRAIL_MCP_FORWARD_SECRET` typed on `levyrail-api` and `levyrail-mcp` at the deploy (the deploy guide;
+   not declared in `render.yaml`). **Not chosen:** a per-key limit after a valid key instead of the per-address one,
+   because the key lookup would run before the count that protects it.
+
 **Acceptance (C2, two tenants/visitors).** The probe answers `404` with the flag off; with it on, its
 output holds no address and no header value (a canary address sent in each header never appears).
 After the fix: visitors A and B behind two addresses through the web are counted apart (A at its
 limit gets `429`, B is served), through the web and on the direct host; a caller-sent
 `True-Client-IP`/`X-Levyrail-Client-Address` changes nothing; the same two visitors on the direct
-host are counted as today.
+host are counted as today. **Through the MCP (item 6):** users A and B behind one egress are counted apart (A at its limit gets `429`, B is served); the same headers with no or a wrong secret buy no new bucket.
 
 **Rejected as the whole answer.** Raising the limits for everyone: one visitor could still exhaust
 the shared bucket for all, only later.
@@ -1017,3 +1093,103 @@ with `false` and no provider would fail to start. (b) A new column or function p
 function already refuses at limit `0`, and a migration for the same effect has no benefit.
 (c) Refusing at the provider callback instead of at verify: it needs a lookup of the address before
 the token exists and a new sign-in error code in the closed list of ADR-011 §2.1.
+
+## 15. Amendment of 27/12/2026: the per-address limit of the magic link counts the asker apart (F13-26)
+
+**Status:** accepted for implementation by the coordinator (levyrail-ops #5, 8119536216 item 3). Amends §2.1 step 4 and §13 item 2 only for the three caps of `create_magic_link`.
+
+**The problem.** `create_magic_link` (migration 0166) refuses silently at 3 live tokens, 3 an hour and 10 a day **per e-mail address, for every asker together**. A stranger who asks ten times for a known address (it costs ten requests) uses the whole day's allowance of that address: the owner's own request answers `202` and sends nothing until the rolling day has passed, while Google and GitHub sign-in still work. The finding is F13-26 (round 3, R1; chain C-2 step 2).
+
+**Decision.**
+
+1. **The three caps count the asker's own tokens.** `live`, `last_hour` and `last_day` of §2.1 step 4 are counted among the tokens of the address with the **same `ip_hmac`** (the keyed hash of the client subject of §7). The limits themselves do not change: 3 live, 3 an hour, 10 a day, for one asker of one address. A second asker at another address is not refused by the first asker's tokens.
+2. **An e-mail-wide bound across all askers.** So that many askers cannot flood one mailbox, the same function also refuses when the tokens of the address, from all `ip_hmac` together, reach **3 times the live cap (9 with the route's 3), 9 an hour or 30 a day**. This is the new bound on mail to one person; before, it was 10 a day, so the worst case rises from 10 to 30 mails a day and needs 3 or more different client subjects, each of which is held by the per-IP buckets of §2.5.
+3. **What does not change.** The signature, the grants, the answer (`true` when a token was made, `false` when refused, never an error for a limit), the lock that serialises one address (`55P03` answers like a refusal), the order of the checks, the `202` of the route, and everything about the sign-in code (ADR-005b §2.1: one live code per address, a refused request voids nothing).
+4. **Through the web the split does nothing until the client-address source is set.** Every visitor of the web app arrives from one address until `LEVYRAIL_CLIENT_ADDRESS_SOURCE` and its secret are set at the deploy (§13), so a stranger and the owner share one `ip_hmac` and the old behaviour remains. With the source set the owner is no longer silenced by a stranger at another address.
+5. **No table change.** `magic_link_tokens.ip_hmac` already exists (0027); the table is small (rows older than 24 hours are purged, §2.8), so no index is added. Migration: one `CREATE OR REPLACE FUNCTION` for the six-argument function; the five-argument wrapper is unchanged.
+
+**Acceptance (C2, real PostgreSQL, two e-mail addresses, two askers).** (a) One asker makes 10 requests for A's address and is refused from the 4th in an hour (3 an hour), the 11th in a day; **another asker's request for A's address is still accepted** and sends. (b) The same asker's first request for B's address is accepted (an address's allowance never depends on another address). (c) Askers at 3 different subjects fill A's e-mail-wide bound (9 an hour): the 10th is refused, whatever the asker. (d) The per-asker limits are as before for one asker (the existing tests do not change). (e) A refused request voids no earlier code (ADR-005b §2.1 point 13).
+
+**Rejected.** (a) Letting a request from a signed-in or recently confirmed device pass: the sign-in page has no session and the owner may be on a new device, so it needs a cookie and new state for the case that matters least. (b) Counting by client address alone and dropping the per-address cap: one asker could then mail one person without bound from many subjects. (c) A per-address wrong-code budget change: the verify side (ADR-005b §2.2) is not part of this finding.
+
+## 16. Amendment of 28/12/2026: a ceiling on requests in flight (L2-1)
+
+**Status:** accepted for implementation by the coordinator (levyrail-ops #5, 8133381280; finding L2-1, round 5, ops #2 8127903366). Adds one rule to §2.5; no table, no migration, no change to any answer that is not a refusal for load.
+
+**The problem.** Nothing limits how many requests one API process holds at once. At 3,000 open requests (a local run held to the CPU and memory of the `starter` plan, 0.5 CPU and 512 MB) the process grew past its memory and was killed: every request in flight was lost, and Render needed time to bring it back. A slow answer is better than a dead process, and a clear refusal is better than a slow answer.
+
+**Decision.**
+
+1. **A ceiling.** One process handles at most `LEVYRAIL_MAX_IN_FLIGHT` requests at the same time (default **200**, an integer from 10 to 5,000; anything else stops the start with an `ApiConfigError` naming the variable). A request that arrives when the ceiling is reached is refused at once with `503 service_unavailable`, the header `Retry-After: 1` and the detail "the service is busy, try again". It is refused before any database call and before the per-address counter of §2.5, so a refusal costs almost nothing. (A request with a body has its body received first, point 6; that is bounded, and it holds no slot.)
+2. **What is counted.** A request counts from the moment it is **complete** (its headers and, if it has one, its whole body have arrived) until its answer is ready (including the 503 of the time budget). A request that is still being sent does not hold a slot: see point 6. The 200 default is 20 times the pool of 10 database connections: past that the waiting only adds latency and memory. **A request that waited for its time budget is no longer counted**, although its handler may still wait for a connection (the budget answers the client, it does not cancel the work); so the pool gives up waiting for a connection after the request budget (`connectionTimeoutMillis` = `LEVYRAIL_REQUEST_TIMEOUT_MS`), and abandoned work ends by itself within one more budget. Holding the slot until the handler ends was rejected (below).
+3. **What is never refused.** `GET /ready` and `GET /health` (the probe and the platform must be able to ask a busy service whether it is alive). Nothing else is exempt: not a signed-in person, not a key, not a kill switch call; the ceiling protects the process, and a refused caller sends the request again; nothing was done, since the refusal comes before any database call.
+4. **A refusal for load is not a fault.** It is a `503` like the others the API sends on purpose, so it does not move the error count of `/ready` (issue #302). The process writes one log line a minute at most, when a refusal happens and the last line is a minute old ("in-flight ceiling reached", with the number refused since the last line and the ceiling), no address, no key, no path.
+5. **It is not a fairness rule.** One heavy caller can take every slot for a while; the fairness between callers stays with the per-address and per-key limits of §2.5, which run after the ceiling. A tenant's own limits are unchanged. No tenant data is read or written by the check (two tenants: not applicable).
+6. **The body is received before the slot is taken (review of #2631).** A slot held while the client is still sending would let 200 slow senders, who need no credential and cost one byte each, close the API for everyone. So a request with a body is read **first**, in this process and into memory, then counted. The read is bounded: at most **512 KiB** (the largest body any route accepts; more is answered `400 validation_failed`, "body too large", as the routes do), within **2 seconds** (`400 validation_failed`, "the body did not arrive in time"), and in at most **2,048 pieces** (a body sent byte by byte is "too large" whatever its size; honest clients send pieces of 256 bytes or more at that size). The bytes are copied into one buffer that grows. When a read fails, the connection is closed once the answer is out, so the sender's bytes stop arriving. Reads that are still waiting for their bytes are gated: **1,000** for bodies announced as 64 KiB or less and **20** for anything else (a longer or missing length), so the memory of requests that wait is bounded. **A full gate ends the oldest waiting read** (`400`, as for a late body) and takes the new one: honest senders finish in milliseconds, so the oldest is almost always a stalled one, and the newest request is never the one refused. The routes then read the same bytes they read before: nothing about a body's meaning changes, and the client's disconnect still reaches the route. A length announced over 512 KiB is refused without reading. `GET`, `HEAD` and a request without a body are not read. **Residual risk, stated:** a sender who keeps more than 1,000 (or 20 larger) connections open and slow makes honest senders of bodies wait their turn at the gate for at most the 2 s deadline, and the oldest of them can be ended with a 400 that an honest client then retries (no handler ran, so nothing was done); it costs the attacker a connection each, and it never holds a slot of point 1 (so reads without a body, `/health` and `/ready` are not affected). A client that cannot send a 512 KiB body within 2 seconds (about 2 Mbit/s of upload) is refused with 400; a smaller body needs proportionally less.
+7. **Nothing to type at the deploy.** The default stands; a different value is set on `levyrail-api` only (each process counts its own requests). It is not a secret.
+
+**Acceptance (C2, no database).** (a) With the ceiling at 2, two requests that wait on the database hold the two slots; the third `/v1/...` request is refused at once with 503, `Retry-After: 1`, `application/problem+json`, the four security headers, and no database call. (b) `/ready` and `/health` still answer 200 while the two slots are held. (c) When one of the two requests ends, the next request is served. (d) A request that ends by the time budget frees its slot. (e) The refused request does not move the error count shown by `/ready`. (f) With the ceiling at 2, two requests whose bodies never finish do not hold the slots: a third request is served. (g) A body over 512 KiB, or one that takes more than the deadline, is answered 400 with no slot taken and no handler run; the bytes a route reads are those the client sent. (h) A full gate ends the oldest waiting read with 400 and serves the new request; a body of one-byte pieces is cut after 2,048 pieces and its connection is closed. (i) `LEVYRAIL_MAX_IN_FLIGHT` of `9`, `5001`, `abc` or an empty value stops the start; unset means 200.
+
+**Rejected.** (a) Holding the slot until the handler ends, not until the answer: after a database stall the answers would all be refusals for a full budget longer, and the pool timeout above already bounds the abandoned work. (b) A cap per address for slow senders: the web's callers still share one address (§13), so it would refuse everyone behind it. (c) A ceiling per tenant or per key: it needs the credential, which is read after the work this rule must avoid. (d) Queuing the surplus: a queue is the memory growth again. (e) A limit on the size of the request body alone, without receiving it first: the 3,000-request run died on many small requests, not on large ones (a body limit may follow as its own change). (f) Exempting the kill switch: the ceiling comes before the credential is read, so an exempt path would let anyone past it by naming that path; a kill switch call refused for load is sent again, and the ceiling is reached by in-flight work, which ends within the request budget.
+
+## 17. Amendment of 28/12/2026: nothing under `/v1` is kept by a cache (F13-27, F10-3, F8-7)
+
+**Status:** accepted for implementation by the coordinator's rule that every finding of rounds 1 to 4 is fixed or dated (levyrail-ops #5, 8116993404); findings F13-27 (ops #2 8096361861), F10-3 (8091199855) and F8-7 (8093284053). Adds a response header to answers that already exist; no route, table or contract changes.
+
+**The problem.** Several private answers carry no `Cache-Control`: `GET /v1/actions`, `/v1/policy`, `/v1/kill-switch`, `/v1/notifications/settings`, `/v1/wallets/limits`, `/v1/anomaly/*`, `/v1/report/branding`, `/v1/chat/identities`. A browser may keep them and show them again (the back button of a shared computer), and a cache in between may store them. Routes that already say `no-store` (the report, the export, the keys) are not affected; the rest depend on each route's author remembering.
+
+**Decision.**
+
+1. **One rule for the whole prefix.** An answer to a request whose path (decoded, as the router reads it) starts with `/v1/` carries `Cache-Control: no-store` **unless its route set a `Cache-Control` of its own**. It applies to every status: a refusal, a `404`, the `503` of the time budget and of the closed gate, a `500`. A route's own value wins, so an answer that is cacheable on purpose keeps its value. Paths outside `/v1/` (`/health`, `/ready`, `/openapi.json`, `/.well-known/*`, `/public/*`, the anchor and receipt-key lists) are not touched.
+2. **Where.** One middleware in `apps/api/src/app.ts`, at the layer of the security headers (outside the time budget and the limiters), in `apps/api/src/no-store.ts`. The header is set in place; an answer with immutable headers is copied, as for the security headers.
+3. **What it does not do.** It adds no `Vary` (a `no-store` answer is not stored, so the cache key does not matter), changes no status or body, and reads no tenant data (two tenants: not applicable). A new route under `/v1` is covered without anyone remembering it.
+
+**Acceptance (C2).** (a) A `401`, a `404` and the `503` of the time budget under `/v1/` carry `no-store`. (b) A route under `/v1/` that sets `public, max-age=60` keeps it. (c) `/openapi.json` keeps `public, max-age=300` and a `404` outside `/v1/` has no `Cache-Control`. (d) Every existing test of the API still passes.
+
+**Rejected.** (a) Adding the header route by route: that is how eight routes went without it. (b) `no-store` on every path: the public lists are cacheable for five minutes on purpose (§2.11, anchor addresses). (c) `Cache-Control: private`: a cache that honours `private` may still keep the answer in the browser, which is the case of a shared computer.
+
+## 18. Amendment of 28/12/2026: the owner's page of totals (access and second step)
+
+**Status:** accepted for implementation by the coordinator's assignment (levyrail-ops #5, 8137919352 and 8137951338); design on levyrail-ops #5 (8138073313); the gate (C14, 8138114752, 8138981369) said yes with four changes, which are in the text below. The maintainer asked for one private page with the totals of the whole service (levyrail-ops #5, 8137919352 and 8137951338). This section is only about **who may read it and how**. The read itself (one function, its own database role, totals only) is a database change of its own; the page is a web change of its own. No table of this section.
+
+**The problem.** The service has no role above a tenant (§2.12): every credential names one organization. A page that shows totals of the whole service is read by no tenant, so it needs an identity that is not a tenant's, and it must not exist for anyone else, not even as an error that tells the page is there.
+
+**Decision.**
+
+1. **Who.** One user, named by `LEVYRAIL_OWNER_USER_ID` on `levyrail-api` (a UUID). Unset, empty or not a UUID means nobody: every route below answers as in point 4. The same holds when `LEVYRAIL_OWNER_TOTP_SECRET` is unset, not base32 or shorter than 160 bits; the API still starts (a wrong value on the evening of a deploy must not stop the service), and writes one log line at start naming the variable, never its value. The value is never in a table, a flag on a user, an organization or a key, and no route can set it.
+2. **The second step is a code from an authenticator app** (TOTP, RFC 6238: HMAC-SHA1, 30 seconds, 6 digits, the previous, the current and the next step), against `LEVYRAIL_OWNER_TOTP_SECRET` (base32, at least 160 bits), held on `levyrail-api` only. A code sent by mail is not used: whoever holds the mailbox holds the session's first step too. A time step that was accepted once is refused again; it is kept in the rate-limit table of §2.5, so a restart or a second instance does not forget it. The counter has fixed windows aligned on the epoch, so one window could turn over inside the 90 seconds a code is valid and let it be used again; the step is therefore claimed **in two buckets of the same name with windows of 86,400 and 86,399 seconds** (`owner_used:<hash of the owner's id and the step number>`, one use each; the length is part of the key, so they are two counters), used if either refuses. Their boundaries come within 90 seconds of each other only for about six months in every 86,399 days (236 years; next around 2206).
+3. **Two routes**, under `/v1/owner/`, in no OpenAPI document, SDK or public list (this section is their entry in §2.12: the ordinary session and, for the second route, the cookie; and the three variables are their entry in §2.13). They sit outside the per-session limiter and the session tag (`Levyrail-Session` is not added under `/v1/owner/`, since a tag on a `404` would tell an owner's session from a stranger's); the per-address limit of every `/v1` request applies as for any path:
+   - `POST /v1/owner/step-up`, body `{"code": "<6 digits>"}`. The checks run **in this order**: (a) the request's ordinary session (a missing or revoked one, a locked organization, a session cookie together with an `Authorization` header, a mismatch of `Levyrail-Expected-Session` and a session made while acting for a client organization (§12; user ids are per organization) are all the answer of point 4); (b) the session's user id equals `LEVYRAIL_OWNER_USER_ID` (a constant-time comparison); (c) **the session's `X-CSRF-Token`** (§2.3), a missing or wrong one being the answer of point 4 and **not** counted; (d) **the count**: every try of this route by the owner is counted in the rate-limit table (bucket `owner_code:<owner id>`), **5 tries in 15 minutes for the owner, not for the session**: a sixth try is refused with `429` and `Retry-After`, even with the right code, until the time is over (the window is a fixed one, so up to 10 tries can fall across its boundary; stated); a body that is not the shape above counts as a try and answers as in point 4; a counter write that fails or is slow answers `503` with no detail and the code is not looked at; nobody but the owner's own session gets this far, so nobody else can fill the count, and a new session made from the mailbox does not reset it; (e) only then the code, against the secret and the used steps (constant-time comparisons for the code and for the cookie's HMAC). A wrong code answers `404` as in point 4. Success: `204` and the cookie `__Secure-levyrail_owner` (`HttpOnly; Secure; SameSite=Strict; Path=/v1/owner`; the `__Host-` prefix needs `Path=/`, which could not then be narrowed to `/v1/owner`), whose value is a version, an expiry (**10 minutes, never renewed**) and an HMAC of the owner's user id, a hash of the session id and that expiry (the first two are not in the value), with a key derived from the TOTP secret with a label of its own (`levyrail owner cookie v1`), so a change of the secret or of the owner ends every cookie.
+   - `GET /v1/owner/totals`. The cookie must verify (HMAC, expiry, the owner's id as now configured), belong to this session id, and the session must be live and its user the owner. Then one call of the totals function, which takes nothing from the request, on its own database connection and role, with a statement time limit; its answer is kept in the process for a minute.
+4. **Everyone else gets the same `404`** as for a path that does not exist: the same status, body and headers (the router's own not-found answer, not a copy of it). The time is not claimed to be the same: the repository is public, so that the route exists is no secret; what must not leak is who is the owner and whether a code was right. This holds for a person not signed in, a session that ended, a customer, the owner with a wrong code, the owner with an expired or forged cookie, and when the environment variables are not set. Only the owner's own session sees another answer: `429` over the limit of point 3, or `503` when the counter or the totals cannot be read. The `404` carries no `RateLimit-*` header of the owner's buckets.
+5. **Nothing leaks around the answer.** The answers carry `Cache-Control: no-store` (§17). The log has one line, "owner totals read", with no number and no address; an error answers `503` with no detail. Nothing of the totals is in an error report.
+6. **The page** is a separate entry of the web build that the main bundle does not name and does not route to; it holds no data and no secret, and asks for the code first. A static file's existence can be guessed; what it shows needs the cookie, and its data route is point 4.
+7. **At the deploy** the maintainer types three values on `levyrail-api` (the owner's user id, the TOTP secret, the login of the totals role); a lost phone is a change of the secret.
+
+**Residual risk.** An attacker who holds the owner's mailbox **and** authenticator reads the totals; they are totals only (no name, address or receipt content) and the page has no button. A rotation of the secret ends every cookie at once.
+
+**Acceptance (C2, two users).** (a) A right code with the owner's session: `204` and the cookie. (b) A right code with another user's session, with no session and with a revoked one, a wrong code with the owner's session, and unset variables: each answers the router's `404` (the same status, body and headers, leaving out the limiter's `RateLimit-*` and the request path in `instance`), and none of them but the owner's wrong code touches the owner's count; a request without the CSRF header is not counted either. (c) A code used once is refused the second time, also when a window of the counter turns over between the two uses. (d) An expired, forged or other-session cookie, and a cookie made for another owner id, on `totals`: `404`. (e) The cookie of a session that has ended: `404`. (f) Five tries in 15 minutes count; the sixth, with a right code, is `429`. (g) `totals` answers `Cache-Control: no-store` and the log has the one line and no number. (h) Totals when the database is slow or away: `503` with no detail, and no other route is slowed. (i) The cookie is accepted by a real browser (Chromium, a local test) with this name and path. (j) A locked organization, a session cookie with an `Authorization` header and a client switch each answer `404`.
+
+**Rejected.** (a) A role or flag on a user or organization: a route could set it. (b) A mailed code as the second step: a taken-over mailbox is both steps. (c) The hosting's access check in front of the page: Render's static site has none, and the data route would still need its own gate. (d) A longer cookie life: the page is for a glance, and a stolen cookie ends in 10 minutes. (e) A count per session: whoever holds the mailbox makes a new session for five more tries.
+
+## 19. Amendment of 28/12/2026: revoking a key also cancels the actions it proposed that have not started (L1-3, R7-C7-1)
+
+**Status:** proposal by C2 for the gate (C14), the contract owner (C3) and the owner of the database function (C1); no code of this section is written. It adds a side effect to one route and changes no request, no response and no table.
+
+**The problem.** `POST /v1/api-keys/:id/revoke` (§2.9, ADR-017 §2.2 and §2.3) ends the key's use at once, but an action the key proposed earlier and that has not started (authorization `PENDING` or `AUTHORIZED`, execution `NOT_STARTED` or `QUEUED`) stays open. A person can still approve it, and the worker can still dispatch a managed one, after the person who revoked a stolen key believes everything the key could do is stopped. The database function `cancelOpenActionsOfKey` (L1-3, `packages/db/src/actions/cancel-key.ts`) cancels such actions, one ordinary cancel each (its own event, its jobs closed, its hold released); no route calls it yet.
+
+**Prerequisite in C1's function (named here, written by C1).** An undo copies the key of the action it undoes and has a person as its proposer (ADR-020). The function must leave those alone: its filter gets `proposed_by_user_id IS NULL`. Otherwise a person who requested undos of what a stolen key did, and then revoked the key, would see their own undos cancelled under a reason that is false. The test: a person's open undo of the key's action survives the first and the second revoke. **A second line in the same function: SQLSTATE `55P03` (a lock wait that ran out) joins the set of races that skip one action** (`RACE`, next to `40001`, `40P01` and `23514`; the savepoint is already there), so that one locked action is counted as skipped, the cursor moves past it and the actions after it are looked at. `57014` (the statement's own limit) stays an error that ends the loop.
+
+**Decision.**
+
+1. **When and who.** After the revocation has committed (the revocation never waits for the cancels and never fails because of them), and **only when the revocation step returned the key** (not for the handler's `404` and `403` refusals), the route calls the function as the signed-in person of the session's organization, **each batch in its own `withOrg` of the session's organization** (the function must run inside it for row-level security; `withOrg` is itself the transaction). Whoever revokes an agent key is at least `admin` (§2.3), which already includes the right to cancel; the route nevertheless checks that the role is at least `approver` (ADR-017 §2.2: a person cancels as an `approver`) as defence in depth, and with a lower role (`viewer`) cancels nothing. A key of another organization reaches nothing: the function filters by the principal's organization.
+2. **How much, and inside the request's budget.** In batches of the function's own limit (50 actions) until it returns no cursor, for **at most 20 batches (1,000 actions)**, and **inside the request's time budget** (`LEVYRAIL_REQUEST_TIMEOUT_MS`, 10 seconds by default, which also covers the session read and the revocation): the loop's deadline is **half of the configured budget, measured from the request's start**; no batch starts after it; each batch sets a transaction-local `statement_timeout` no longer than the time left to that deadline (as the kill switch's setter does) and a **short `lock_timeout` for each lock (250 ms, never more than the time left)**, so that one locked action does not use up the batch. A batch that fails ends the loop; it is logged, it does not change the answer, and its own cancels (up to 50) are rolled back with it.
+3. **Again.** The loop also runs when the key was **already revoked**: a second `revoke` starts again from the oldest action still open (no cursor is stored; skipped actions are looked at again) and catches what a bounded, failed or raced first call left. Nothing is cancelled twice: a cancelled action is no longer open. This is the way to finish a long list from the API; each action can also be cancelled one by one (`POST /v1/actions/:id/cancel`). A sweep by the worker, or a dashboard control that offers the second revoke for an already revoked key (today `apps/web/src/ApiKeys.tsx` offers it only for a live key), would be changes of their own (C1, C5) and are not part of this section.
+4. **What is written.** Every cancelled action has its own event (the person as actor, reason "the key that proposed it was revoked", as the function writes it). The route writes **one log line** per call, at the level `info` through the API's logger (the route's dependencies gain it), with counts only: cancelled, skipped (an action that ended or was claimed in the meantime, or lost a race; it may still be dispatched), whether a cursor or the deadline left more, whether the role did not allow it, whether an error stopped the loop. **No action id, address or key value is in the line.**
+5. **What does not change.** The request has no new field and no new header; the answer is the same `200` with the key's view (the same `404` and `403` as before); no status code, field or `Levyrail-*` header is added; the OpenAPI schema and the SDKs do not change. **One sentence is added by C3 to `docs/api-spec-v1.md` §6.4 and the OpenAPI summary** (revoking a key also cancels the actions it proposed that have not started); that is the contract owner's text. If the counts are wanted in the answer, that is an API meaning change with its own ADR line by C3, not part of this section.
+6. **Not covered, stated.** Actions already claimed by the worker, dispatching, or holding an execution token (they end by report or expiry); actions with no `api_key_id`; **a proposal that was authenticated just before the revocation and commits after the loop's last read** (the action insert does not look at the key again; a second `revoke` cancels it; closing it in the database is a `need-migration` item for C1); and, for a delegated action, another live key of the same agent. A key revoked while its action is being claimed can still dispatch that one action. The kill switch (ADR-008) stops managed dispatch within one worker poll, and an attempt already recorded is not undone; a guide line for the person who revokes a stolen key is a task of C2 once this is built.
+7. **A planned change of keys loses the waiting actions of the old key.** Someone who makes a new key and revokes the old one, with no theft, loses every action of the old key that waits for an approval or has not started. That is accepted, and there is no switch in the request. The person must know it before the press: the guide says "let its open actions finish, or approve them, before you revoke", and **the confirm text of the dashboard's Revoke** (`apps/web/src/ApiKeys.tsx`, words by C9) says that the actions it proposed that have not started are cancelled. **It ships no later than the route** (in the same release, never before it).
+
+**Acceptance (C2, two organizations, two agent keys each, and an agency with a client).** (a) A revoke by an `admin` cancels the key's `PENDING`, `AUTHORIZED` and `QUEUED` not-started actions, with the session's user as the actor, the reason, the jobs closed and the hold released, and no action of the same organization's other key and none of the other organization. (b) A `viewer`'s session cannot revoke an agent key (`403`, as today) and cancels nothing; the role guard is tested by calling the cancel step with a `viewer` principal and an open action under a person key inserted in the database. (c) An action claimed, or ended by a person, in the meantime is skipped and counted, not retried, not an error. (d) With the batch size and the bound injected small (the production values are 50 and 20), the first call stops at the bound and a second `revoke` continues; the deadline is tested with a fake clock. (e) One action's advisory lock held from another connection: the call answers `200` inside the budget, that action is counted as skipped, and **the actions after it are cancelled in the same call.** (f) A failing batch leaves the revocation in place and the answer `200`; the batches before it stand (each batch commits on its own). (g) For every case above the status, the header names and the body (except `revoked_at`) are those of today. (h) The revoke of an unknown id, of another organization's key, **of a client's key by the client's agency session** and by a `viewer` for another person's key answers as before and cancels nothing. (i) A person's open undo of the key's action survives the first and the second revoke. (j) An action inserted after the first call is cancelled by the second. (k) The log line holds the counts and no action id, address or key value.
+
+**Rejected.** (a) A new field in the request ("also cancel"): the person who revokes a stolen key always wants it, and a switch is one more thing to forget. (b) Doing the cancels in the revocation's own transaction: 50 locks held for the length of a long list, and a failure would undo the revocation. (c) A cancel by the system with no person: this cancel follows a person's act, so its event names that person, and the role check keeps a lower role from cancelling what an `approver` must decide. (d) Counts in the answer: see point 5.

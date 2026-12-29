@@ -62,7 +62,7 @@ import { FakeCms, PEPPER, call } from "./actions-harness.js";
 
 const SECRET = "s".repeat(40);
 const HOUR = 3_600_000;
-const CHECK_URL = "https://shop.example.com/orders/1234";
+const CHECK_URL = "https://api.example.com/orders/1234";
 const HASH = "c".repeat(64);
 
 type Kind = "http.request" | "notion.update_page" | "cms.publish_post";
@@ -226,7 +226,11 @@ describePg("the publication route against the public page (attack, real Postgres
       postId = flow.post_id;
       body = { workflow_id: flow.workflow_id, title: "Title", content: "Body", expires_at };
     } else if (kind === "http.request") {
-      const verification = { check: "http_check", url: CHECK_URL, expect: { status: 200 } };
+      const verification = {
+        check: "http_check",
+        url: CHECK_URL,
+        expect: { status: 200, body_contains: "1234" },
+      };
       const url = "https://api.example.com/v1/orders";
       const payload = { method: "POST", url, summary: "Create order", verification };
       body = { type: kind, payload, estimate, expires_at };
@@ -293,8 +297,12 @@ describePg("the publication route against the public page (attack, real Postgres
             url: CHECK_URL,
             final_url: CHECK_URL,
             http_status: variant === "fail" ? 404 : 200,
-            expected: { status: 200 },
-            checks: { status: variant !== "fail", body_contains: null, body_sha256: null },
+            expected: { status: 200, body_contains: true, body_sha256: false },
+            checks: {
+              status: variant !== "fail",
+              body_contains: variant === "fail" ? null : true,
+              body_sha256: null,
+            },
             error: null,
           },
         };

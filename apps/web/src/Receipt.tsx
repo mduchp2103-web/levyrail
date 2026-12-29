@@ -1,6 +1,13 @@
+import { receiptOutcome } from "./receipt-outcome.js";
+import { Status, VERDICT } from "./v3/parts.js";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createApiClient, isDefiniteRefusal, type ApiClient } from "./api.js";
 import { ConnectorRead } from "./ConnectorRead.js";
+import { Confirmations } from "./Confirmations.js";
+import type { ConfirmationsApi } from "./confirmations.js";
+import { EvidencePackButton } from "./EvidencePackButton.js";
+import type { PackApi } from "./evidence-pack.js";
+import { PageHeader } from "./ui/PageHeader.js";
 import { CostTable } from "./CostTable.js";
 import {
   approverLabel,
@@ -48,9 +55,20 @@ function receiptTargetRows(
   approved: boolean,
 ): readonly (readonly [string, string])[] {
   const rows = targetRows(target, content, approved);
-  const [site, post, draft] = rows;
-  return rows.length === 3 && site?.[0] === "Site" && post !== undefined && draft !== undefined
-    ? [["Target", `site ${site[1]}, post ${post[1]}, draft version ${draft[1]}`]]
+  // R10-F2: a site with a public host gives "Site" (the host) and "Site id"; without one, "Site
+  // id" alone, so a UUID is never shown as the site's name. One line either way.
+  const hosted = rows[0]?.[0] === "Site" && rows[1]?.[0] === "Site id";
+  const [post, draft] = hosted ? [rows[2], rows[3]] : [rows[1], rows[2]];
+  const name = hosted
+    ? `${rows[0]?.[1]} (id ${rows[1]?.[1]})`
+    : rows[0]?.[0] === "Site id"
+      ? `id ${rows[0][1]}`
+      : undefined;
+  return name !== undefined &&
+    rows.length === (hosted ? 4 : 3) &&
+    post?.[0] === "Post" &&
+    draft?.[0] === "Draft version"
+    ? [["Target", `site ${name}, post ${post[1]}, draft version ${draft[1]}`]]
     : rows;
 }
 
@@ -88,6 +106,27 @@ function DelegatedParts({ execution }: { execution: object }) {
   );
 }
 
+/** The newest version among the receipt's signatures: the one this page shows signed. */
+function newestSignedVersion(signatures: unknown): number | null {
+  if (!Array.isArray(signatures)) return null;
+  const versions = signatures.flatMap((s: unknown) => {
+    const v =
+      typeof s === "object" && s !== null
+        ? (s as { receipt_version?: unknown }).receipt_version
+        : undefined;
+    return typeof v === "number" && Number.isInteger(v) ? [v] : [];
+  });
+  return versions.length === 0 ? null : Math.max(...versions);
+}
+
+/** The confirmations client, when the page was given all four of its calls. */
+function confirmationsOf(api: Partial<ConfirmationsApi>): ConfirmationsApi | undefined {
+  const { listConfirmations, confirmAsAgency, withdrawConfirmation, requestConfirmationLink } = api;
+  return listConfirmations && confirmAsAgency && withdrawConfirmation && requestConfirmationLink
+    ? { listConfirmations, confirmAsAgency, withdrawConfirmation, requestConfirmationLink }
+    : undefined;
+}
+
 /**
  * Private receipt (spec LEV-005 §3.1): authorization, execution, verification and cost are four
  * separate sections and none is derived from another. The four cost values are four columns.
@@ -97,8 +136,9 @@ export function ReceiptPage({
   id,
   signatureCheck,
   keysClient,
+  pack,
 }: {
-  api: Pick<LevyrailApi, "getActionReceipt"> & Partial<PublicationApi>;
+  api: Pick<LevyrailApi, "getActionReceipt"> & Partial<PublicationApi> & Partial<ConfirmationsApi>;
   id: string;
   /**
    * The verifier of ADR-018 §6 and the issuer it must accept, as on the public receipt. Without
@@ -111,6 +151,13 @@ export function ReceiptPage({
    * without this session's tag, which the keys file (not under /v1) never carries.
    */
   keysClient?: ApiClient | undefined;
+  /**
+   * The evidence pack download (ADR-034 §4.1), served with the dashboard (no build flag, ops #5
+   * 8081071564). It sits in the page's top actions row next to the title, as on `/v` and `/r`
+   * (C12, ops 8049865776): the pack is the receipt's own export, whether or not anyone has
+   * confirmed it. Left out (tests), the page keeps its plain title.
+   */
+  pack?: PackApi | undefined;
 }) {
   const anonymousKeys = useMemo(
     () => createApiClient((url, init) => fetch(url, { ...init, credentials: "omit" })),
@@ -183,18 +230,39 @@ export function ReceiptPage({
     level,
     verifiedHolds(execution.status, verification.status, results, erasedAt),
   );
+  const verdict = receiptOutcome({
+    authorization: authorization.status,
+    execution: execution.status,
+    verification: verification.status,
+    results,
+    level,
+    erasedAt,
+  });
   const signature = unsignedVerdict(receipt.signatures, receipt.unsigned_reason);
   // A sandbox receipt cannot be made public (ADR-014 §2.6): its note says so, no button.
   const setPublication = isSandboxFlag(receipt.sandbox) ? undefined : api.setPublication;
+  const confirmations = confirmationsOf(api);
   return (
     <article>
-      <h1>Receipt</h1>
-      <p className="receipt-meta">
-        {receipt.type}
-        {isSandboxFlag(receipt.sandbox) && ` · ${SANDBOX}`} · action {receipt.action_id} · snapshot{" "}
-        {receipt.snapshot.hash}
-        {erasedAt !== null && " (kept as a record, no longer recomputable)"}
-      </p>
+      {pack === undefined ? (
+        <h1>Receipt</h1>
+      ) : (
+        <PageHeader
+          title="Receipt"
+          actions={
+            <EvidencePackButton pack={pack} target={{ kind: "action", id: receipt.action_id }} />
+          }
+        />
+      )}
+      {verdict !== null && (
+        // Web v3: the verdict first, with the sentence of its evidence (C12's receipt.html item 1).
+        <p className="receipt-verdict" data-testid="receipt-verdict">
+          <Status tone={VERDICT[verdict.key]?.tone ?? "neutral"}>
+            {VERDICT[verdict.key]?.word ?? verdict.key}
+          </Status>
+          {verdict.sentence !== null && <> {verdict.sentence}</>}
+        </p>
+      )}
       {isSandboxFlag(receipt.sandbox) && <SandboxNote />}
       {erasedAt !== null && (
         <p role="note">
@@ -220,24 +288,6 @@ export function ReceiptPage({
           </Fragment>
         ))}
       </dl>
-
-      {signature !== null && <SignatureNote verdict={signature} />}
-      {/* The receipt as the API answered it (kept unchanged in state): the verifier checks it. A
-          sandbox action is never signed (ADR-018 §7, spec §6.6d), and `sandbox` is not in the
-          signed payload, so signatures on one do not check out whatever the verifier says. */}
-      {signatureCheck !== undefined &&
-        Array.isArray(receipt.signatures) &&
-        receipt.signatures.length > 0 &&
-        (isSandboxFlag(receipt.sandbox) ? (
-          <SignatureNote verdict={{ kind: "does_not_check_out" }} />
-        ) : (
-          <ReceiptSignature
-            client={keysClient ?? anonymousKeys}
-            receipt={receipt}
-            check={signatureCheck}
-            anchors={anchorsOf(receipt)}
-          />
-        ))}
 
       <div
         className={`receipt-layout${setPublication === undefined ? "" : " receipt-layout--side"}`}
@@ -353,6 +403,19 @@ export function ReceiptPage({
               </ul>
             )}
           </section>
+          {/* ADR-034 §3: after Verification, before Events (C12's visuals). Only a verified, signed
+              receipt can be confirmed; a sandbox one is never signed. */}
+          {confirmations !== undefined &&
+            !isSandboxFlag(receipt.sandbox) &&
+            verificationShown === "VERIFIED" &&
+            Array.isArray(receipt.signatures) &&
+            receipt.signatures.length > 0 && (
+              <Confirmations
+                api={confirmations}
+                actionId={receipt.action_id}
+                currentVersion={newestSignedVersion(receipt.signatures)}
+              />
+            )}
         </div>
         {/* The side panel of redesign spec v1, only when it has something to hold: the public
             link. Cost and Events run the full width under it: the four cost values stay one
@@ -385,6 +448,33 @@ export function ReceiptPage({
           )}
         </section>
       </div>
+      {/* Web v3: the ids, hashes and signature in one card at the end (C12's receipt.html item 5). */}
+      <section aria-label="Ids and signature" className="lr-card receipt-card receipt-ids">
+        <h2>Ids and signature</h2>
+        <p className="receipt-meta">
+          {receipt.type}
+          {isSandboxFlag(receipt.sandbox) && ` · ${SANDBOX}`} · action {receipt.action_id} ·
+          snapshot {receipt.snapshot.hash}
+          {erasedAt !== null && " (kept as a record, no longer recomputable)"}
+        </p>
+        {signature !== null && <SignatureNote verdict={signature} />}
+        {/* The receipt as the API answered it (kept unchanged in state): the verifier checks it. A
+            sandbox action is never signed (ADR-018 §7, spec §6.6d), and `sandbox` is not in the
+            signed payload, so signatures on one do not check out whatever the verifier says. */}
+        {signatureCheck !== undefined &&
+          Array.isArray(receipt.signatures) &&
+          receipt.signatures.length > 0 &&
+          (isSandboxFlag(receipt.sandbox) ? (
+            <SignatureNote verdict={{ kind: "does_not_check_out" }} />
+          ) : (
+            <ReceiptSignature
+              client={keysClient ?? anonymousKeys}
+              receipt={receipt}
+              check={signatureCheck}
+              anchors={anchorsOf(receipt)}
+            />
+          ))}
+      </section>
       <p>
         <Link className="go" back to={`/actions/${encodeURIComponent(receipt.action_id)}`}>
           Back to the action

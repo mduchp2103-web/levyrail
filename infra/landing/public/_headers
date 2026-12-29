@@ -7,6 +7,7 @@
   Referrer-Policy: strict-origin-when-cross-origin
   Strict-Transport-Security: max-age=31536000
   Permissions-Policy: camera=(), microphone=(), geolocation=(), interest-cohort=()
+  Speculation-Rules: "/speculation.json"
 
 # Preview and branch deployments on *.pages.dev are not for search engines.
 https://:project.pages.dev/*
@@ -16,6 +17,11 @@ https://:version.:project.pages.dev/*
 
 /styles.css
   Cache-Control: public, max-age=3600
+
+# Prefetch of same-origin pages on hover or touch (ops #5 8087060104 point 4): prefetch only,
+# moderate, never /early-access or /api/*. The CSP above is unchanged.
+/speculation.json
+  Content-Type: application/speculationrules+json
 
 # llms.txt names the founder in Vietnamese letters.
 /llms.txt

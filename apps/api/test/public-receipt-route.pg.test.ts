@@ -38,7 +38,7 @@ import { createApp } from "../src/index.js";
 import { PEPPER, call } from "./actions-harness.js";
 import { awaitSafeWindow } from "./auth/window-guard.js";
 
-const CHECK_URL = "https://shop.example.com/orders/1234";
+const CHECK_URL = "https://api.example.com/orders/1234";
 const path = (id: string) => `/public/receipts/${encodeURIComponent(id)}`;
 const mint = () => randomBytes(16).toString("base64url");
 
@@ -108,7 +108,11 @@ describePg("GET /public/receipts/{public_id} (ADR-005 §2.11, real Postgres)", (
           method: "POST",
           url: "https://api.example.com/v1/orders",
           summary: `Create order of ${t.org}`,
-          verification: { check: "http_check", url: CHECK_URL, expect: { status: 200 } },
+          verification: {
+            check: "http_check",
+            url: CHECK_URL,
+            expect: { status: 200, body_contains: "1234" },
+          },
         },
         estimate: { amount_micros: "1000", currency: "USD" },
         expires_at: new Date(Date.now() + 3_600_000).toISOString(),
@@ -173,8 +177,8 @@ describePg("GET /public/receipts/{public_id} (ADR-005 §2.11, real Postgres)", (
             http_status: 200,
             body_bytes: 10,
             body_sha256: hex(`body:${actionId}`),
-            expected: { status: 200 },
-            checks: { status: true, body_contains: null, body_sha256: null },
+            expected: { status: 200, body_contains: true, body_sha256: false },
+            checks: { status: true, body_contains: true, body_sha256: null },
             error: null,
           },
           checkedAt: T0,

@@ -260,17 +260,18 @@ A role just below each minimum gets `403 insufficient_role` (test 11).
 **The answers the routes give** (amended 25/12/2026, the signing amendment; the contract is
 `packages/contracts/src/api/confirmations.ts`):
 
-| Case                                                                                                                           | Answer                                     |
-| ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------ |
-| A person with the client-org role who is not the agency (above)                                                                | `403 not_agency_member`                    |
-| `{ "as": "agency" }`, or a request while the client has no active confirmation, on a receipt that is not `VERIFIED` and signed | `409 not_confirmable`                      |
-| `{ "as": "agency" }` while an agency confirmation of the receipt is active                                                     | `409 already_confirmed`                    |
-| `withdraws` names no active agency confirmation of this receipt                                                                | `409 not_withdrawable`                     |
-| A request while the client org has no checked address                                                                          | `409 confirmation_email_unchecked`         |
-| A request while one is open for the receipt                                                                                    | `409 confirmation_request_open`            |
-| More than 20 requests per org in an hour                                                                                       | `429 rate_limited`                         |
-| A `PUT` of the address over 5 code e-mails per client org, or 3 per address, in an hour                                        | `429 rate_limited`                         |
-| A wrong code, a code after 30 minutes, or a sixth attempt (`check`)                                                            | `409 code_invalid`, the same body for each |
+| Case                                                                                                                                                  | Answer                                     |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| A person with the client-org role who is not the agency (above)                                                                                       | `403 not_agency_member`                    |
+| `{ "as": "agency" }`, or a request while the client has no active confirmation, on a receipt that is not `VERIFIED` and signed                        | `409 not_confirmable`                      |
+| `{ "as": "agency" }` while an agency confirmation of the receipt is active                                                                            | `409 already_confirmed`                    |
+| `withdraws` names no active agency confirmation of this receipt                                                                                       | `409 not_withdrawable`                     |
+| `{ "as": "agency" }` for a version confirmed ten times, or in a client org with 1,000 agency confirmations, in the last 24 hours (amended 28/12/2026) | `429 rate_limited`                         |
+| A request while the client org has no checked address                                                                                                 | `409 confirmation_email_unchecked`         |
+| A request while one is open for the receipt                                                                                                           | `409 confirmation_request_open`            |
+| More than 20 requests per org in an hour                                                                                                              | `429 rate_limited`                         |
+| A `PUT` of the address over 5 code e-mails per client org, or 3 per address, in an hour                                                               | `429 rate_limited`                         |
+| A wrong code, a code after 30 minutes, or a sixth attempt (`check`)                                                                                   | `409 code_invalid`, the same body for each |
 
 - **Order of the checks** (spec §6.3b: credential → lock → `session_changed` → CSRF → limits →
   scope → role → body → route): `insufficient_role`, then `not_agency_member`, both before the
@@ -280,6 +281,9 @@ A role just below each minimum gets `403 insufficient_role` (test 11).
   (as `not_account_holder`, spec §6.3a).
 - `code_invalid` is a `409`, not a `422`, because one body serves the three cases, so it never tells
   a wrong code from an expired or exhausted one.
+- **At most ten agency confirmations of one version, and 1,000 of one client org, in 24 hours**
+  (amended 28/12/2026): each row is signed and is a leaf of the daily anchor, whose size limit all
+  orgs share. A withdrawal is never refused for it. `Retry-After` is 86400: late, but never early.
 - **At most one active confirmation per receipt and side,** in any version. A withdrawal is never
   refused for the receipt's state: `not_confirmable` gates only what would confirm (§3.3, "Who may
   withdraw").
@@ -326,8 +330,7 @@ rule, and no confirmation builder can copy it.
      again, up to five attempts. Apart from a change of the address (above), only these void a
      request (amended 25/12/2026): a provable permanent failure (the provider refused the address,
      or a fifth attempt that provably sent nothing), or, before anything is sent, a locked client
-     org (`org_locked`) or a client org with no agency any more (no agency or account name to
-     show). The agency can then ask again.
+     org (`org_locked`) or a client org with no agency any more (no name to show). The agency can then ask again.
    - **Its form:** the 16 random bytes in base64url without padding, 22 characters. The stored hash
      is the SHA-256 of those 22 ASCII characters, so the API hashes what the page sends and C1's
      functions compare hashes only.
@@ -385,9 +388,10 @@ rule, and no confirmation builder can copy it.
 - The public receipt (`GET /public/receipts/{public_id}`, a published action receipt) gains the same
   list as `confirmations`, since publishing shows them (§4.1). A verification's public page (ADR-032 §3.6a)
   does not show it yet; that needs its own amendment.
-- **A public receipt with `signatures: []`** (`host_private`, ADR-037 §4) lists each confirmation's
-  `as`, `confirmed_at` and state only, with no JWS and no anchor entry: a confirmation's JWS holds
-  `receipt_payload_sha256`, a hash of the payload that names the owner's host. Its public pack has
+- **A public receipt that does not show its host** (a connector receipt with no `target`;
+  `host_private`, ADR-037 §4, is one) lists each confirmation's `as`, `confirmed_at` and state
+  only, with no JWS and no anchor entry: a confirmation's JWS holds `receipt_payload_sha256`, a
+  hash of the payload that names the owner's host. Its public pack has
   no `confirmations/` file for the same reason.
 
 **What the link page shows,** its own allowlist, since the link page is not the public page and the
@@ -399,6 +403,13 @@ receipt need not be published:
   `client_confirmed_version` is set, else the current one. Either way it is `VERIFIED` and signed;
 - the agency's display name;
 - `client_confirmed_version` (step 5).
+
+**The agency's display name** (amended 26/12/2026), in the e-mail and on the page: the name the
+agency chose for this client's reports (`report_branding`), else "An agency that uses Levyrail", as
+long as the client org has an agency. The account's name is never shown: sign-up makes it from the
+person's e-mail address, and the client is a third party to that person.
+A name that reads like a link, an address or a phone number, or that shows no visible character, is
+withheld in both places and reads "An agency that uses Levyrail" too.
 
 It never shows the payload, cost, policy, ids of users, agents or keys, or the address.
 
@@ -536,7 +547,7 @@ No name, address, user id or org id is in it (ADR-018 §2).
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ----------------------------------- |
 | `manifest.json`, `manifest.jws`             | The manifest (below) and its signature                                                                                                            | yes     | yes                                 |
 | `README.txt`                                | How to check each file: the open verifiers' commands and the DSS steps (§4.4)                                                                     | yes     | yes                                 |
-| `receipt.json`                              | The receipt as the API returns it: private, or as `GET /public/receipts/{id}`                                                                     | yes     | yes                                 |
+| `receipt.json`                              | The receipt as the API returns it: private (without `public` and `public_id`), or as `GET /public/receipts/{id}`                                  | yes     | yes                                 |
 | `receipt.jws`                               | Each signature of the receipt, one per line                                                                                                       | yes     | yes                                 |
 | `jwks.json`                                 | Every public key that a JWS in the pack names, retired ones included, with its status as served (ADR-018 §5)                                      | yes     | yes                                 |
 | `anchors/<period>.json`                     | The `anchors[]` entries of every JWS in the pack whose leaf is in that period (ADR-023 §4.1)                                                      | yes     | yes                                 |
@@ -547,6 +558,9 @@ No name, address, user id or org id is in it (ADR-018 §2).
 | `rechecks/<id>/receipt.json`, `receipt.jws` | Each re-check's receipt and signatures; their anchors are in `anchors/`                                                                           | yes     | no (§2.6)                           |
 | `confirmations/<id>.jws`                    | Each confirmation and withdrawal (§3.3), its signatures one per line as in `receipt.jws` (a re-signing adds one); their anchors are in `anchors/` | yes     | yes (none for `host_private`, §3.2) |
 | `summary.pdf`                               | A readable copy (§4.3)                                                                                                                            | yes     | yes                                 |
+
+A verification's `public` and `public_id` (ADR-032 §3.6a) are left out of `receipt.json` (amended
+26/12/2026): they say whether its owner publishes it now, which can change after the pack is signed.
 
 **Two files: the list, and a signed statement over it.** ADR-018 §2 caps a signed payload at
 16 KiB, which holds only about 85 file entries. So the list is not signed itself:

@@ -234,6 +234,7 @@ describeLink("the client's confirmation of an action receipt, two tenants", () =
       for (const [name, value] of Object.entries({
         "the other client's address": y.client,
         "an address of a person": x.email,
+        "the local part of that address": x.email.split("@")[0] ?? x.email,
         "the agent key": x.key,
         "the org": x.session.org,
         "the other org": y.session.org,
@@ -265,8 +266,21 @@ describeLink("the client's confirmation of an action receipt, two tenants", () =
     });
     expect(first.text.includes(b.session.org) || first.text.includes(a.session.org)).toBe(false);
     expect(first.text.includes(a.client) || first.text.includes(b.client)).toBe(false);
-    const seenB = json(await view(need(b.token))) as { agency_display_name: string };
-    expect(seenB.agency_display_name).not.toBe(body.agency_display_name);
+    // Neither agency has a branding name, so the client reads the fixed fallback, and never a name made
+    // from the agency's own address (its local part, or "<local part>'s account").
+    const viewB = await view(need(b.token));
+    const seenB = json(viewB) as { agency_display_name: string };
+    expect([body.agency_display_name, seenB.agency_display_name]).toEqual([
+      "An agency that uses Levyrail",
+      "An agency that uses Levyrail",
+    ]);
+    // Neither view holds a part of either agency's address.
+    for (const seen of [first, viewB])
+      for (const x of [a, b]) {
+        const local = x.email.split("@")[0] ?? "";
+        expect(local.length, "the address has a local part").toBeGreaterThan(3);
+        expect(seen.text.includes(local), "the agency's address part in a view").toBe(false);
+      }
     expect((await view(need(a.token))).status).toBe(200);
     expect((await list(a)).data).toHaveLength(0);
     // A token that opens nothing: unknown, short, long, of another case, with a space. One answer, byte for byte.

@@ -22,6 +22,7 @@ import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import { CMS_TYPE, isProjectedCheck } from "../public-receipt.js";
 import { checkBody, notFound, readBounded } from "./actions.js";
+import { databaseBusy } from "./database-busy.js";
 import { signedInGate } from "./signed-in.js";
 
 const MAX_BODY = 1024;
@@ -126,6 +127,9 @@ export function registerPublicationRoute(app: Hono<Env>, deps: ApiDeps): void {
           return problemResponse(c, "sandbox_receipt_not_public");
         if (e.code === "not_publishable") return problemResponse(c, "not_publishable");
       }
+      // The function takes the action's row `FOR UPDATE` (0097): nothing was written.
+      if (databaseBusy(e))
+        return problemResponse(c, "service_unavailable", {}, { "Retry-After": "1" });
       throw e;
     }
   });

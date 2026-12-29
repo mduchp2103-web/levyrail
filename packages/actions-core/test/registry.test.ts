@@ -175,8 +175,8 @@ describe("effectiveCapabilities", () => {
       ...plain,
       verification: {
         check: "http_check",
-        url: "https://shop.example.com/o/1",
-        expect: { status: 200 },
+        url: "https://api.example.com/o/1",
+        expect: { status: 200, body_contains: "done" },
       },
     });
     expect(effectiveCapabilities(httpRequestAdapter, withCheck)).toEqual({

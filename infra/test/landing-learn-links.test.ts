@@ -55,8 +55,11 @@ describe("C5 pages link the C6 guides from the footer", () => {
   });
 
   it("the footer grid has a track for every column, so Learn stays on the first row on desktop", () => {
-    const rule = /\nfooter \.wrap \{([^}]*)\}/.exec(read("styles.css"))?.[1] ?? "";
-    const tracks = /grid-template-columns:\s*([^;]+);/.exec(rule)?.[1]?.trim().split(/\s+/) ?? [];
-    expect(tracks).toHaveLength(4);
+    // six columns from 1024px (home v2 footer, rule 9 8086646746)
+    const desktop =
+      /\n@media \(min-width: 1024px\) \{\s*footer \.f-cols \{([^}]*)\}/.exec(
+        read("styles.css"),
+      )?.[1] ?? "";
+    expect(desktop).toMatch(/grid-template-columns:\s*repeat\(6, minmax\(0, 1fr\)\);/);
   });
 });

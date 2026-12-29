@@ -80,6 +80,85 @@ function amountField(payload: Readonly<Record<string, unknown>>): MessageField |
   return shown === null ? null : { label: "Amount", value: shown, code: true };
 }
 
+const HEX64 = /^[0-9a-f]{64}$/;
+const CHECK_SHOWN_MAX = 2400;
+
+/** Characters a chat renderer writes for a text: `&` is escaped as `&amp;` in Slack and Telegram. */
+const chatLength = (t: string): number => t.length + 4 * (t.split("&").length - 1);
+
+/** ADR-006 A1 §7.2 item 1: the host name, case folded by the parser, without one trailing dot. */
+const hostName = (u: string): string => new URL(u).hostname.replace(/\.$/, "");
+
+/**
+ * The `http_check` an agent declared for an `http.request` (ADR-006 A1 §7.2 item 4). `[]` when none
+ * is declared; `null` when one is declared but cannot be shown whole (then the message has no
+ * buttons and the approval stays on the dashboard). A check that cannot verify the action is shown
+ * with the reason: another host than the action's, or no content compared.
+ */
+function checkFields(v: unknown, actionUrl: string): MessageField[] | null {
+  if (v === undefined) return [];
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return null;
+  const c = v as Record<string, unknown>;
+  const e = c["expect"];
+  if (c["check"] !== "http_check" || typeof e !== "object" || e === null || Array.isArray(e))
+    return null;
+  const x = e as Record<string, unknown>;
+  const url = c["url"];
+  if (typeof url !== "string" || !SHOWABLE_URL.test(url) || UNSHOWABLE_IN_URL.test(url))
+    return null;
+  if (/[?#]/.test(url)) return null;
+  const status = x["status"];
+  if (typeof status !== "number" || !Number.isInteger(status) || status < 200 || status > 299)
+    return null;
+  const contains = x["body_contains"];
+  if (
+    contains !== undefined &&
+    (typeof contains !== "string" ||
+      !/^[\x20-\x7E]{1,256}$/.test(contains) ||
+      UNSHOWABLE_IN_URL.test(contains))
+  )
+    return null;
+  const sha = x["body_sha256"];
+  if (sha !== undefined && (typeof sha !== "string" || !HEX64.test(sha))) return null;
+  // one chat message holds at most 3000 characters in Slack and 4096 in Telegram: a check that would
+  // not fit next to the action's own URL is not shown, so there are no buttons (never a message the
+  // provider refuses, and never a part of the check cut off)
+  // (counted as the renderers write it: an `&` takes 5 characters, `&amp;`)
+  const shownLength =
+    chatLength(actionUrl) +
+    chatLength(url) +
+    (typeof contains === "string" ? chatLength(contains) : 0);
+  if (shownLength > CHECK_SHOWN_MAX) return null;
+  let sameHost: boolean;
+  try {
+    sameHost = hostName(url) === hostName(actionUrl);
+  } catch {
+    return null;
+  }
+  const reasons = [
+    ...(sameHost ? [] : ["it does not read the action's own host"]),
+    ...(contains === undefined && sha === undefined ? ["it compares no content"] : []),
+  ];
+  const expects = [
+    `status ${status}`,
+    ...(typeof contains === "string" ? [`body contains "${contains}"`] : []),
+    ...(typeof sha === "string" ? [`body sha256 ${sha}`] : []),
+  ];
+  return [
+    { label: "Check URL", value: url, code: true },
+    { label: "Check expects", value: expects.join("; "), code: true },
+    ...(reasons.length === 0
+      ? []
+      : [
+          {
+            label: "About this check",
+            value: `This check cannot verify the action: ${reasons.join("; ")}.`,
+            code: false,
+          },
+        ]),
+  ];
+}
+
 /** `null` means: not every decisive field can be shown in full, so no buttons. */
 function decisiveFields(
   type: string,
@@ -102,8 +181,10 @@ function decisiveFields(
     if (url === null || !SHOWABLE_URL.test(url) || UNSHOWABLE_IN_URL.test(url) || /[?#]/.test(url))
       return null;
     const bound = p["body_sha256"];
-    if (bound !== undefined && (typeof bound !== "string" || !/^[0-9a-f]{64}$/.test(bound)))
-      return null;
+    if (bound !== undefined && (typeof bound !== "string" || !HEX64.test(bound))) return null;
+    // ADR-006 A1 §7.2 item 4: the declared check is shown, whole, or there are no buttons
+    const checked = checkFields(p["verification"], url);
+    if (checked === null) return null;
     return [
       { label: "Method", value: method, code: true },
       { label: "URL", value: url, code: true },
@@ -112,6 +193,7 @@ function decisiveFields(
         value: typeof bound === "string" ? `yes (${bound.slice(0, 8)}…)` : "no",
         code: false,
       },
+      ...checked,
     ];
   }
   if (type === "stripe.refund") {
@@ -149,15 +231,29 @@ function decisiveFields(
   return null;
 }
 
+const SLACK_SECTION_MAX = 3000;
+
+/** The fields as Slack writes them (`slack.ts`): a line each, `&`, `<` and `>` escaped (F14-20). */
+const sectionLength = (title: string, fields: readonly MessageField[]): number =>
+  fields.reduce(
+    (n, f) =>
+      n +
+      1 +
+      `*${f.label}:* `.length +
+      (f.code ? 2 : 0) +
+      f.value.replace(/&/g, "&amp;").replace(/[<>]/g, "&lt;").length,
+    `*${title}*`.length,
+  );
+
 export function buildApprovalMessage(input: ApprovalMessageInput): ApprovalMessage {
   if (!PROMPT_ID.test(input.promptId)) throw new RangeError("promptId must be a lower-case uuid");
   if (!/^https:\/\/[^\s]+$/.test(input.dashboardUrl))
     throw new RangeError("dashboardUrl must be an absolute https URL");
   const type = TYPE.test(input.actionType) ? input.actionType : "(unknown type)";
-  const decisive = input.ended === undefined ? decisiveFields(type, input.payload) : null;
   const estimate = formatMicros(input.estimate.amount_micros, input.estimate.currency);
   const expires = Date.parse(input.expiresAt);
-  const fields: MessageField[] = [
+  const title = input.ended === undefined ? "Approval needed" : "Approval closed";
+  const common: MessageField[] = [
     { label: "Action", value: type, code: true },
     // the agent's own text: shown as code so no chat app links it or reads it as formatting
     { label: "Agent", value: cleanText(input.agentName, 80) || "(unnamed)", code: true },
@@ -168,18 +264,25 @@ export function buildApprovalMessage(input: ApprovalMessageInput): ApprovalMessa
       value: Number.isNaN(expires) ? "unknown" : new Date(expires).toISOString(),
       code: false,
     },
-    ...(decisive ?? []),
-    // founder, 6/12 (D1): a limit set on chat approval checks the DECLARED estimate, nothing else
-    ...(decisive !== null && input.ended === undefined
-      ? [{ label: "Chat limit", value: "checks the declared estimate only", code: false }]
-      : []),
   ];
+  const shown = input.ended === undefined ? decisiveFields(type, input.payload) : null;
+  // founder, 6/12 (D1): a limit set on chat approval checks the DECLARED estimate, nothing else
+  const whole: MessageField[] | null =
+    shown === null
+      ? null
+      : [
+          ...common,
+          ...shown,
+          { label: "Chat limit", value: "checks the declared estimate only", code: false },
+        ];
+  // A message the provider would refuse is not built: no buttons, read it in the dashboard.
+  const buttons = whole !== null && sectionLength(title, whole) <= SLACK_SECTION_MAX;
   const summary = input.summary === null ? null : cleanText(input.summary, SUMMARY_MAX) || null;
   return {
     promptId: input.promptId,
-    buttons: decisive !== null && input.ended === undefined,
-    title: input.ended === undefined ? "Approval needed" : "Approval closed",
-    fields,
+    buttons,
+    title,
+    fields: buttons ? whole : common,
     summary,
     dashboardUrl: input.dashboardUrl,
     ended: input.ended ?? null,

@@ -343,6 +343,8 @@ export function ConfirmRoute({ client }: { client: ApiClient }) {
   const [token, setToken] = useState(() => takeToken());
   const api = useMemo(() => createConfirmLinkApi(client), [client]);
   useEffect(() => {
+    // A second link opened while the first confirm is in flight drops that answer, an unknown
+    // outcome included: nothing is resent, and opening the first link again shows its state.
     const onHash = () => {
       if (window.location.hash.length > 1) setToken(takeToken());
     };

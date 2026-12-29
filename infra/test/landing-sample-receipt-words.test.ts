@@ -13,23 +13,23 @@ const text = (s: string) =>
     .replace(/\s+/g, " ")
     .trim();
 const html = read("infra/landing/public/index.html");
-const demo = /<figure class="proof-demo"[\s\S]*?<\/figure>/.exec(html)?.[0] ?? "";
+const demo = /<figure class="proof-demo[\s\S]*?<\/figure>/.exec(html)?.[0] ?? "";
 
 describe("home page: the MISMATCH sample uses the receipt's own words", () => {
   it("names what differed, as the receipt page does, and shows no value", () => {
-    const two = text(/<ol class="pd-round pd-r2"[\s\S]*?<\/ol>/.exec(demo)?.[0] ?? "");
+    const two = text(
+      [...demo.matchAll(/class="[^"]*v-mis[^"]*">([^<]*)</g)].map((m) => m[1]).join(" "),
+    );
     expect(two).toContain("The receipt names what differed.");
-    expect(two).toContain("Receipt What differed: the properties.");
+    expect(two).toContain("What differed: the properties.");
     expect(text(html)).not.toMatch(/Expected: Status|Found: Status/);
     const page = read("apps/web/src/VerificationPage.tsx");
     expect(page).toContain("`What differed: ${words}.`");
     expect(page).toContain('properties: "the properties"');
   });
 
-  it("the hero receipt names who asked as the receipt does: by kind, not by a key's name", () => {
-    const hero = text(/<figure class="receipt"[\s\S]*?<\/figure>/.exec(html)?.[0] ?? "");
-    expect(hero).toContain("Asked by an agent");
-    expect(hero).not.toContain("content agent");
+  it("no sample names who asked by a key's name; the receipt names them by kind", () => {
+    expect(text(html)).not.toContain("content agent");
     expect(read("apps/web/src/Receipt.tsx")).toContain("{e.actor.kind}");
   });
 });

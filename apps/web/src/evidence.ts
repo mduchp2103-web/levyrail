@@ -6,8 +6,12 @@
 export const NOT_REPORTED = "not reported";
 
 const EVIDENCE: Readonly<Record<string, string>> = {
-  verified: "Verified: Levyrail read the result itself and stored the evidence",
-  observed: "Observed: Levyrail saw the outcome of its own call; no independent check",
+  // R4-3 (ADR-006 A1 item 5, C9's words): a same-host read finds the declared content; it does
+  // not prove that this request made it. "Observed" may come from a reconcile read too.
+  verified:
+    "Verified: Levyrail read the target itself, found what was declared, and stored the evidence",
+  observed:
+    "Observed: Levyrail saw a sign of the outcome (the answer to its own call, or a read of the target); not an independent check",
   self_reported: "Self-reported by the customer: not checked by Levyrail",
 };
 

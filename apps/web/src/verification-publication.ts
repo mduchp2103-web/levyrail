@@ -1,5 +1,5 @@
 /**
- * Publication of a verification (planned, not yet in the contract): `POST
+ * Publication of a verification (ADR-032 §3.6a, api-spec §6.6k): `POST
  * /v1/verifications/{id}/publication`, session only, CSRF from the client. As the receipt's
  * publication (publication.ts): the body is `{ public }` and nothing else, so which org and user is
  * never a parameter (hard rule 2). A 200 that is not exactly a publication of this verification is
@@ -7,10 +7,6 @@
  */
 import { ApiProblem, type ApiClient } from "./api.js";
 import { fillPath } from "./levyrail-api.js";
-
-/** The route is planned (no OpenAPI entry yet): nothing asks it unless the build flag is "1". */
-export const verificationPublicationOn = (): boolean =>
-  import.meta.env.VITE_PUBLIC_VERIFICATIONS === "1";
 
 export interface VerificationPublication {
   readonly verification_id: string;

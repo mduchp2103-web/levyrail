@@ -42,6 +42,10 @@ services:
     envVars:
       - key: LEVYRAIL_ENV
         value: production
+      # Room for more name lookups at once (F13-22). Read at process start; typed by hand in Render
+      # (a Blueprint Sync is never run, see above).
+      - key: UV_THREADPOOL_SIZE
+        value: "16"
       # The runtime login role (member of levyrail_app only), created by levyrail-migrate:
       # postgres://levyrail_runtime:<LEVYRAIL_RUNTIME_ROLE_PASSWORD>@<internal host>:5432/levyrail
       - key: DATABASE_URL
@@ -107,10 +111,13 @@ services:
         sync: false
       - key: LEVYRAIL_COST_CURRENCY
         value: USD
-      # The mainnet switch for the on-chain x402 check (ADR-019a §3a.7): off (default) or on, read by the API
-      # (proposals on a mainnet network) and the worker (the check itself). The SAME value on levyrail-worker.
+      # The mainnet switch for the on-chain x402 check (ADR-019a §3a.7): off (default) or on. NO CODE READS IT YET
+      # (audit A4-4): the chain readers are on main as a library, but the API and the worker do not plan or run the
+      # x402 check yet, so on or off changes nothing today. Once that code ships it is read by the API (proposals on
+      # a mainnet network) and the worker (the check itself). The SAME value on levyrail-worker.
       # Turn it on by hand in the dashboard, Save only, then deploy a specific commit: staging from the day
-      # the chain code is on main (docs/runbook/x402-chain-sources.md §4), production in its own window.
+      # the API and worker code that reads this switch is on staging (docs/runbook/x402-chain-sources.md §4),
+      # production in its own window.
       - key: LEVYRAIL_X402_MAINNET
         value: "off"
       # The plan reservation route (ADR-022 §4, §6 item 3): off (default) answers 503. It is turned on by hand in
@@ -232,6 +239,10 @@ services:
     envVars:
       - key: LEVYRAIL_ENV
         value: production
+      # Room for more name lookups at once (F13-22). Read at process start; typed by hand in Render
+      # (a Blueprint Sync is never run, see above).
+      - key: UV_THREADPOOL_SIZE
+        value: "16"
       # The worker's own login role levyrail_worker_runtime (ADR-015 §2.4), same host and database as the API's,
       # the password of LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD on levyrail-migrate. Until the release that has
       # migration B of ADR-015 it is still the API's runtime login; after it the worker refuses to start on that.
@@ -285,7 +296,7 @@ services:
       # a missing or wrong value stops the worker's start-up.
       - key: LEVYRAIL_APP_ORIGIN
         sync: false
-      # The same switch as on levyrail-api (ADR-019a §3a.7).
+      # The same switch as on levyrail-api (ADR-019a §3a.7); no code reads it yet (audit A4-4).
       - key: LEVYRAIL_X402_MAINNET
         value: "off"
       # The currency of the cost lines (ISO 4217, three capitals): the SAME value as on levyrail-api, so the two
@@ -470,6 +481,13 @@ services:
       # The name of that role, for the job's own checks and for roles-report (as for the auth login above).
       - key: LEVYRAIL_WORKER_RUNTIME_ROLE
         value: levyrail_worker_runtime
+      # The password of levyrail_owner_read_runtime, the login of the owner's page of totals (ADR-005 §18):
+      # another value than the three above, same rule. LEVYRAIL_OWNER_DATABASE_URL on the API carries
+      # it. Never set: the job makes no such login and passes, and the page stays off. Once a release has
+      # made the login, keep it set (or drop the role): roles-report refuses a member it does not expect. The
+      # page is switched off on the API (LEVYRAIL_OWNER_USER_ID), not here.
+      - key: LEVYRAIL_OWNER_READ_RUNTIME_ROLE_PASSWORD
+        sync: false
       - key: LEVYRAIL_SEED_DEMO
         value: "true"
       - key: LEVYRAIL_DEMO_BLOG_URL # the public demo blog, https://… (FOUNDER: domain and WordPress)
@@ -601,6 +619,11 @@ services:
     headers:
       # Defence in depth: whatever the API forgets to mark, nothing under /v1 is stored by a shared cache.
       - path: /v1/*
+        name: Cache-Control
+        value: no-store
+      # The client's confirmation page (ADR-034 §3.2): the view of one receipt, reached by a one-use link.
+      # The fragment holds the token and never reaches a server, but the page must not be stored either.
+      - path: /confirm
         name: Cache-Control
         value: no-store
       # Turnstile (ADR-005 §2.6) is the only third party: scripts and its frame only from Cloudflare.

@@ -113,12 +113,12 @@ describePg("the confirmations' anchor migrations on a database with rows (real P
           "select relname as t from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' order by 1",
         )
       ).rows.map((r) => r.t);
-      /** Each table's row count and a hash of its rows. */
+      /** Each table's row count and a hash of its rows, without the columns that later migrations add (#1401, ADR-038). */
       const contents = async () => {
         const out: Record<string, string> = {};
         for (const t of old) {
           const r = await adminPool.query<{ c: string }>(
-            `select count(*) || ' ' || coalesce(md5(string_agg(md5(t::text), '' order by md5(t::text))), '') as c from "${t}" t`,
+            `select count(*) || ' ' || coalesce(md5(string_agg(md5(j), '' order by md5(j))), '') as c from (select (to_jsonb(t) - ARRAY['untrusted_from','public_check_id','public_check_url','check_secret_sha256'])::text as j from "${t}" t) x`,
           );
           out[t] = r.rows[0]?.c ?? "";
         }

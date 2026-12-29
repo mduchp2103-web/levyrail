@@ -24,7 +24,10 @@ export interface FakeAction {
   /** Parts of the receipt the status does not carry; defaults are what a new action has. */
   readonly content?: unknown;
   readonly draftVersion?: string;
-  /** For an action without site and post: what its adapter names as the target, if anything. */
+  /**
+   * For an action without site and post: what its adapter names as the target, if anything. For a
+   * site's post: the site's public host, if the receipt names one.
+   */
   readonly target?: { readonly host?: string; readonly url?: string };
   readonly cost?: ActionReceipt["cost"];
   readonly results?: ActionReceipt["verification"]["results"];
@@ -207,6 +210,8 @@ export function createFakeApi(
             cms && s.site_id !== null && s.post_id !== null
               ? {
                   kind: "cms_post",
+                  // A site's public host, when the sample names one (R10-F2).
+                  ...(a.target?.host === undefined ? {} : { host: a.target.host }),
                   site_id: s.site_id,
                   post_id: s.post_id,
                   draft_version: a.draftVersion ?? "1",

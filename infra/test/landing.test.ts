@@ -131,9 +131,9 @@ describe("landing pages: structure", () => {
           continue;
         }
         expect(url, `${page}: ${url} leaves the site`).toMatch(
-          /^\/(?!\/)[a-z0-9/._-]*(#[a-z-]+)?$/,
+          /^\/(?!\/)[a-z0-9/._-]*(\?v=[0-9a-f]{10})?(#[a-z-]+)?$/,
         );
-        const [path = "", anchor] = url.split("#");
+        const [path = "", anchor] = url.replace(/\?v=[0-9a-f]{10}/, "").split("#");
         const file = target(path);
         expect(file, `${page}: ${url} has no file`).toBeDefined();
         if (anchor !== undefined && file !== undefined)
@@ -222,12 +222,14 @@ describe("landing pages: the early access form", () => {
     (page) => {
       const html = read(page);
       expect(html).toMatch(/<input\s+id="email"\s+name="email"\s+type="email"\s+required/);
-      expect(html).toMatch(/<textarea id="use" name="use" maxlength="1000"><\/textarea>/);
+      expect(html).toMatch(/<textarea id="use" name="use" maxlength="1000" rows="2"><\/textarea>/);
       expect(html).toMatch(
         /<input\s+id="consent"\s+name="consent"\s+type="checkbox"\s+value="yes"\s+required/,
       );
       // The site key is filled in by functions/_middleware.ts from the Pages environment.
-      expect(html).toContain(`<div class="cf-turnstile" data-sitekey="" data-language="en"></div>`);
+      expect(html).toContain(
+        `<div class="cf-turnstile" data-sitekey="" data-language="en" data-theme="light" data-size="flexible" data-action="early-access"></div>`,
+      );
       expect(html).toContain('href="/privacy#early-access"');
     },
   );
@@ -293,7 +295,7 @@ describe("landing pages: what the page may and may not say", () => {
   it("the home page carries the founder's slogan, the launch date, the one address and the footer", () => {
     const en = text(read("index.html"));
     expect(en).toContain("Trust your agents. Verify their work.");
-    expect(en).toContain("Approve before. Verify after.");
+    expect(en).toContain("Checked at the source. Approved when it matters.");
     expect(en).toContain("Launching January 2027");
     for (const page of pages) {
       expect(part(read(page), "footer"), page).not.toMatch(/run by|Warsaw|Poland/);
@@ -316,10 +318,15 @@ describe("landing pages: what the page may and may not say", () => {
 
   it("the demo is in two parts, names EuroVN, and every receipt is labelled an illustration", () => {
     const en = read("index.html");
-    expect(text(en)).toMatch(/EuroVN/);
-    expect(text(en)).toMatch(/WordPress/);
+    // the two-part demo moved to /how-it-works (rule 9 8086496547)
+    const how = read("how-it-works.html");
+    expect(text(how)).toMatch(/EuroVN/);
+    expect(text(how)).toMatch(/WordPress/);
     expect(en.match(/class="receipt"/g)?.length).toBe(
       en.match(/Illustration · sample data/g)?.length,
+    );
+    expect(how.match(/class="receipt"/g)?.length).toBe(
+      how.match(/Illustration · sample data/g)?.length,
     );
     for (const page of pages) expect(read(page), page).not.toMatch(/lr_(live|test)_/);
   });
@@ -328,14 +335,28 @@ describe("landing pages: what the page may and may not say", () => {
     for (const page of pages)
       expect(text(read(page)), page).not.toMatch(/each client a report|report of the agents/i);
     const t = text(read("index.html"));
-    expect(t).toMatch(/At launch: receipts anchored on Base\. Next: an EU time stamp \(eIDAS\)\./);
+    expect(t).toContain(
+      "Each day's signed receipts are sealed into one fingerprint on Base, a public blockchain. An EU time stamp on that fingerprint is coming soon.",
+    );
     expect(t).toMatch(/at launch/i);
+    // The present tense above is held by the Base card: tagged At launch and Illustration.
+    const proof = /<section id="proof"[\s\S]*?<\/section>/.exec(read("index.html"))?.[0] ?? "";
+    const base =
+      /<li class="[^"]*\bpf-card\b[^"]*">\s*<span class="flow-k">Base<\/span>[\s\S]*?<\/li>/.exec(
+        proof,
+      )?.[0];
+    expect(base).toBeDefined();
+    expect(base).toContain('<span class="tag">At launch</span>');
+    expect(base).toContain('<span class="tag">Illustration</span>');
+    expect(text(proof)).not.toMatch(/qualified|certified|compliant|token/i);
     expect(t).not.toMatch(/you copy one prompt/i);
     expect(t).not.toMatch(/show each client what was done/i);
     expect(t).not.toMatch(/No code needed/i);
     expect(read("index.html")).not.toMatch(/No code needed/i); // meta description and previews too
-    // Every "Works without code"-style claim on the page says when.
-    expect(t).toMatch(/Works without code Usually needs code Yes Varies Yes, at launch/);
+    // Every "Works without code"-style claim on the page says when (the table is on /compare).
+    expect(text(read("compare.html"))).toMatch(
+      /Works without code Usually needs code Yes Varies Yes, at launch/,
+    );
   });
 
   it("names no paid price and no percentage before the founder says so", () => {
@@ -528,7 +549,7 @@ describe("landing pages: what the page may and may not say", () => {
     const answers: [string, string][] = [
       [
         "What is Levyrail?",
-        "Levyrail is a control layer for AI agents. Before an agent takes a real action (publishing a post, issuing a refund, paying for an API), Levyrail checks it against your rules and, when needed, asks a person to approve. After the action, Levyrail checks the result itself where it can read it back, and issues a receipt that says whether the work was verified or only reported by the agent.",
+        "Levyrail is a control layer for AI agents. Before an agent takes a real action (publishing a post, issuing a refund, paying for an API), Levyrail checks it against your rules and, when needed, asks a person to approve. After the action, Levyrail reads the result at the source where it can and gives a verdict in a receipt: verified, or only reported by the agent.",
       ],
       [
         "Who is it for?",
@@ -536,11 +557,11 @@ describe("landing pages: what the page may and may not say", () => {
       ],
       [
         "How is it different from other agent approval tools?",
-        "Most tools stop at “approve before”. Levyrail also verifies after: where it can read the outcome back, it does so itself, and each receipt says whether the result was verified or only reported by the agent.",
+        "Most tools stop at “approve before”. Levyrail also checks after: it reads the result at the source where it can and gives a verdict in each receipt, verified or only reported by the agent.",
       ],
       [
         "How does it work?",
-        "Your agent connects through MCP or the Python SDK. Each action is proposed to Levyrail, checked against your policy and spending limits, approved in the dashboard when needed, executed with a short-lived token, then verified. A kill switch refuses every new action of an organisation at once and revokes the tokens already issued.",
+        "Your agent connects through MCP or the Python SDK. After your agent acts, Levyrail reads the result at the source where it can and gives a verdict in a signed receipt. If you want a say before it acts, each action is proposed to Levyrail, checked against your policy and spending limits, approved by a person when needed, executed with a short-lived token, then verified where Levyrail can read the result back. A kill switch refuses every new action of an organisation at once and revokes the tokens already issued.",
       ],
       [
         "Where is my data?",
@@ -640,7 +661,9 @@ describe("landing pages: what the page may and may not say", () => {
     for (const d of docs) {
       const html = read(`${d}.html`);
       expect(text(html), d).toContain("PRE-LAUNCH");
-      for (const other of docs) expect(part(html, "nav"), d).toContain(`href="/${other}"`);
+      const nav = /<nav class="docs-nav"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
+      expect(nav, d).not.toBe("");
+      for (const other of docs) expect(nav, d).toContain(`href="/${other}"`);
     }
     expect(text(read("docs-python.html"))).toMatch(/Not on PyPI yet/);
   });
@@ -718,12 +741,14 @@ describe("landing pages: what the page may and may not say", () => {
   });
 
   it("the home page has a skip link, a table caption and the light colour scheme", () => {
-    for (const page of ["index.html"]) {
+    for (const page of ["index.html", "compare.html"]) {
       const html = read(page);
       expect(html).toContain('<meta name="color-scheme" content="light" />');
       expect(html).toMatch(/<a class="skip" href="#main">/);
-      expect(html).toMatch(/<main id="main">/);
-      expect(html).toMatch(/<caption>/);
+      // compare.html's main also carries class="page"
+      expect(html).toMatch(page === "index.html" ? /<main id="main">/ : /<main id="main"[\s>]/);
     }
+    // the table is on /compare now (rule 9 8086496547)
+    expect(read("compare.html")).toMatch(/<caption>/);
   });
 });

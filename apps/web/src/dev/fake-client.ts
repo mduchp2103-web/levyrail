@@ -204,7 +204,7 @@ export function createFakeClient(
       (query) =>
         signedIn === null
           ? Promise.reject(new ApiProblem({ status: 401, code: "unauthorized" }))
-          : Promise.resolve(fakeRates(signedIn, query)),
+          : Promise.resolve(fakeRates(signedIn, query, gallery)),
     ],
     // §6.6: the Connections page lists the workspace's linked accounts; without this the demo shows
     // "Could not load the connectors" (walk 9, finding 10). One Notion account per workspace.
@@ -353,7 +353,7 @@ const WEEK: Readonly<Record<"a" | "b", readonly (readonly [number, number, numbe
   ],
 };
 
-function fakeRates(org: string, query: string) {
+function fakeRates(org: string, query: string, gallery = false) {
   const q = new URLSearchParams(query);
   const since = Date.parse(q.get("since") ?? "");
   const until = Date.parse(q.get("until") ?? "");
@@ -378,19 +378,33 @@ function fakeRates(org: string, query: string) {
     verified,
     not_checked: 0,
   };
+  const agent = (id: string, name: string, [p, f, v]: readonly [number, number, number]) => {
+    const failedHere = f > v ? 1 : 0;
+    return {
+      agent_id: id,
+      agent_name: name,
+      proposed: p,
+      sandbox: 0,
+      finished: f,
+      verified_rate_bp: f < MIN_FINISHED ? null : Math.floor((v * 10_000) / f),
+      ...counts,
+      pending: p - f,
+      unknown: f - v - failedHere,
+      verification_failed: failedHere,
+      verified: v,
+    };
+  };
+  // The gallery workspace has three agents (C12's re-shoot, ops #5 8114806430); the third has too
+  // few finished actions for a rate. Each agent's counts add up on their own.
+  const more =
+    gallery && org === ORG
+      ? [
+          agent(`${org}-agent-newsletter`, "Newsletter agent", [7, 6, 5]),
+          agent(`${org}-agent-catalog`, "Catalog agent", [3, 2, 2]),
+        ]
+      : [];
   return {
     window: { since: q.get("since") ?? "", until: q.get("until") ?? "" },
-    agents: [
-      {
-        agent_id: `${org}-agent`,
-        agent_name: "Publishing agent",
-        proposed,
-        sandbox: 0,
-        finished,
-        verified_rate_bp:
-          finished < MIN_FINISHED ? null : Math.floor((verified * 10_000) / finished),
-        ...counts,
-      },
-    ],
+    agents: [agent(`${org}-agent`, "Publishing agent", [proposed, finished, verified]), ...more],
   };
 }

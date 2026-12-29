@@ -16,6 +16,7 @@ import { requireRole } from "../auth/member-role.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import { checkBody, notFound, readBounded } from "./actions.js";
+import { databaseBusy } from "./database-busy.js";
 import { signedInGate } from "./signed-in.js";
 
 const MAX_BODY = 1024;
@@ -68,6 +69,9 @@ export function registerVerificationPublicationRoute(app: Hono<Env>, deps: ApiDe
         if (e.code === "verification_not_found") return notFound();
         if (e.code === "not_publishable") return problemResponse(c, "not_publishable");
       }
+      // The function takes the verification's row `FOR UPDATE` (0185): nothing was written.
+      if (databaseBusy(e))
+        return problemResponse(c, "service_unavailable", {}, { "Retry-After": "1" });
       throw e;
     }
   });

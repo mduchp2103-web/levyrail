@@ -1,6 +1,6 @@
 import { type SyntheticEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
-import { AGENT_NAME_PATTERN, listAllApiKeys } from "./planned-account.js";
+import { AGENT_NAME_PATTERN, listAllApiKeys, looksLikeKey } from "./planned-account.js";
 import type { AccountApi, ApiKey, CreatedApiKey, NewApiKey } from "./planned-account.js";
 import { refocus } from "./focus.js";
 import { setLeaveCheck } from "./router.js";
@@ -8,6 +8,8 @@ import { utcText } from "./ui/Time.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { EmptyState } from "./EmptyState.js";
 import { SecretKey } from "./SecretKey.js";
+import { buttonClass } from "./ui/Button.js";
+import { Field } from "./v3/parts.js";
 
 type Api = Pick<AccountApi, "listApiKeys" | "createApiKey" | "revokeApiKey">;
 type Load = "loading" | "ready" | "failed";
@@ -21,6 +23,10 @@ export const KEY_LEAVE_QUESTION =
  * and it cannot be shown again. Creating is not idempotent, so a create whose answer was lost is
  * not sent again: the list is reloaded and the user decides.
  */
+/** The revoke question's sentence for an agent key (C9's words). */
+const REVOKE_AGENT_KEY =
+  "Requests with this key are refused at once, and the actions it proposed that have not started are cancelled. Check the Actions list afterwards. This cannot be undone.";
+
 export function ApiKeys({
   api,
   confirmLeave = (question: string) => window.confirm(question),
@@ -92,6 +98,16 @@ export function ApiKeys({
 
   async function create(e: SyntheticEvent) {
     e.preventDefault();
+    // A key pasted into the name (R10-F10): not sent, and taken off the screen.
+    if (kind === "agent" && looksLikeKey(agentName)) {
+      setAgentName("");
+      setCreated(null);
+      setMessage(
+        "That looks like an API key, not an agent name, so it was not sent. Type a name for the agent.",
+      );
+      settled.current = true;
+      return;
+    }
     // `sandbox` is sent only when ticked: absent is a real key (ADR-014 §2.1).
     const body: NewApiKey =
       kind === "agent"
@@ -141,6 +157,10 @@ export function ApiKeys({
   }
 
   const toConfirm = keys.find((k) => k.id === confirming && k.revoked_at === null);
+  function keepKey() {
+    setConfirming(null);
+    title.current?.focus(); // the question and its buttons go away
+  }
   // The question opens above the list and the Revoke button that was pressed is disabled.
   const asking = toConfirm?.id;
   useEffect(() => {
@@ -174,33 +194,37 @@ export function ApiKeys({
         </div>
       )}
       <form onSubmit={(e) => void create(e)}>
-        <label>
-          Kind
-          <select
-            value={kind}
-            onChange={(e) => {
-              setKind(e.target.value === "human" ? "human" : "agent");
-              setSandbox(false);
-            }}
-          >
-            <option value="agent">Agent key (propose and execute)</option>
-            <option value="human">Human key (approve, policy, kill switch)</option>
-          </select>
-        </label>
-        {kind === "agent" && (
-          <label>
-            Agent name
-            <input
-              value={agentName}
-              required
-              // The name is trimmed before it is sent, so the browser may accept spaces around it.
-              pattern={`\\s*(?:${AGENT_NAME_PATTERN})\\s*`}
-              title="Letters, digits, dot, underscore and hyphen; starts with a letter or digit; at most 63 characters."
+        <Field label="Kind">
+          {(field) => (
+            <select
+              {...field}
+              value={kind}
               onChange={(e) => {
-                setAgentName(e.target.value);
+                setKind(e.target.value === "human" ? "human" : "agent");
+                setSandbox(false);
               }}
-            />
-          </label>
+            >
+              <option value="agent">Agent key (propose and execute)</option>
+              <option value="human">Human key (approve, policy, kill switch)</option>
+            </select>
+          )}
+        </Field>
+        {kind === "agent" && (
+          <Field label="Agent name">
+            {(field) => (
+              <input
+                {...field}
+                value={agentName}
+                required
+                // The name is trimmed before it is sent, so the browser may accept spaces around it.
+                pattern={`\\s*(?:${AGENT_NAME_PATTERN})\\s*`}
+                title="Letters, digits, dot, underscore and hyphen; starts with a letter or digit; at most 63 characters."
+                onChange={(e) => {
+                  setAgentName(e.target.value);
+                }}
+              />
+            )}
+          </Field>
         )}
         {kind === "agent" && (
           <>
@@ -223,16 +247,41 @@ export function ApiKeys({
           </>
         )}
         {/* A new create would replace the secret on the screen, which cannot be shown again. */}
-        <button type="submit" disabled={busy || created !== null}>
+        <button
+          type="submit"
+          className={buttonClass("primary")}
+          disabled={busy || created !== null}
+        >
           Create key
         </button>
       </form>
       {toConfirm !== undefined && (
         // Away from the Revoke button, so the second click of a double click cannot confirm.
-        <p role="alertdialog" aria-label="Confirm revoke" ref={dialog} tabIndex={-1}>
-          Revoke {toConfirm.prefix}… (
-          {toConfirm.kind === "agent" ? toConfirm.agent_name : "human key"})? Requests with this key
-          are refused at once.{" "}
+        // Its words are its description, so a screen reader says what revoking does, not only
+        // "Confirm revoke"; Escape keeps the key, as "Keep the key" does (C12 on #2800).
+        <p
+          role="alertdialog"
+          aria-label="Confirm revoke"
+          aria-describedby="revoke-words"
+          ref={dialog}
+          tabIndex={-1}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              keepKey();
+            }
+          }}
+        >
+          <span id="revoke-words">
+            Revoke {toConfirm.prefix}… (
+            {toConfirm.kind === "agent" ? toConfirm.agent_name : "human key"})?{" "}
+            {/* ADR-005 §19: the revoke route cancels the not-started actions an agent key proposed,
+                as far as it can in one request; a human key proposes none, so its sentence is
+                unchanged. */}
+            {toConfirm.kind === "agent"
+              ? REVOKE_AGENT_KEY
+              : "Requests with this key are refused at once. This cannot be undone."}
+          </span>{" "}
           <button
             type="button"
             data-variant="danger"
@@ -241,13 +290,7 @@ export function ApiKeys({
           >
             Confirm: revoke {toConfirm.prefix}
           </button>{" "}
-          <button
-            type="button"
-            onClick={() => {
-              setConfirming(null);
-              title.current?.focus(); // this button goes away
-            }}
-          >
+          <button type="button" onClick={keepKey}>
             Keep the key
           </button>
         </p>

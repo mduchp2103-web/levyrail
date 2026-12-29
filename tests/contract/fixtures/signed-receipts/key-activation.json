@@ -1,0 +1,95 @@
+{
+  "_about": "ADR-018 §6 \"Keys\": a listed key counts only from its `activated_at`. Each case sets `set` on the first key of `jwks.main` in jws.json and verifies its case \"valid: an active key\": `result` is the answer. Shared by the TypeScript and the Python verifier.",
+  "cases": [
+    {
+      "name": "in the past",
+      "set": {
+        "activated_at": "2026-12-02T00:00:00.000Z"
+      },
+      "result": "valid"
+    },
+    {
+      "name": "far in the future",
+      "set": {
+        "activated_at": "9999-12-31T23:59:59.999Z"
+      },
+      "result": "unknown_kid"
+    },
+    {
+      "name": "in the past, with an offset",
+      "set": {
+        "activated_at": "2026-12-02T01:00:00+01:00"
+      },
+      "result": "valid"
+    },
+    {
+      "name": "in the future, for a retired key",
+      "set": {
+        "activated_at": "9999-12-31T23:59:59.999Z",
+        "status": "retired",
+        "retired_at": "2026-12-03T00:00:00.000Z"
+      },
+      "result": "unknown_kid"
+    },
+    {
+      "name": "in the future, for a revoked key",
+      "set": {
+        "activated_at": "9999-12-31T23:59:59.999Z",
+        "status": "revoked",
+        "revoked_at": "2026-12-03T00:00:00.000Z"
+      },
+      "result": "key_revoked"
+    },
+    {
+      "name": "null, as in a set that does not say",
+      "set": {
+        "activated_at": null
+      },
+      "result": "valid"
+    },
+    {
+      "name": "not a time",
+      "set": {
+        "activated_at": "soon"
+      },
+      "result": "unknown_kid"
+    },
+    {
+      "name": "a day that does not exist",
+      "set": {
+        "activated_at": "2026-02-30T00:00:00.000Z"
+      },
+      "result": "unknown_kid"
+    },
+    {
+      "name": "without a zone",
+      "set": {
+        "activated_at": "2026-12-02T00:00:00.000"
+      },
+      "result": "unknown_kid"
+    },
+    {
+      "name": "a number",
+      "set": {
+        "activated_at": 0
+      },
+      "result": "unknown_kid"
+    },
+    {
+      "name": "an empty text",
+      "set": {
+        "activated_at": ""
+      },
+      "result": "unknown_kid"
+    },
+    {
+      "name": "not a time, for a revoked key",
+      "set": {
+        "activated_at": "soon",
+        "status": "revoked",
+        "revoked_at": "2026-12-03T00:00:00.000Z"
+      },
+      "result": "key_revoked"
+    }
+  ]
+}

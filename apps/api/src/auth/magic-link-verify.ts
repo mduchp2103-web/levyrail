@@ -12,10 +12,11 @@ import {
 import { sha256Hex } from "@levyrail/oauth-core";
 import type { Context, Hono } from "hono";
 import { readBounded } from "../routes/actions.js";
-import { clientIp, keyedHash, tokenHash } from "./identity.js";
+import { keyedHash, tokenHash } from "./identity.js";
 import {
   createCounter,
   ipSubject,
+  ipSubjectHash,
   nodeSocketAddress,
   positiveInt,
   refusal,
@@ -30,6 +31,8 @@ import {
 } from "./session.js";
 import { csrfToken, newSessionSecret } from "./session-cookie.js";
 import { sqlState } from "../sql-state.js";
+import { requestClientIp } from "./request-address.js";
+import type { ClientAddressSource } from "./client-address.js";
 
 /** What the verify route needs (ADR-005 §2.1–§2.3, §2.5, ADR-005a). */
 export interface VerifyDeps {
@@ -47,6 +50,8 @@ export interface VerifyDeps {
   readonly ipHashKey: string;
   /** `LEVYRAIL_TRUSTED_PROXY_HOPS` (default 0). */
   readonly trustedProxyHops?: number;
+  /** `LEVYRAIL_CLIENT_ADDRESS_SOURCE` (ADR-005 §13): which address the per-address limits count; default the chain. */
+  readonly clientAddress?: ClientAddressSource;
   /** `LEVYRAIL_RL_VERIFY_IP_PER_HOUR` (default 30): verifications per client per hour. */
   readonly verifyIpPerHour?: number;
   /** `LEVYRAIL_SIGNUPS_PER_IP_DAY`. */
@@ -257,7 +262,12 @@ export function registerMagicLinkVerify(app: Hono, deps: VerifyDeps): void {
     const parsed = VerifyRequest.safeParse(body);
     if (!parsed.success) return badRequest("expected only token");
 
-    const ip = clientIp(c.req.header("X-Forwarded-For"), socketAddress(c), hops);
+    const ip = requestClientIp(c, {
+      source: deps.clientAddress,
+      hops,
+      socketAddress: socketAddress(c),
+      logger: deps.logger,
+    });
     if (ip === null) {
       deps.logger?.error("magic link verify: client address unavailable");
       return unavailable();
@@ -285,7 +295,7 @@ export function registerMagicLinkVerify(app: Hono, deps: VerifyDeps): void {
           signInWithMagicLink(tx, {
             tokenHash: hash,
             sessionSecretHash: secretHash,
-            ipHmac: keyedHash(deps.ipHashKey, "ip", ip),
+            ipHmac: ipSubjectHash(deps.ipHashKey, ip),
             sessionTtlSeconds: SESSION_TTL_SECONDS,
             signupsPerIpDay: signupsOpen ? deps.signupsPerIpDay : 0,
             budgetLimitMicros: deps.freeBudgetMicros,

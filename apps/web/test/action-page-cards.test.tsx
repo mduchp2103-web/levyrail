@@ -26,7 +26,7 @@ describe("the action page in cards", () => {
       return c as HTMLElement;
     };
     const facts = card("Action");
-    const content = card("Proposed content");
+    const content = card("Proposed by the agent");
     expect(facts).not.toBe(content);
 
     expect(facts.querySelector("dl")).not.toBeNull();
