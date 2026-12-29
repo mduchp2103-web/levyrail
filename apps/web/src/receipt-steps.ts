@@ -47,10 +47,13 @@ export const NO_CHECK_ASKED = "No check was asked for";
 const AUTH_STOPPED = new Set(["DENIED", "REJECTED", "EXPIRED", "INVALIDATED", "CANCELLED"]);
 const RUNNING = new Set(["QUEUED", "DISPATCHING"]);
 
-function approval(r: Receipt, undo: boolean): TimelineStep {
+function approval(r: Receipt, undo: boolean | null): TimelineStep {
   const { status, approval: decision } = r.authorization;
   const step = { id: "approval", label: "Approval" };
-  // F14-16 (ADR-020 A6 item 5): an undo is never authorized by a policy ALLOW (§2.4).
+  // F14-16 (ADR-020 A6 item 5): an undo is never authorized by a policy ALLOW (§2.4). When the page
+  // cannot tell (`null`), the step claims neither: true of both (C7 8180376456 Q2).
+  if (status === "AUTHORIZED" && decision === null && undo === null)
+    return { ...step, state: "done", detail: "Authorized; no approval record" };
   if (status === "AUTHORIZED" && decision === null && undo)
     return {
       ...step,
@@ -119,9 +122,13 @@ function readBack(r: Receipt, erasedAt: string | null): TimelineStep {
 
 /**
  * `undo`: the action undoes another (`undoes` set). `ReceiptV1` does not carry it yet, so the page
- * passes it from the action's status (ADR-020 A6 item 5); false when unknown.
+ * passes it from the action's status (ADR-020 A6 item 5); `null` when it could not learn it.
  */
-export function receiptSteps(r: Receipt, erasedAt: string | null, undo = false): TimelineStep[] {
+export function receiptSteps(
+  r: Receipt,
+  erasedAt: string | null,
+  undo: boolean | null = false,
+): TimelineStep[] {
   const first = [...r.events].sort((a, b) => a.seq - b.seq)[0];
   return [
     {

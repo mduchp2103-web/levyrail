@@ -44,7 +44,7 @@ type State =
   | { readonly kind: "loading" }
   | { readonly kind: "missing" }
   | { readonly kind: "failed" }
-  | { readonly kind: "ready"; readonly receipt: Receipt; readonly undo: boolean };
+  | { readonly kind: "ready"; readonly receipt: Receipt; readonly undo: boolean | null };
 
 /**
  * The receipt keeps its one "Target" row for a site and post (as merged); other targets as
@@ -184,21 +184,25 @@ export function ReceiptPage({
     setState({ kind: "loading" });
     // F14-16 (ADR-020 A6 item 5): whether it is an undo comes from the action's status until
     // `ReceiptV1` carries `undoes`; a status that fails to load leaves the receipt as it was.
-    // At most UNDO_WAIT_MS: a status that never answers must not hold the receipt back.
-    const undoOf: Promise<boolean> =
+    // At most UNDO_WAIT_MS: a status that never answers must not hold the receipt back. A status
+    // that fails or is late gives `null` (unknown), never `false` (C7 8180376456 Q2).
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const undoOf: Promise<boolean | null> =
       api.getAction === undefined
         ? Promise.resolve(false)
         : Promise.race([
             api.getAction(id).then(
               (status) => typeof (status as { undoes?: unknown }).undoes === "string",
-              () => false,
+              () => null,
             ),
-            new Promise<boolean>((done) => {
-              setTimeout(() => {
-                done(false);
+            new Promise<null>((done) => {
+              timer = setTimeout(() => {
+                done(null);
               }, UNDO_WAIT_MS);
             }),
-          ]);
+          ]).finally(() => {
+            clearTimeout(timer);
+          });
     api.getActionReceipt(id).then(
       (receipt) => {
         void undoOf.then((undo) => {

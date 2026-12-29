@@ -1,8 +1,8 @@
 // F14-16 (ADR-020 A6 item 5), the receipt's steps (C7 8179168258 Q2): an undo is never authorized
 // by a policy ALLOW (§2.4), so the Approval step of an AUTHORIZED undo with no approval record never
 // reads "Allowed by policy". `ReceiptV1` has no `undoes` yet, so the page reads it from the action's
-// status (A6 item 5); a status that fails or does not answer in 2 s Two tenants.
-// gives a step that claims neither (C7 8180376456 Q2).
+// status (A6 item 5); a status that fails or does not answer in 2 s gives a step that claims
+// neither (C7 8180376456 Q2). Two tenants.
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { createFakeApi } from "../src/fake-api.js";
