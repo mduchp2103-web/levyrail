@@ -49,6 +49,11 @@ export interface PublicReceipt {
   readonly unsigned_reason?: unknown;
   /** Spec §6.6e, `planned` (ADR-023 §4.1): read as `unknown` by `anchorLines`. */
   readonly anchors?: unknown;
+  /**
+   * ADR-020 A6 item 2, `planned`: unsigned, `null` or `{ at }`, when Levyrail verified an undo of
+   * the action. Read as `unknown` by `undoneAtOf`.
+   */
+  readonly undone?: unknown;
 }
 
 /**
@@ -87,6 +92,14 @@ function isInstant(t: string): boolean {
   // A date the calendar does not have (30 Feb, 31 Apr, T24:00) is rolled over by `Date.parse`,
   // not refused: it must read back as itself (C10 T18), as in receipt-verdict.ts.
   return new Date(Date.parse(t)).toISOString().slice(0, 19) === t.slice(0, 19);
+}
+/**
+ * R4-4 / F14-19 (ADR-020 A6 item 4): when Levyrail verified an undo of the action, the time it did,
+ * from `undone.at`; anything that is not a strict UTC instant there gives no line (rule 6).
+ */
+function undoneAtOf(r: PublicReceipt): string | null {
+  const t = field(r.undone, "at");
+  return typeof t === "string" && isInstant(t) ? t : null;
 }
 function closedAtOf(r: PublicReceipt): string | null {
   const t = field(r.execution, "closed_at");
@@ -266,6 +279,7 @@ export function PublicReceiptPage({
   const signature = unsignedNote(receipt);
   const provider = providerOf(receipt);
   const closedAt = closedAtOf(receipt);
+  const undoneAt = undoneAtOf(receipt);
   const signed = Array.isArray(receipt.signatures) && receipt.signatures.length > 0;
   const limit = connectorLimit(receipt, signatureCheck !== undefined && passedFor === receipt);
   return (
@@ -278,6 +292,14 @@ export function PublicReceiptPage({
         A record of one action an AI agent took: who allowed it, what happened, and how it was
         checked.
       </p>
+      {/* R4-4 (ADR-020 A6 item 4): above the verified line, which stays: it is still true of
+          what was done. Unsigned, so it names only the date of the verified undo. */}
+      {undoneAt !== null && (
+        <p className="public-receipt-undone">
+          Undone on <UtcTime at={undoneAt} />; Levyrail verified the undo. This receipt shows what
+          was done and checked before it.
+        </p>
+      )}
       <VerifiedBadge checks={passed} />
 
       <dl>

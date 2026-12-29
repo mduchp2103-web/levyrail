@@ -86,6 +86,11 @@ export function PublicLink({ api, actionId }: { api: PublicationApi; actionId: s
         its content, amounts, cost, policy or who approved it. It stays public until you withdraw
         it; a copy someone already saved stays as it is.
       </p>
+      {/* R4-4 (ADR-020 A6 item 2): a later verified undo shows on the page, by its date only. */}
+      <p className="public-link-undo">
+        If this action is undone later and Levyrail verifies the undo, the page also shows the date
+        of the undo, and nothing else about it.
+      </p>
       {/* One live region, always present, so each change is announced. */}
       <p role="status">
         {busy && "Working…"}

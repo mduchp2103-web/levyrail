@@ -15,6 +15,15 @@
 .public-receipt-how {
   color: var(--lr-color-text-muted);
 }
+/* R4-4 (ADR-020 A6 item 4): an undo Levyrail verified, said before the verified line. A bar in the
+   warning colour, as a note, not an alert: the receipt is still true of what was done. */
+.public-receipt-undone {
+  max-inline-size: 70ch;
+  margin-block: 0 16px;
+  padding: 8px 12px;
+  border-inline-start: 4px solid var(--warn);
+  background: var(--card);
+}
 
 /* The public verification's verdict (C12 S1): the badge first, its sentence under it. */
 .public-verification-verdict {
