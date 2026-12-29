@@ -32,6 +32,7 @@ import type { Context, Hono } from "hono";
 import type { Env } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
+import { sqlState } from "../sql-state.js";
 import { readBounded } from "./actions.js";
 import type { ChatRouteDeps } from "./chat.js";
 import { chatCodeHmac, normalizeChatLinkCode } from "./chat-code.js";
@@ -46,8 +47,8 @@ const MAX_BODY = 64 * 1024;
 /** A code is 10 characters; more than this is not worth a database call. */
 const MAX_CODE = 64;
 const MAX_LABEL = 64;
-/** `/start`, optionally `@bot`, then the code, which may hold spaces (one line). */
-const START = /^\/start(?:@[A-Za-z0-9_]{1,64})?(?:\s+(\S.*?))?\s*$/;
+/** `/start`, optionally `@bot`, then the code, which may hold spaces (one line); read from trimmed text. */
+const START = /^\/start(?:@[A-Za-z0-9_]{1,64})?(?:\s+(\S.*))?$/;
 
 export interface TelegramWebhookDeps {
   /** `LEVYRAIL_TELEGRAM_WEBHOOK_SECRET`: the value set with `setWebhook(secret_token)`. */
@@ -67,12 +68,16 @@ const obj = (v: unknown): Record<string, unknown> | undefined =>
     ? (v as Record<string, unknown>)
     : undefined;
 
-/** `@username`, else the first name: plain text, no control or format characters, 1 to 64. */
+/**
+ * `@username`, else the first name: plain text, no control or format characters, 1 to 64. Only a real
+ * username is written with an `@`: a first name that starts with one would pass for somebody's username.
+ */
 export function telegramLabel(from: Record<string, unknown>): string {
   const clean = (s: unknown) =>
     typeof s === "string" ? s.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "").trim() : "";
   const user = clean(from["username"]);
-  const raw = user !== "" ? `@${user}` : clean(from["first_name"]);
+  const raw =
+    user !== "" ? `@${user}` : clean(from["first_name"]).replace(/^[@\uFE6B\uFF20\s]+/u, "");
   const cut = Array.from(raw).slice(0, MAX_LABEL).join("").trim();
   return cut === "" ? "Telegram account" : cut;
 }
@@ -111,11 +116,7 @@ export function registerTelegramWebhook(
       return await handle(c);
     } catch (cause) {
       // Only the database's error code: its message may quote a value of the update.
-      const code = (cause as { code?: unknown } | null)?.code;
-      deps.logger?.error(
-        "telegram webhook: database error",
-        typeof code === "string" ? code : undefined,
-      );
+      deps.logger?.error("telegram webhook: database error", sqlState(cause));
       return nothing(c);
     }
   });
@@ -165,8 +166,7 @@ export function registerTelegramWebhook(
     if (
       chatObj["type"] !== "private" ||
       from["is_bot"] === true ||
-      typeof fromId !== "number" ||
-      !Number.isSafeInteger(fromId) ||
+      !accountId(fromId) ||
       chatId !== fromId
     )
       return nothing(c);

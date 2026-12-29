@@ -53,7 +53,7 @@
           "label": "Coming soon",
           "evidence": null,
           "logo": null,
-          "checks": "Levyrail will check that the product or page shows the change the agent made."
+          "checks": "Levyrail will check that the product, article or refund shows the change the agent made."
         },
         {
           "name": "WooCommerce",
