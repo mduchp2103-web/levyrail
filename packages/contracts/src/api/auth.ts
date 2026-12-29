@@ -97,6 +97,11 @@ const KeyCommon = {
   created_at: OutRfc3339,
   /** Null while the key is live. */
   revoked_at: OutRfc3339.nullable(),
+  /**
+   * ADR-005 §10: when a trial agent key stops working, 24 hours after `created_at`; `null` for
+   * every other key. `planned`: absent until the route serves it.
+   */
+  expires_at: OutRfc3339.nullable().optional(),
 };
 const agentShape = {
   ...KeyCommon,
@@ -113,6 +118,19 @@ const humanShape = {
   scopes: z.array(z.enum(HUMAN_SCOPES)),
 };
 const agentScopes = (k: { scopes: readonly string[] }) => scopesAre(AGENT_SCOPES, k.scopes);
+/** ADR-005 §10: only an agent key expires (a sandbox one too, ADR-014), after it was made. */
+const expiry = (k: {
+  kind: string;
+  sandbox?: boolean | undefined;
+  created_at: string;
+  expires_at?: string | null | undefined;
+}) =>
+  k.expires_at == null ||
+  (k.kind === "agent" && Date.parse(k.expires_at) > Date.parse(k.created_at));
+const expiryIssue = {
+  message: "only a trial agent key expires, after it was made",
+  path: ["expires_at"],
+};
 const humanScopes = (k: { scopes: readonly string[] }) => scopesAre(HUMAN_SCOPES, k.scopes);
 const agentScopesIssue = {
   message: "an agent key has exactly the agent scopes",
@@ -124,8 +142,8 @@ const humanScopesIssue = {
 };
 /** A key as it is listed: never a secret or a hash. */
 export const ApiKeyV1 = z.discriminatedUnion("kind", [
-  z.object(agentShape).strict().refine(agentScopes, agentScopesIssue),
-  z.object(humanShape).strict().refine(humanScopes, humanScopesIssue),
+  z.object(agentShape).strict().refine(agentScopes, agentScopesIssue).refine(expiry, expiryIssue),
+  z.object(humanShape).strict().refine(humanScopes, humanScopesIssue).refine(expiry, expiryIssue),
 ]);
 export type ApiKeyV1 = z.infer<typeof ApiKeyV1>;
 
@@ -141,6 +159,12 @@ export const CreateApiKeyRequest = z.discriminatedUnion("kind", [
        * absent is a real key.
        */
       sandbox: z.literal(true).optional(),
+      /**
+       * ADR-005 §10: a trial key, which stops working 24 hours after it is made (the server sets
+       * `expires_at`). Agent keys only; a sandbox key may also be one (ADR-014). `false` or
+       * absent is an ordinary key.
+       */
+      trial: z.boolean().optional(),
     })
     .strict(),
   z.object({ kind: z.literal("human") }).strict(),
@@ -161,11 +185,13 @@ export const CreateApiKeyResponse = z.discriminatedUnion("kind", [
     .object({ ...agentShape, revoked_at: z.null(), key: KeySecret })
     .strict()
     .refine(agentScopes, agentScopesIssue)
+    .refine(expiry, expiryIssue)
     .refine(ownSecret, ownSecretIssue),
   z
     .object({ ...humanShape, revoked_at: z.null(), key: KeySecret })
     .strict()
     .refine(humanScopes, humanScopesIssue)
+    .refine(expiry, expiryIssue)
     .refine(ownSecret, ownSecretIssue),
 ]);
 export type CreateApiKeyResponse = z.infer<typeof CreateApiKeyResponse>;
