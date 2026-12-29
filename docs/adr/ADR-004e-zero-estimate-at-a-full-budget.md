@@ -7,7 +7,7 @@
   Nothing else changes: the API contract, the receipt, the signed payloads, the meaning of
   `estimated`, `reserved`, `metered` and `reconciled` (rule 7), and every amount on every line.
 - Code after approval: one migration by C1, which changes `check_reservation_start` and
-  `start_call`, with its tests. C1 also maps one error, and C3 adds one detail value to the spec and
+  `start_call`, with its tests. C3 adds one detail value to the spec and
   OpenAPI text (§2.3). No new error code, no contract shape, no SDK and no web change.
 
 ## 1. Context
@@ -55,9 +55,10 @@ signup and client functions accept 0) runs only such actions today.
    - **The answer:** `409 action_not_executable` with `detail: "budget_full"`. This follows the
      precedent of `wallet_limit_changed` (spec §4.2, §4.14), so the token's closed list of error
      codes, and every released SDK, stay unchanged.
-   - **The work:** C1 maps the database's refusal to that code in
-     `packages/db/src/actions/execution-token.ts`. Without the mapping, the route answers `500`.
-     C3 adds the detail value to spec §4.2 and to the OpenAPI text of the `409`.
+   - **The work:** the migration raises `action_not_executable: budget_full`. The existing
+     `asTokenError` (`packages/db/src/actions/execution-token.ts`) already splits that into the code
+     and its detail, and the route passes the detail on, so no TypeScript change is needed. C3 adds
+     the detail value to spec §4.2 and to the OpenAPI text of the `409`.
 4. **Open.** An open zero hold is a reservation of this budget with `amount_micros = 0` that `held`
    counts: `RESERVED` before its expiry, or `PENDING`. This is the same filter as `held`, so one
    rule decides both.
@@ -86,7 +87,9 @@ signup and client functions accept 0) runs only such actions today.
    - The refusal is the budget's `409`. The owner frees the place by rejecting or cancelling the
      open action (an approval keeps its hold), or by asking the operator to raise the limit.
    - Exempting undo is rejected (§5): an undo's report is self-reported like any other.
-10. **What the customer sees.** The second zero proposal, or token, at a full budget gets the same
+10. **What the customer sees.** A second zero proposal at a full budget gets `409 budget_exceeded`,
+    as a proposal that does not fit; a second zero token gets `409 action_not_executable` with
+    `detail: "budget_full"`.
     `409` as one that does not fit.
     - A free action stuck in `PENDING` (no report, R5-1) holds the place until the operator settles
       it (ADR-004b §3, `operator_settle_unknown`). There is no customer route today. An owner route
