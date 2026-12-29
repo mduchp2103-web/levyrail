@@ -751,7 +751,8 @@ const BUDGET_OPERATION_ID = pathParam(
 );
 const BUDGET_BLOCK_ID = pathParam("block_id", undefined, "The `block_id` of a budget block.");
 const BUDGET_OPEN_403 =
-  "csrf_failed (a write), wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below owner; required_role names it) or account_locked";
+  "wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below owner; required_role names it) or account_locked";
+const BUDGET_DECIDE_403 = `csrf_failed, ${BUDGET_OPEN_403}`;
 const CONFIRM_403 =
   "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below approver in the receipt's client org; required_role names it), not_agency_member (no row in the account org; no required_role) or account_locked";
 const CONFIRM_EMAIL_403 =
@@ -1298,7 +1299,7 @@ const DEFS: readonly Def[] = [
     audience: "dashboard",
     params: [BUDGET_OPERATION_ID],
     request: "SettleHeldCostRequest",
-    forbiddenCodes: BUDGET_OPEN_403,
+    forbiddenCodes: BUDGET_DECIDE_403,
     ok: [["200", "The stored decision", "SettleHeldCostResponse"]],
     errors: {
       "404": "not_found (generic body: another org's operation or no such id)",
@@ -1317,7 +1318,7 @@ const DEFS: readonly Def[] = [
     audience: "dashboard",
     params: [BUDGET_BLOCK_ID],
     request: "ClearBudgetBlockRequest",
-    forbiddenCodes: BUDGET_OPEN_403,
+    forbiddenCodes: BUDGET_DECIDE_403,
     ok: [["200", "The stored clearing", "ClearBudgetBlockResponse"]],
     errors: { "404": "not_found (generic body: another org's block or no such id)" },
   },

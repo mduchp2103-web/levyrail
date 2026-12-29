@@ -5813,7 +5813,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed (a write), wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below owner; required_role names it) or account_locked",
+            "description": "wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below owner; required_role names it) or account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6025,7 +6025,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed (a write), wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below owner; required_role names it) or account_locked",
+            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below owner; required_role names it) or account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6281,7 +6281,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed (a write), wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below owner; required_role names it) or account_locked",
+            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (below owner; required_role names it) or account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
