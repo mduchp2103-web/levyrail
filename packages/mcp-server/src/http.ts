@@ -15,6 +15,7 @@ import { BODY_TIMEOUT_MS, createBodyBudget, type BodyHold } from "./body-budget.
 import {
   CALL_LIMITS,
   ConfigError,
+  publicCheckOf,
   verifyModeOf,
   verifyOffered,
   type VerifyMode,
@@ -92,6 +93,8 @@ export interface HttpConfig {
   readonly port: number;
   /** `LEVYRAIL_MCP_VERIFY` (config.ts `verifyModeOf`); absent means `auto`. */
   readonly verify?: VerifyMode;
+  /** `LEVYRAIL_MCP_PUBLIC_CHECK=on` (config.ts `publicCheckOf`); absent means off. */
+  readonly publicCheck?: true;
   /**
    * `LEVYRAIL_MCP_FORWARD_SECRET` (ADR-005 §13 item 6): with it, every API call made for a user
    * carries `X-Levyrail-Mcp-Secret` and `X-Levyrail-Client-Address` (the address this entry counted),
@@ -127,6 +130,7 @@ export function loadHttpConfig(env: Readonly<Record<string, string | undefined>>
     .map((o) => o.trim())
     .filter((o) => o !== "");
   const verify = verifyModeOf(env);
+  const publicCheck = publicCheckOf(env);
   const secret = env.LEVYRAIL_MCP_FORWARD_SECRET ?? "";
   if (secret !== "" && !FORWARD_SECRET_SHAPE.test(secret))
     // the name, never the value
@@ -139,6 +143,7 @@ export function loadHttpConfig(env: Readonly<Record<string, string | undefined>>
     allowedOrigins,
     port,
     ...(verify === "auto" ? {} : { verify }),
+    ...(publicCheck ? { publicCheck } : {}),
     ...(secret === "" ? {} : { forwardSecret: secret }),
   };
 }
@@ -322,19 +327,22 @@ export function createHttpHandler(
 
     try {
       // built per request, from this request's key, and dropped below: nothing of a key is kept
-      const client = createClient({
-        apiKey,
-        baseUrl: config.baseUrl,
-        ...CALL_LIMITS,
-        fetch: naming(gate.fetchFor(apiKey, address), config.forwardSecret, address),
-      });
+      const send = naming(gate.fetchFor(apiKey, address), config.forwardSecret, address);
+      const client = createClient({ apiKey, baseUrl: config.baseUrl, ...CALL_LIMITS, fetch: send });
       // verify is offered only once the API serves verifications (ADR-032; rule 10), unless
       // LEVYRAIL_MCP_VERIFY says on or off
       const [verify, confirmations] = await Promise.all([
         asksAboutVerify(parsed) && verifyOffered(config.verify, () => verificationsOffered(client)),
         asksAboutConfirmations(parsed) && serveConfirmations(),
       ]);
-      const server = createServer(client, { apiKey, verify, confirmations });
+      const server = createServer(client, {
+        apiKey,
+        verify,
+        confirmations,
+        ...(config.publicCheck === true
+          ? { publicCheck: { baseUrl: config.baseUrl, fetch: send } }
+          : {}),
+      });
       const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
       await server.connect(transport);
       const headers = new Headers(req.headers);

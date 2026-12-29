@@ -19,6 +19,8 @@ it takes the caller's `Authorization: Bearer` key; see the contract above):
   this one is not set.
 - `LEVYRAIL_API_KEY`: an **agent** key, of the documented shape (`lr_test_…` or `lr_live_…`). It
   decides the tenant; no tool takes an org, client, agent or key.
+- `LEVYRAIL_MCP_PUBLIC_CHECK` (optional): `on` offers `check_public_page`; unset or `off` (the default)
+  does not. The API does not serve its route yet, so leave it off.
 - `LEVYRAIL_MCP_VERIFY` (optional): `auto` (the default) offers `verify` and `get_verification`
   only when the API's usage answer says it serves them; `on` offers them without asking; `off`
   never does. Any other value stops the start. See the contract above.

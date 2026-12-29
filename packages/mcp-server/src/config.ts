@@ -15,6 +15,8 @@ export interface Config {
   readonly client: LevyrailClient;
   /** `LEVYRAIL_MCP_VERIFY` (see `verifyModeOf`); absent means `auto`. */
   readonly verify?: VerifyMode;
+  /** `LEVYRAIL_MCP_PUBLIC_CHECK=on` (see `publicCheckOf`); absent means off. */
+  readonly publicCheck?: true;
 }
 
 /**
@@ -31,6 +33,14 @@ export function verifyModeOf(env: Readonly<Record<string, string | undefined>>):
   if (v === "") return "auto";
   if (v === "auto" || v === "on" || v === "off") return v;
   throw new ConfigError("LEVYRAIL_MCP_VERIFY must be auto, on or off");
+}
+
+/** `LEVYRAIL_MCP_PUBLIC_CHECK` (ADR-038 §8): only `on` offers `check_public_page`; unset is off. */
+export function publicCheckOf(env: Readonly<Record<string, string | undefined>>): boolean {
+  const v = env.LEVYRAIL_MCP_PUBLIC_CHECK ?? "";
+  if (v === "" || v === "off") return false;
+  if (v === "on") return true;
+  throw new ConfigError("LEVYRAIL_MCP_PUBLIC_CHECK must be on or off");
 }
 
 /** Whether to offer the two tools now: `auto` asks the API through `offered`, once per call. */
@@ -85,10 +95,11 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
       "LEVYRAIL_API_KEY must be a Levyrail API key of the documented shape (its test or live prefix, then letters, digits, _ and -)",
     );
   const verify = verifyModeOf(env);
+  const publicCheck = publicCheckOf(env) ? { publicCheck: true as const } : {};
   try {
     const client = createClient({ apiKey, baseUrl, ...CALL_LIMITS });
     // only when the variable is set: an absent mode is `auto`, and the object stays as it was
-    return verify === "auto" ? { apiKey, client } : { apiKey, client, verify };
+    return { apiKey, client, ...(verify === "auto" ? {} : { verify }), ...publicCheck };
   } catch {
     // the key and the limits are valid: only the address can be refused here
     throw new ConfigError(

@@ -17,6 +17,7 @@ import {
   verificationPhrase,
 } from "@levyrail/sdk";
 import { REPORT_START_LIMIT_MS } from "./config.js";
+import { checkPublicPage, publicCheckInput, type PublicCheckOptions } from "./public-check.js";
 import { toolInput } from "./tool-inputs.js";
 
 export interface ServerOptions {
@@ -34,6 +35,11 @@ export interface ServerOptions {
    * `confirmationsOffered` finds that the API serves the route (rule 10).
    */
   readonly confirmations?: boolean;
+  /**
+   * Offer `check_public_page` (ADR-038 §8). Off by default: the entry points give it only when
+   * `LEVYRAIL_MCP_PUBLIC_CHECK` is `on`.
+   */
+  readonly publicCheck?: Omit<PublicCheckOptions, "apiKey">;
 }
 
 /**
@@ -644,6 +650,36 @@ export function createServer(client: LevyrailClient, options: ServerOptions): Mc
               : client.actions.confirmations(action_id),
           () => [CONFIRMATIONS_NOTE],
         ),
+    );
+  const publicCheck = options.publicCheck;
+  if (publicCheck !== undefined)
+    server.registerTool(
+      "check_public_page",
+      {
+        description:
+          "Ask Levyrail to read one public web page and say whether it shows a text (POST " +
+          "/v1/public-checks). Call it only when the user asked for this check of this page. A " +
+          "VERIFIED check has a public page and a signed receipt that anyone with the link can read " +
+          "for 90 days, and you cannot take it back: tell the user this before you call. Never put " +
+          "private or secret text, or an address that is secret, in the inputs. Only VERIFIED " +
+          "means the text was seen. Each call makes a new check: do not repeat one.",
+        inputSchema: publicCheckInput,
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: false,
+          openWorldHint: true,
+        },
+      },
+      async (input) => {
+        const a = await checkPublicPage(input, { ...publicCheck, apiKey: options.apiKey });
+        return {
+          ...(a.isError === true ? { isError: true as const } : {}),
+          content: [a.line, ...(a.result === undefined ? [] : [asJson(a.result)])].map((x) =>
+            text(x),
+          ),
+        };
+      },
     );
   return server;
 }

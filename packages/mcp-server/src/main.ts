@@ -23,6 +23,9 @@ const [verify, confirmations] = await Promise.all([
   // the address was checked by loadConfig
   confirmationsOffered(apiUrlOf(process.env)).then((yes) => yes === true),
 ]);
-await createServer(config.client, { apiKey: config.apiKey, verify, confirmations }).connect(
-  new StdioServerTransport(),
-);
+await createServer(config.client, {
+  apiKey: config.apiKey,
+  verify,
+  confirmations,
+  ...(config.publicCheck === true ? { publicCheck: { baseUrl: apiUrlOf(process.env) } } : {}),
+}).connect(new StdioServerTransport());
