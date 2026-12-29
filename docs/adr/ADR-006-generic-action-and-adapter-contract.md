@@ -208,6 +208,9 @@ binding**, not an adapter:
   string and key valid Unicode with at most 64 combining marks in a row (28/12/2026), normalised
   to NFC; no duplicate key after normalisation; depth
   at most 16; canonical size at most 64 KiB. A violation is `422`, never a best-effort repair.
+  No string or key of the built snapshot holds U+0000, which PostgreSQL cannot store (W2-2): it
+  is checked after the adapter (an adapter may refuse it first with its own code) and before
+  anything is written, and is `422 invalid_payload` too.
 - The estimate is inside the snapshot: an approver approves the cost figure too, and a
   different estimate is a different proposal.
 - The server computes the hash; a client never has to. Approve sends back the hash that was

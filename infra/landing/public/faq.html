@@ -42,7 +42,7 @@
                 "name": "What is Levyrail?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Levyrail is a control layer for AI agents. Before an agent takes a real action (publishing a post, issuing a refund, paying for an API), Levyrail checks it against your rules and, when needed, asks a person to approve. After the action, Levyrail checks the result itself where it can read it back, and issues a receipt that says whether the work was verified or only reported by the agent."
+                  "text": "Levyrail is a control layer for AI agents. Before an agent takes a real action (publishing a post, issuing a refund, paying for an API), Levyrail checks it against your rules and, when needed, asks a person to approve. After the action, Levyrail reads the result at the source where it can and gives a verdict in a receipt: verified, or only reported by the agent."
                 }
               },
               {
@@ -58,7 +58,7 @@
                 "name": "How is it different from other agent approval tools?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Most tools stop at “approve before”. Levyrail also verifies after: where it can read the outcome back, it does so itself, and each receipt says whether the result was verified or only reported by the agent."
+                  "text": "Most tools stop at “approve before”. Levyrail also checks after: it reads the result at the source where it can and gives a verdict in each receipt, verified or only reported by the agent."
                 }
               },
               {
@@ -66,7 +66,7 @@
                 "name": "How does it work?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Your agent connects through MCP or the Python SDK. Each action is proposed to Levyrail, checked against your policy and spending limits, approved by a person when needed, executed with a short-lived token, then verified where Levyrail can read the result back. A kill switch refuses every new action of an organisation at once and revokes the tokens already issued."
+                  "text": "Your agent connects through MCP or the Python SDK. After your agent acts, Levyrail reads the result at the source where it can and gives a verdict in a signed receipt. If you want a say before it acts, each action is proposed to Levyrail, checked against your policy and spending limits, approved by a person when needed, executed with a short-lived token, then verified where Levyrail can read the result back. A kill switch refuses every new action of an organisation at once and revokes the tokens already issued."
                 }
               },
               {
@@ -124,7 +124,7 @@
         >
         <nav class="nav" aria-label="Sections">
           <a href="/#connect">Connect</a>
-          <a href="/#how">How it works</a>
+          <a href="/#demo">How it works</a>
           <a href="/integrations">Integrations</a>
           <a href="/#pricing">Pricing</a>
           <a href="/docs">Docs</a>
@@ -137,7 +137,7 @@
             </summary>
             <nav class="menu-panel" aria-label="Menu">
               <a href="/#connect">Connect</a>
-              <a href="/#how">How it works</a>
+              <a href="/#demo">How it works</a>
               <a href="/integrations">Integrations</a>
               <a href="/#pricing">Pricing</a>
               <a href="/docs">Docs</a>
@@ -158,9 +158,9 @@
         <p>
           Levyrail is a control layer for AI agents. Before an agent takes a real action (publishing
           a post, issuing a refund, paying for an API), Levyrail checks it against your rules and,
-          when needed, asks a person to approve. After the action, Levyrail checks the result itself
-          where it can read it back, and issues a receipt that says whether the work was verified or
-          only reported by the agent.
+          when needed, asks a person to approve. After the action, Levyrail reads the result at the
+          source where it can and gives a verdict in a receipt: verified, or only reported by the
+          agent.
         </p>
         <h2 id="q2">Who is it for?</h2>
         <p>
@@ -169,17 +169,18 @@
         </p>
         <h2 id="q3">How is it different from other agent approval tools?</h2>
         <p>
-          Most tools stop at “approve before”. Levyrail also verifies after: where it can read the
-          outcome back, it does so itself, and each receipt says whether the result was verified or
-          only reported by the agent.
+          Most tools stop at “approve before”. Levyrail also checks after: it reads the result at
+          the source where it can and gives a verdict in each receipt, verified or only reported by
+          the agent.
         </p>
         <h2 id="q4">How does it work?</h2>
         <p>
-          Your agent connects through MCP or the Python SDK. Each action is proposed to Levyrail,
-          checked against your policy and spending limits, approved by a person when needed,
-          executed with a short-lived token, then verified where Levyrail can read the result back.
-          A kill switch refuses every new action of an organisation at once and revokes the tokens
-          already issued.
+          Your agent connects through MCP or the Python SDK. After your agent acts, Levyrail reads
+          the result at the source where it can and gives a verdict in a signed receipt. If you want
+          a say before it acts, each action is proposed to Levyrail, checked against your policy and
+          spending limits, approved by a person when needed, executed with a short-lived token, then
+          verified where Levyrail can read the result back. A kill switch refuses every new action
+          of an organisation at once and revokes the tokens already issued.
         </p>
         <h2 id="q5">Where is my data?</h2>
         <p>
@@ -231,10 +232,10 @@
             <h2>Features</h2>
             <ul>
               <li><a href="/#connect">Connect agents</a></li>
-              <li><a href="/#how">Rules and approvals</a></li>
               <li><a href="/#demo">Checks at the source</a></li>
               <li><a href="/#receipt">Receipts</a></li>
               <li><a href="/#proof">Proof outside us</a></li>
+              <li><a href="/#how">Rules and approvals</a></li>
             </ul>
           </div>
           <div>
