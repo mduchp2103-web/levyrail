@@ -37,12 +37,21 @@ afterAll(() => {
   mockProcess.kill("SIGTERM");
 });
 
-const toolsOverStdio = async (mode: string): Promise<string[]> => {
+const toolsOverStdio = async (
+  mode: string,
+  more: Record<string, string> = {},
+): Promise<string[]> => {
   const transport = new StdioClientTransport({
     command: "pnpm",
     args: ["exec", "tsx", "src/main.ts"],
     cwd: PKG,
-    env: { PATH, LEVYRAIL_API_URL: mockUrl, LEVYRAIL_API_KEY: AGENT, LEVYRAIL_MCP_VERIFY: mode },
+    env: {
+      PATH,
+      LEVYRAIL_API_URL: mockUrl,
+      LEVYRAIL_API_KEY: AGENT,
+      LEVYRAIL_MCP_VERIFY: mode,
+      ...more,
+    },
     stderr: "pipe",
   });
   const client = new Client({ name: "verify-mode-test", version: "0.0.0" });
@@ -95,4 +104,17 @@ describe("LEVYRAIL_MCP_VERIFY on the processes", () => {
     },
     60_000,
   );
+});
+
+// ADR-038 §8 A1 (proposed): the stdio entry wires LEVYRAIL_MCP_PUBLIC_CHECK into the server
+describe("LEVYRAIL_MCP_PUBLIC_CHECK on the stdio process", () => {
+  it("offers check_public_page only with on", async () => {
+    expect(await toolsOverStdio("off")).not.toContain("check_public_page");
+    expect(await toolsOverStdio("off", { LEVYRAIL_MCP_PUBLIC_CHECK: "ON" })).not.toContain(
+      "check_public_page",
+    );
+    expect(await toolsOverStdio("off", { LEVYRAIL_MCP_PUBLIC_CHECK: "on" })).toContain(
+      "check_public_page",
+    );
+  }, 60_000);
 });

@@ -148,31 +148,100 @@ export const PUBLIC_CHECK_NOTE =
 /** The answer when the API's switch is off (ADR-038 §8 A1 item 5): the generic `404`. */
 export const PUBLIC_CHECK_OFF = "[levyrail] the public page check is switched off.";
 
-/** The fields given back: §8 A1 item 2's answer, so a salt or a secret is never passed on. */
-const PUBLIC_CHECK_FIELDS = [
-  "verification_id",
-  "public_id",
-  "state",
-  "verdict",
-  "code",
-  "retention_until",
-  "page_url",
-] as const;
+/** The answer when a create's outcome is unknown: never sent again by itself (hard rule 5). */
+export const PUBLIC_CHECK_UNKNOWN =
+  "[levyrail] outcome unknown: a check may have been made; do not ask again at once. Not " +
+  "confirmed. If you have its public_id, read it with public_id alone.";
+
+/** The answer when a read by `public_id` failed: it asks for no new check. */
+export const PUBLIC_CHECK_UNREAD =
+  "[levyrail] Could not read the check now; nothing new was asked. Not confirmed.";
+
 const PUBLIC_ID = /^[A-Za-z0-9_-]{21}[AQgw]$/;
+/** The closed lists of the contract's `AgentPublicCheckResult` (packages/contracts, copied). */
+const PUBLIC_CHECK_VERDICTS = new Set(["VERIFIED", "MISMATCH", "NOT_FOUND", "UNVERIFIABLE"]);
+const PUBLIC_CHECK_CODES = new Set([
+  "text",
+  "page_not_found",
+  "http_status",
+  "timeout",
+  "too_large",
+  "transport",
+  "blocked_host",
+  "blocked_address",
+  "address_refused",
+  "redirect_limit",
+  "compressed",
+  "content_type",
+  "charset",
+  "page_unreadable",
+  "body_end_unknown",
+  "page_needs_script",
+  "text_in_address",
+  "differs_in_form",
+  "not_in_page_text",
+  "read_interrupted",
+  "switched_off",
+]);
+const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
+const httpsUrl = (v: string): boolean => {
+  if (v.length > 2048 || !v.startsWith("https://")) return false;
+  try {
+    return new URL(v).protocol === "https:";
+  } catch {
+    return false;
+  }
+};
+/**
+ * The fields given back (§8 A1 item 2's answer), each a string of its own form, and those that
+ * may be null. Any other value is a wrong shape, so no nested object, salt or secret is passed on.
+ */
+const PUBLIC_CHECK_FIELDS: Readonly<Record<string, (v: string) => boolean>> = {
+  verification_id: (v) => VID.test(v),
+  public_id: (v) => PUBLIC_ID.test(v),
+  state: (v) => v === "reading" || v === "done",
+  verdict: (v) => PUBLIC_CHECK_VERDICTS.has(v),
+  code: (v) => PUBLIC_CHECK_CODES.has(v),
+  retention_until: (v) => RFC3339.test(v),
+  page_url: httpsUrl,
+};
+const PUBLIC_CHECK_NULLABLE: ReadonlySet<string> = new Set(["verdict", "code", "page_url"]);
 /**
  * Reads of a check still reading, after the create's own wait of up to 10 s (§2.6): at most
  * 15 s + 3 x (3 s + 5 s) = 39 s, under the MCP client's 60 s. A create is never resent (rule 5).
  */
 const PUBLIC_CHECK_READS = 3;
 
-/** The tool's input: the API checks §2.3's rules (the contract's `AgentPublicCheckRequest`). */
-const publicCheckInput = z.strictObject({
-  url: z.string().max(2048).describe("The public https page to read, with no query or fragment."),
-  contains: z
-    .string()
-    .max(2000)
-    .describe("The text the page must show: 20 to 500 characters, compared as text."),
-});
+/**
+ * The tool's input: a new check (`url` and `contains`, the API checks §2.3's rules, the contract's
+ * `AgentPublicCheckRequest`), or the read of one still reading (`public_id` alone, no create).
+ */
+const publicCheckInput = z
+  .strictObject({
+    url: z
+      .string()
+      .max(2048)
+      .optional()
+      .describe("For a new check: the public https page to read, with no query or fragment."),
+    contains: z
+      .string()
+      .min(20)
+      .max(500)
+      .optional()
+      .describe("For a new check: the text the page must show, 20 to 500 characters, as text."),
+    public_id: z
+      .string()
+      .regex(PUBLIC_ID)
+      .optional()
+      .describe("Only to read a check still reading, alone: asks for no new check."),
+  })
+  .superRefine((v, ctx) => {
+    const read = v.public_id !== undefined;
+    if (read && (v.url !== undefined || v.contains !== undefined))
+      ctx.addIssue({ code: "custom", message: "public_id goes alone, without url or contains" });
+    if (!read && (v.url === undefined || v.contains === undefined))
+      ctx.addIssue({ code: "custom", message: "a new check takes both url and contains" });
+  });
 
 /** The sentence `report_result` gains when `verify` is offered (agent-discovery §3.3). */
 export const REPORT_NOT_VERIFY =
@@ -708,10 +777,25 @@ export function createServer(client: LevyrailClient, options: ServerOptions): Mc
       const reply: unknown = await res.json().catch(() => null);
       return { status: res.status, reply };
     };
-    const pick = (r: unknown): Record<string, unknown> =>
-      Object.fromEntries(
-        PUBLIC_CHECK_FIELDS.map((k) => [k, isRecord(r) && Object.hasOwn(r, k) ? r[k] : null]),
-      );
+    /** The answer in its known form, or null for any other: a wrong shape (no nested value). */
+    const pick = (r: unknown): Record<string, string | null> | null => {
+      if (!isRecord(r)) return null;
+      const out: Record<string, string | null> = {};
+      for (const [k, fits] of Object.entries(PUBLIC_CHECK_FIELDS)) {
+        const v = Object.hasOwn(r, k) ? r[k] : undefined;
+        if (v === null && PUBLIC_CHECK_NULLABLE.has(k)) out[k] = null;
+        else if (typeof v === "string" && fits(v)) out[k] = v;
+        else return null;
+      }
+      return out;
+    };
+    const ok = (status: number) => status >= 200 && status < 300;
+    const failed = (got: { status: number; reply: unknown }) => {
+      const code = safe(CODE, isRecord(got.reply) ? got.reply.code : undefined) ?? "error";
+      return { isError: true, content: [text(JSON.stringify({ status: got.status, code }))] };
+    };
+    const say = (t: string) => ({ isError: true, content: [text(t)] });
+    const read = (id: string) => call("GET", `/v1/public-checks/${id}`);
     server.registerTool(
       "check_public_page",
       {
@@ -719,42 +803,48 @@ export function createServer(client: LevyrailClient, options: ServerOptions): Mc
           "Ask Levyrail to read a public web page and check that it shows a text (POST " +
           "/v1/public-checks). Only VERIFIED means the page showed it. Before you call it, tell " +
           "your user: a VERIFIED check gets a public page that stays public for 90 days, and " +
-          "neither of you can withdraw it.",
+          "neither of you can withdraw it. Each call with url and contains makes a new counted " +
+          "check, even for the same page and text: to read a check still reading, call it again " +
+          "with its public_id alone. When the outcome is unknown, do not ask again at once.",
         inputSchema: publicCheckInput,
         annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
       },
-      async ({ url, contains }) => {
+      async ({ url, contains, public_id }) => {
         let got: { status: number; reply: unknown };
-        try {
-          got = await call("POST", "/v1/public-checks", { url, contains });
-          if (got.status === 404) return { isError: true, content: [text(PUBLIC_CHECK_OFF)] };
-          for (let i = 0; got.status === 202 || got.status === 200; i++) {
-            const r = pick(got.reply);
-            const id = safe(PUBLIC_ID, r.public_id);
-            if (r.state !== "reading" || id === null || i >= PUBLIC_CHECK_READS) break;
-            await new Promise((resolve) => setTimeout(resolve, pc.pollMs ?? 3_000));
-            got = await call("GET", `/v1/public-checks/${id}`);
+        if (public_id !== undefined) {
+          try {
+            got = await read(public_id);
+          } catch {
+            return say(PUBLIC_CHECK_UNREAD);
           }
+          if (!ok(got.status)) return got.status >= 500 ? say(PUBLIC_CHECK_UNREAD) : failed(got);
+          const r = pick(got.reply);
+          if (r === null) return say(PUBLIC_CHECK_UNREAD);
+          return { content: [text(asJson(r)), text(PUBLIC_CHECK_NOTE)] };
+        }
+        try {
+          // sent once: a create whose outcome is unknown is never sent again (hard rule 5)
+          got = await call("POST", "/v1/public-checks", { url, contains });
         } catch {
-          // a create is never sent again by itself (hard rule 5): it may have been made
-          return {
-            isError: true,
-            content: [
-              text(
-                "[levyrail] Could not reach Levyrail; a check may have been made. Not confirmed. " +
-                  "Do not ask again at once.",
-              ),
-            ],
-          };
+          return say(PUBLIC_CHECK_UNKNOWN);
         }
-        if (got.status !== 200 && got.status !== 201 && got.status !== 202) {
-          const code = safe(CODE, isRecord(got.reply) ? got.reply.code : undefined) ?? "error";
-          return {
-            isError: true,
-            content: [text(JSON.stringify({ status: got.status, code }))],
-          };
+        if (got.status === 404) return say(PUBLIC_CHECK_OFF);
+        if (got.status >= 500) return say(PUBLIC_CHECK_UNKNOWN);
+        if (!ok(got.status)) return failed(got);
+        const created = pick(got.reply);
+        if (created === null) return say(PUBLIC_CHECK_UNKNOWN);
+        let last: Record<string, string | null> = created;
+        for (let i = 0; last.state === "reading" && i < PUBLIC_CHECK_READS; i++) {
+          await new Promise((resolve) => setTimeout(resolve, pc.pollMs ?? 3_000));
+          const id: string = last.public_id ?? "";
+          // a read that fails keeps the last answer known: the check is still reading
+          const next: { status: number; reply: unknown } | null = await read(id).catch(() => null);
+          const r: Record<string, string | null> | null =
+            next !== null && ok(next.status) ? pick(next.reply) : null;
+          if (r === null || r.public_id !== id) break;
+          last = r;
         }
-        return { content: [text(asJson(pick(got.reply))), text(PUBLIC_CHECK_NOTE)] };
+        return { content: [text(asJson(last)), text(PUBLIC_CHECK_NOTE)] };
       },
     );
   }
