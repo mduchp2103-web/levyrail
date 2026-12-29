@@ -30,6 +30,15 @@ export interface SecondStepApi {
   newRecoveryCodes(code: string): Promise<RecoveryCodes>;
 }
 
+/**
+ * The account requires the step and the person has none (ADR-041 §2.7): `setup` and `confirm`
+ * with a setup ticket instead of a session; the session is made when `confirm` succeeds.
+ */
+export interface SecondStepEnrolApi {
+  setup(ticket: string): Promise<SecondStepSetup>;
+  confirm(ticket: string, code: string): Promise<RecoveryCodes>;
+}
+
 /** The sign-in side: no session yet, the ticket (memory only) and its cookie are the credential. */
 export interface SecondStepSignInApi {
   verify(ticket: string, code: string): Promise<void>;

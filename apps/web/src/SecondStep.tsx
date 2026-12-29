@@ -5,6 +5,7 @@ import {
   isTotpAddress,
   readCode,
   type SecondStepApi,
+  type SecondStepEnrolApi,
   type SecondStepSetup,
   type SecondStepSignInApi,
   type SecondStepStatus,
@@ -147,6 +148,33 @@ export function RecoveryCodesOnce({
   );
 }
 
+/** The QR, the key in fours, and the field for the app's first code (never a recovery code). */
+function ScanStep({
+  setup,
+  action,
+  onCode,
+}: {
+  setup: SecondStepSetup;
+  action: string;
+  onCode: (code: string) => Promise<string | null>;
+}) {
+  return (
+    <>
+      <p>Scan this code with your authenticator app, or type the key by hand.</p>
+      <SecretQr url={setup.otpauth_url} />
+      <p className="second-step-key">
+        Key: <code>{inFours(setup.secret)}</code>
+      </p>
+      <CodeForm
+        label="Code from your authenticator app"
+        action={action}
+        recovery={false}
+        onCode={onCode}
+      />
+    </>
+  );
+}
+
 type Card =
   | { kind: "loading" }
   | { kind: "failed" }
@@ -208,24 +236,16 @@ export function SecondStepCard({ api }: { api: SecondStepApi }) {
         </>
       )}
       {card.kind === "setup" && (
-        <>
-          <p>Scan this code with your authenticator app, or type the key by hand.</p>
-          <SecretQr url={card.setup.otpauth_url} />
-          <p className="second-step-key">
-            Key: <code>{inFours(card.setup.secret)}</code>
-          </p>
-          <CodeForm
-            label="Code from your authenticator app"
-            action="Turn on"
-            recovery={false}
-            onCode={(code) =>
-              attempt(async () => {
-                const { recovery_codes } = await api.confirm(code);
-                setCard({ kind: "codes", codes: recovery_codes });
-              })
-            }
-          />
-        </>
+        <ScanStep
+          setup={card.setup}
+          action="Turn on"
+          onCode={(code) =>
+            attempt(async () => {
+              const { recovery_codes } = await api.confirm(code);
+              setCard({ kind: "codes", codes: recovery_codes });
+            })
+          }
+        />
       )}
       {card.kind === "codes" && (
         <RecoveryCodesOnce
@@ -302,6 +322,74 @@ export function SecondStepPrompt({
           }
         }}
       />
+    </section>
+  );
+}
+
+type Enrol =
+  | { kind: "loading" }
+  | { kind: "expired" }
+  | { kind: "scan"; setup: SecondStepSetup }
+  | { kind: "codes"; codes: readonly string[] };
+
+/**
+ * The account requires the step and this person has none (ADR-041 §2.7): the first step answered
+ * `second_step: "setup"` and a setup ticket (memory only, 15 minutes). The session exists only
+ * once `confirm` succeeds; the person sees the recovery codes before going on.
+ */
+export function SecondStepEnrol({
+  api,
+  ticket,
+  onSignedIn,
+}: {
+  api: SecondStepEnrolApi;
+  ticket: string;
+  onSignedIn: () => void;
+}) {
+  const [step, setStep] = useState<Enrol>({ kind: "loading" });
+  useEffect(() => {
+    let live = true;
+    api.setup(ticket).then(
+      (setup) => {
+        if (live) setStep({ kind: "scan", setup });
+      },
+      () => {
+        if (live) setStep({ kind: "expired" });
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, ticket]);
+  return (
+    <section className="v3-card second-step" aria-labelledby="second-step-enrol-title">
+      <h1 id="second-step-enrol-title">Set up two-step sign-in</h1>
+      {step.kind === "loading" && <p>Loading…</p>}
+      {step.kind === "expired" && (
+        <p role="alert">This sign-in has expired. Go back and sign in again.</p>
+      )}
+      {step.kind === "scan" && (
+        <>
+          <p>Your account asks everyone to use an authenticator app when they sign in.</p>
+          <ScanStep
+            setup={step.setup}
+            action="Turn on and sign in"
+            onCode={async (code) => {
+              try {
+                const { recovery_codes } = await api.confirm(ticket, code);
+                setStep({ kind: "codes", codes: recovery_codes });
+                return null;
+              } catch (err) {
+                const c = (err as { code?: unknown } | null)?.code;
+                if (c === "second_step_expired")
+                  return "This sign-in has expired. Go back and sign in again.";
+                return why(err);
+              }
+            }}
+          />
+        </>
+      )}
+      {step.kind === "codes" && <RecoveryCodesOnce codes={step.codes} onKept={onSignedIn} />}
     </section>
   );
 }
