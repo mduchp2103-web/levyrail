@@ -33,6 +33,7 @@ describe("PublicReceiptV1.undone (ADR-020 §13 A6)", () => {
     ["the undo's id", { at: AT, action_id: "0a1b2c3d-0000-4000-8000-0000000000a2" }],
     ["a person", { at: AT, by: "someone" }],
     ["a reason", { at: AT, reason: "wrong price" }],
+    ["a target", { at: AT, target: { host: "x.example" } }],
   ])("names no %s", (_w, undone) => {
     expect(PublicReceiptV1.safeParse(receipt({ undone })).success).toBe(false);
   });
@@ -42,5 +43,22 @@ describe("PublicReceiptV1.undone (ADR-020 §13 A6)", () => {
       false,
     );
     expect(PublicReceiptV1.safeParse(receipt({ undone: true })).success).toBe(false);
+    expect(
+      PublicReceiptV1.safeParse(receipt({ undone: { at: "2026-12-24T23:00:00+01:00" } })).success,
+    ).toBe(false);
+  });
+});
+
+describe("PublicReceiptV1.undone is generic (ADR-020 §13 item 2)", () => {
+  it("a host_private connector receipt may carry it", () => {
+    const hostPrivate = receipt({
+      type: "shopify.product_update",
+      provider: "shopify",
+      target: undefined,
+      signatures: [],
+      unsigned_reason: "host_private",
+      undone: { at: AT },
+    });
+    expect(PublicReceiptV1.safeParse(hostPrivate).success).toBe(true);
   });
 });
