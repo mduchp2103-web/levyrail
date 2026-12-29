@@ -16,8 +16,11 @@ CREATE INDEX "verification_jobs_org_open_idx" ON "verification_jobs" USING btree
 --   lease), which the first attempt missed.
 -- * The claim: each round takes, for every org with a due job, in order of its last claim (never
 --   claimed first, then by org id), that org's oldest due job (run_after, id), FOR UPDATE SKIP
---   LOCKED; rounds repeat until p_limit jobs or a round finds nothing. No candidate cut, so
---   concurrent claimers come back empty only when every due job is locked or taken.
+--   LOCKED; rounds repeat until p_limit jobs or a round finds nothing. No candidate cut.
+-- * Claims serialise on the advisory lock 'claim:verification'. Without it parallel claimers cannot
+--   see each other's uncommitted turns and all take the same org's job, and claims of several jobs
+--   can deadlock on turn rows locked in different orders. Under READ COMMITTED each statement of
+--   this function takes a new snapshot, so a claim that waited reads the committed turns.
 -- * The orgs with open jobs are found by a skip scan of verification_jobs_org_open_idx (one probe
 --   per org), not by reading every open job.
 -- * Unchanged: the arguments and columns, the lease, the give-up after five claims, the public
@@ -36,7 +39,7 @@ DECLARE
   j public.verification_jobs%ROWTYPE;
   v public.verifications%ROWTYPE;
   o record;
-  now_ timestamptz := pg_catalog.clock_timestamp();
+  now_ timestamptz;
   lease timestamptz;
   token uuid;
   n integer := 0;
@@ -46,6 +49,10 @@ BEGIN
      OR p_lease_seconds IS NULL OR p_lease_seconds NOT BETWEEN 1 AND 600 THEN
     RAISE EXCEPTION 'claim_verification_job: limit 1-100, lease 1-600 s' USING ERRCODE = 'check_violation';
   END IF;
+  -- One claim at a time (held to commit; a claim takes milliseconds).
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('claim:verification'));
+  -- After the lock: a claim that waited stamps its turns later than the one it waited for.
+  now_ := pg_catalog.clock_timestamp();
   lease := now_ + pg_catalog.make_interval(secs => p_lease_seconds);
   LOOP
     moved := false;
