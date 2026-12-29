@@ -518,15 +518,22 @@ export function ActionDetail({
     status.status.execution === "NOT_STARTED";
   const expiresAt: unknown = (authorization as { expires_at?: unknown }).expires_at;
   const expired = typeof expiresAt === "string" && Date.parse(expiresAt) <= Date.now();
+  // F14-16 (ADR-020 A6 item 5): an undo is never authorized by a policy ALLOW (§2.4), so an undo
+  // with no approval record never reads as "Allowed by the policy". Read from the status, as an
+  // unknown: an older answer may not carry `undoes`.
+  const undoes: unknown = (status as { undoes?: unknown }).undoes;
+  const undoWithoutApproval = typeof undoes === "string" && approval === null;
   const waitingLine = !waiting
     ? null
-    : expired
-      ? "The time to run this action has passed."
-      : paused
-        ? `${approval !== null ? "Approved" : "Allowed by the policy"}. All agents are paused, so it can run only after they are resumed.`
-        : approval !== null
-          ? "Approved. Waiting for the agent to run it."
-          : "Allowed by the policy. Waiting for the agent to run it.";
+    : undoWithoutApproval
+      ? "An undo always needs a person's approval, and none is recorded for this one. It should not run."
+      : expired
+        ? "The time to run this action has passed."
+        : paused
+          ? `${approval !== null ? "Approved" : "Allowed by the policy"}. All agents are paused, so it can run only after they are resumed.`
+          : approval !== null
+            ? "Approved. Waiting for the agent to run it."
+            : "Allowed by the policy. Waiting for the agent to run it.";
   const rows = splitTechnical(
     targetRows(target, snapshot.content, status.status.authorization === "AUTHORIZED"),
   );
