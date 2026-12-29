@@ -1,10 +1,14 @@
 import { z } from "zod";
+import { ConfirmationList, PublicConfirmation } from "./confirmations.js";
+import { EmailIn, normalizeEmail } from "./email.js";
 import { Hash, OutRfc3339, Uuid } from "./common.js";
 import { PublicCostV1 } from "./cost.js";
 import { ActionTypeName } from "./delegated.js";
 import { MemberRole } from "./members.js";
 import { PublicUnsignedReason, ReceiptSignatures, checkSigningFields } from "./signed-receipt.js";
 import { ReceiptAnchors, checkAnchorFields } from "./receipt-anchor.js";
+
+export { EmailIn, normalizeEmail };
 
 /**
  * The public shapes of ADR-005 (docs/api-spec-v1.md §6): magic link, session, API keys, usage,
@@ -15,33 +19,6 @@ import { ReceiptAnchors, checkAnchorFields } from "./receipt-anchor.js";
  * document opens response objects so a client ignores fields it does not know (spec §1.5, §1.9).
  */
 
-/**
- * The address as the server keeps it (ADR-005 §2.1, §7.3): NFC, trimmed, lower case and NFC again
- * (lower-casing can leave a letter and its accent uncomposed), one `@`, at most 254 bytes of
- * UTF-8 counted after that. The server uses this function, not a copy of it, so the document and
- * the route cannot drift apart; `null` is an address no account can have.
- */
-export const normalizeEmail = (raw: string): string | null => {
-  // NFC makes at most four characters into one, so a longer text is over 254 bytes after it: the
-  // same answer without the work (8 leaves room, as in `freeText`).
-  if (raw.trim().length > 254 * 8) return null;
-  const email = raw.normalize("NFC").trim().toLowerCase().normalize("NFC");
-  if (new TextEncoder().encode(email).length > 254) return null;
-  // No whitespace, control or invisible format character anywhere.
-  if (/[\s\p{Cc}\p{Cf}]/u.test(email)) return null;
-  const at = email.indexOf("@");
-  return at <= 0 || at !== email.lastIndexOf("@") || at === email.length - 1 ? null : email;
-};
-/** A request may send the address as typed; the server normalises it. */
-export const EmailIn = z
-  .string()
-  .refine((s) => normalizeEmail(s) !== null, {
-    message: "an address with one @, no blank or control character, at most 254 bytes",
-  })
-  .meta({
-    description:
-      "An address with one `@`, no blank or control character, at most 254 bytes of UTF-8 after the server normalises it (NFC, trimmed, lower case; spec §6.2).",
-  });
 /** An answer shows it in its normal form. */
 const EmailOut = z.string().refine((s) => normalizeEmail(s) === s, {
   message: "an address in its normal form: NFC, trimmed and lower case",
@@ -120,6 +97,11 @@ const KeyCommon = {
   created_at: OutRfc3339,
   /** Null while the key is live. */
   revoked_at: OutRfc3339.nullable(),
+  /**
+   * ADR-005 §10: when a trial agent key stops working, 24 hours after `created_at`; `null` for
+   * every other key. `planned`: absent until the route serves it.
+   */
+  expires_at: OutRfc3339.nullable().optional(),
 };
 const agentShape = {
   ...KeyCommon,
@@ -136,6 +118,19 @@ const humanShape = {
   scopes: z.array(z.enum(HUMAN_SCOPES)),
 };
 const agentScopes = (k: { scopes: readonly string[] }) => scopesAre(AGENT_SCOPES, k.scopes);
+/** ADR-005 §10: only an agent key expires (a sandbox one too, ADR-014), after it was made. */
+const expiry = (k: {
+  kind: string;
+  sandbox?: boolean | undefined;
+  created_at: string;
+  expires_at?: string | null | undefined;
+}) =>
+  k.expires_at == null ||
+  (k.kind === "agent" && Date.parse(k.expires_at) > Date.parse(k.created_at));
+const expiryIssue = {
+  message: "only a trial agent key expires, after it was made",
+  path: ["expires_at"],
+};
 const humanScopes = (k: { scopes: readonly string[] }) => scopesAre(HUMAN_SCOPES, k.scopes);
 const agentScopesIssue = {
   message: "an agent key has exactly the agent scopes",
@@ -147,8 +142,8 @@ const humanScopesIssue = {
 };
 /** A key as it is listed: never a secret or a hash. */
 export const ApiKeyV1 = z.discriminatedUnion("kind", [
-  z.object(agentShape).strict().refine(agentScopes, agentScopesIssue),
-  z.object(humanShape).strict().refine(humanScopes, humanScopesIssue),
+  z.object(agentShape).strict().refine(agentScopes, agentScopesIssue).refine(expiry, expiryIssue),
+  z.object(humanShape).strict().refine(humanScopes, humanScopesIssue).refine(expiry, expiryIssue),
 ]);
 export type ApiKeyV1 = z.infer<typeof ApiKeyV1>;
 
@@ -164,6 +159,12 @@ export const CreateApiKeyRequest = z.discriminatedUnion("kind", [
        * absent is a real key.
        */
       sandbox: z.literal(true).optional(),
+      /**
+       * ADR-005 §10: a trial key, which stops working 24 hours after it is made (the server sets
+       * `expires_at`). Agent keys only; a sandbox key may also be one (ADR-014). `false` or
+       * absent is an ordinary key.
+       */
+      trial: z.boolean().optional(),
     })
     .strict(),
   z.object({ kind: z.literal("human") }).strict(),
@@ -184,11 +185,13 @@ export const CreateApiKeyResponse = z.discriminatedUnion("kind", [
     .object({ ...agentShape, revoked_at: z.null(), key: KeySecret })
     .strict()
     .refine(agentScopes, agentScopesIssue)
+    .refine(expiry, expiryIssue)
     .refine(ownSecret, ownSecretIssue),
   z
     .object({ ...humanShape, revoked_at: z.null(), key: KeySecret })
     .strict()
     .refine(humanScopes, humanScopesIssue)
+    .refine(expiry, expiryIssue)
     .refine(ownSecret, ownSecretIssue),
 ]);
 export type CreateApiKeyResponse = z.infer<typeof CreateApiKeyResponse>;
@@ -538,6 +541,14 @@ export const PublicReceiptV1 = z
      * `signatures`.
      */
     anchors: ReceiptAnchors.optional(),
+    /**
+     * ADR-034 §3.2 (amended 25/12/2026): the receipt's confirmations, as
+     * `GET /v1/actions/{id}/confirmations` lists them, since publishing shows them. A connector
+     * receipt that does not show its host (`host_private` among them) lists each one's side, time
+     * and state only: a confirmation's JWS holds a hash of the payload that names the owner's host.
+     * `planned`: absent until the projection serves it.
+     */
+    confirmations: z.union([ConfirmationList, z.array(PublicConfirmation).max(1000)]).optional(),
   })
   .strict()
   .superRefine((r, ctx) => {
@@ -584,6 +595,24 @@ export const PublicReceiptV1 = z
     // a host the page does not show (a shop's own, ADR-037 §4) and read as payload_mismatch
     if (connector && (r.signatures?.length ?? 0) > 0 && r.target === undefined)
       fail(["target"], "a signed connector receipt shows its provider's host");
+    if (r.confirmations !== undefined) {
+      // a confirmation's JWS holds a hash of the payload, which names a connector's signed host: a
+      // page that does not show that host lists state only (ADR-034 §3.2; host_private is one)
+      const hidesHost = connector && r.target === undefined;
+      if (Array.isArray(r.confirmations) !== hidesHost)
+        fail(
+          ["confirmations"],
+          "a receipt that does not show its host lists state only, every other the whole list",
+        );
+      if (!Array.isArray(r.confirmations))
+        r.confirmations.data.forEach((c, i) => {
+          if (
+            c.receipt_kind !== "action" ||
+            c.receipt_id.toLowerCase() !== r.action_id.toLowerCase()
+          )
+            fail(["confirmations", "data", i], "a row confirms this action's receipt");
+        });
+    }
     if (r.unsigned_reason === "host_private") {
       if (!connector) fail(["unsigned_reason"], "host_private is a connector receipt's");
       if ((r.signatures?.length ?? 0) > 0 || r.anchors !== undefined || r.target !== undefined)
