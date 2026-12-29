@@ -1436,13 +1436,6 @@
       "when": 1798483417329,
       "tag": "0204_evidence_pack_turns",
       "breakpoints": true
-    },
-    {
-      "idx": 205,
-      "version": "7",
-      "when": 1798531288735,
-      "tag": "0205_second_step",
-      "breakpoints": true
     }
   ]
 }
