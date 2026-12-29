@@ -167,6 +167,23 @@ export function CheckName({ check }: { check: string }) {
 }
 
 /**
+ * R7-C6-3 (C6, C12 8162460237): the time of a read, its date and its hour each kept whole, so on a
+ * narrow screen it wraps after the comma ("24 Dec 2026," / "12:00 UTC") rather than pushing the
+ * table past the screen.
+ */
+function CheckedAt({ at }: { at: string }) {
+  const text = absoluteUtc(at);
+  const comma = text.indexOf(", ");
+  if (comma < 0) return <>{text}</>;
+  return (
+    <>
+      <span className="checked-at-part">{text.slice(0, comma + 1)}</span>{" "}
+      <span className="checked-at-part">{text.slice(comma + 2)}</span>
+    </>
+  );
+}
+
+/**
  * A page check's host, each label whole with its dot, a line breaking only after a dot (C12
  * 8163103489): a break after a hyphen made part of a label read as a name of its own. A label wider
  * than the line still breaks inside (CSS). Copying gives the plain host.
@@ -382,7 +399,9 @@ export function PublicVerificationPage({
                   <CheckName check={c.check} />
                 </td>
                 <td>{CHECK_WORDS[c.result]}</td>
-                <td>{absoluteUtc(c.checked_at)}</td>
+                <td>
+                  <CheckedAt at={c.checked_at} />
+                </td>
               </tr>
             ))}
           </tbody>

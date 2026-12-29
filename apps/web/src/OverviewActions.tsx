@@ -47,6 +47,7 @@ export function OverviewActions({
   title,
   query,
   limit,
+  loadingRows = limit,
   allHref,
   empty,
 }: {
@@ -54,6 +55,8 @@ export function OverviewActions({
   title: string;
   query: { authorization_status?: string };
   limit: number;
+  /** Skeleton rows while the list loads; by default as many as the limit (R7-12-F2). */
+  loadingRows?: number;
   allHref: string;
   empty: string;
 }) {
@@ -133,7 +136,7 @@ export function OverviewActions({
           columns={columns}
           rows={rows === "loading" ? undefined : rows}
           rowKey={(a) => a.action_id}
-          loadingRows={limit}
+          loadingRows={loadingRows}
           empty={<EmptyState message={empty} />}
         />
       )}
