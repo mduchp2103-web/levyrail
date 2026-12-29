@@ -11,7 +11,7 @@ const text = (page: string) =>
     .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ");
 const sentence =
-  "A person approves in the dashboard or, if you turn it on, in a linked chat account.";
+  "a person approves the action in the dashboard or, if you turn it on, in a linked chat account.";
 
 describe("R11-10: where a person approves", () => {
   it.each(["docs-mcp.html", "docs-api.html"])(

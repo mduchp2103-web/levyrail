@@ -43,6 +43,10 @@
 .public-verification-checks th:last-child,
 .public-verification-checks td:last-child {
   text-align: end;
+}
+/* R7-C6-3: the time wraps only after its comma; its date and its hour stay whole. */
+.public-verification-checks th:last-child,
+.checked-at-part {
   white-space: nowrap;
 }
 
@@ -51,6 +55,16 @@
 .public-verification-checks code {
   overflow-wrap: normal;
   word-break: keep-all;
+}
+/* R7-C6-3 (C6, C12 8162460237): from 360 px a name stays whole, as one name; on a narrower screen
+   it may still break, only after an underscore. */
+@media (min-width: 360px) {
+  .public-verification-checks code {
+    white-space: nowrap;
+  }
+  .public-verification-checks code wbr {
+    display: none;
+  }
 }
 .public-verification-checks caption {
   text-align: start;
