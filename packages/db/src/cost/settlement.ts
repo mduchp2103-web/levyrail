@@ -184,8 +184,8 @@ export interface HeldCost {
   readonly currency: string;
   readonly sandbox: boolean;
   readonly heldMicros: bigint;
-  /** What was metered so far: whole micro-units, since only an action's report leaves a hold open. */
-  readonly meteredMicros: bigint;
+  /** What was metered so far, in whole micro-units; null when nothing was, which is not zero (rule 7). */
+  readonly meteredMicros: bigint | null;
   /** ISO, to the microsecond: with `operationId` the place of the next page. */
   readonly since: string;
   readonly reason: "no_cost_reported" | "usage_held_elsewhere";
@@ -208,7 +208,7 @@ export async function heldCosts(
       : sql`(p.since, o.id) > (${page.after.since}::timestamptz, ${page.after.operationId}::uuid)`;
   const r: unknown = await tx.execute(
     sql`select o.id, o.action_id, a.type, b.currency, b.sandbox, r.amount_micros::text as held,
-               (select coalesce(sum(ce.amount_num), 0)::text from cost_entries ce
+               (select sum(ce.amount_num)::text from cost_entries ce
                  where ce.operation_id = o.id and ce.kind = 'metered') as metered,
                to_char(p.since at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as since,
                exists (select 1 from cost_alerts ca
@@ -234,7 +234,7 @@ export async function heldCosts(
         currency: string;
         sandbox: boolean;
         held: string;
-        metered: string;
+        metered: string | null;
         since: string;
         elsewhere: boolean;
       }[];
@@ -246,7 +246,7 @@ export async function heldCosts(
     currency: x.currency,
     sandbox: x.sandbox,
     heldMicros: BigInt(x.held),
-    meteredMicros: BigInt(x.metered),
+    meteredMicros: x.metered === null ? null : BigInt(x.metered),
     since: x.since,
     reason: x.elsewhere ? "usage_held_elsewhere" : "no_cost_reported",
   }));

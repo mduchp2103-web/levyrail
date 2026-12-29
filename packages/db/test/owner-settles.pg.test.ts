@@ -238,7 +238,7 @@ describePg("an owner settles a held cost and clears a block (ADR-004d, real Post
           currency: "USD",
           sandbox,
           heldMicros: 10_000n,
-          meteredMicros: 0n,
+          meteredMicros: null,
           reason: "no_cost_reported",
         },
       ]);
