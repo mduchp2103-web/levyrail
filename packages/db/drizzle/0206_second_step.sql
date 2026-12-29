@@ -400,6 +400,13 @@ BEGIN
     -- in an account that requires it and with none, gets no session, no linked identity, no
     -- signed_in and no last sign-in here: only a ticket, if the caller asked for one.
     PERFORM 1 FROM public.people p WHERE p.id = v_person FOR NO KEY UPDATE;
+    -- Read the person again under the lock: an erasure that held it before us has marked or
+    -- removed the person, and a sign-in that waited for it gets nothing (as for a deleted one).
+    v_deleted := NULL;
+    SELECT p.deleted_at INTO v_deleted FROM public.people p WHERE p.id = v_person;
+    IF NOT FOUND OR v_deleted IS NOT NULL THEN
+      RETURN;
+    END IF;
     IF EXISTS (SELECT 1 FROM public.person_second_steps x
                 WHERE x.person_id = v_person AND x.secret_sealed IS NOT NULL) THEN
       v_held := 'required';
@@ -506,7 +513,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp 
 DECLARE
   k public.second_step_tickets%ROWTYPE;
   st public.person_second_steps%ROWTYPE;
-  now_ timestamptz := clock_timestamp();
+  now_ timestamptz;
   c text := 'ok';
 BEGIN
   IF (p_ticket_hash ~ '^[0-9a-f]{64}$' AND p_browser_hash ~ '^[0-9a-f]{64}$'
@@ -516,6 +523,8 @@ BEGIN
     RETURN;
   END IF;
   SELECT * INTO k FROM public.second_step_tickets x WHERE x.ticket_hash = p_ticket_hash FOR UPDATE;
+  -- The time is taken after the ticket's lock: a try that waited is judged when it runs.
+  now_ := clock_timestamp();
   SELECT * INTO st FROM public.person_second_steps x WHERE x.person_id = k.person_id;
   -- A dead, spent or foreign ticket (another browser, another purpose) counts for nobody.
   IF k.id IS NULL OR k.consumed_at IS NOT NULL OR k.expires_at <= now_ OR k.tries >= 5
