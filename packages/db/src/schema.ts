@@ -1712,6 +1712,8 @@ export const users = pgTable(
     role: text("role").notNull().default("owner"),
   },
   (t) => [
+    // Target of same-account references (org_two_step_policy).
+    unique("users_id_org_id_key").on(t.id, t.orgId),
     unique("users_person_id_org_id_key").on(t.personId, t.orgId),
     oneOf("users", t.role, "role", MEMBER_ROLES),
   ],
@@ -6246,4 +6248,96 @@ export const orgSiteSlowness = pgTable(
     updatedAt: tstz("updated_at").notNull(),
   },
   (t) => [check("org_site_slowness_strikes", sql`${t.strikes} BETWEEN 0 AND 12`)],
+);
+
+/**
+ * A person's authenticator-app second step (TOTP, RFC 6238), for customers' sign-in (coordinator
+ * 29/12 item 4; ADR proposal by C2, not yet accepted). One live row per person at most. The secret
+ * is sealed by the API with the PII key (AES-256-GCM, the person's id as associated data); the
+ * database never sees it in clear. `last_step` is the newest accepted time step: a step at or
+ * below it is refused, so a code is used once. No runtime role has a grant; the functions of the
+ * migration are the only way in.
+ */
+export const personTotp = pgTable(
+  "person_totp",
+  {
+    id: pk(),
+    personId: uuid("person_id")
+      .notNull()
+      .references(() => people.id),
+    secretSealed: bytea("secret_sealed").notNull(),
+    secretNonce: bytea("secret_nonce").notNull(),
+    kekId: text("kek_id").notNull(),
+    createdAt: createdAt(),
+    confirmedAt: tstz("confirmed_at"),
+    removedAt: tstz("removed_at"),
+    lastStep: bigint("last_step", { mode: "bigint" }),
+  },
+  (t) => [
+    unique("person_totp_id_person_key").on(t.id, t.personId),
+    uniqueIndex("person_totp_one_live")
+      .on(t.personId)
+      .where(sql`${t.removedAt} IS NULL`),
+    // 20 to 64 secret bytes plus the 16-byte tag; a 12-byte nonce.
+    check(
+      "person_totp_sealed",
+      sql`octet_length(${t.secretSealed}) BETWEEN 36 AND 80 AND octet_length(${t.secretNonce}) = 12`,
+    ),
+    check("person_totp_kek_id", sql`${t.kekId} ~ '^kek-[0-9a-f]{16}$'`),
+    check(
+      "person_totp_times",
+      sql`(${t.confirmedAt} IS NULL OR ${t.confirmedAt} >= ${t.createdAt}) AND (${t.removedAt} IS NULL OR ${t.removedAt} >= ${t.createdAt}) AND ((${t.confirmedAt} IS NULL) = (${t.lastStep} IS NULL))`,
+    ),
+    check("person_totp_last_step", sql`${t.lastStep} IS NULL OR ${t.lastStep} > 0`),
+  ],
+);
+
+/**
+ * Recovery codes of one TOTP row, shown once and stored only as SHA-256 hashes (hex). A code is
+ * used once; it belongs to the same person as its row (composite reference).
+ */
+export const personRecoveryCodes = pgTable(
+  "person_recovery_codes",
+  {
+    id: pk(),
+    totpId: uuid("totp_id").notNull(),
+    personId: uuid("person_id").notNull(),
+    codeHash: text("code_hash").notNull().unique(),
+    createdAt: createdAt(),
+    usedAt: tstz("used_at"),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.totpId, t.personId],
+      foreignColumns: [personTotp.id, personTotp.personId],
+      name: "person_recovery_codes_totp_same_person",
+    }),
+    hexSha256Check("person_recovery_codes", t.codeHash, "code_hash"),
+    check("person_recovery_codes_used", sql`${t.usedAt} IS NULL OR ${t.usedAt} >= ${t.createdAt}`),
+    index("person_recovery_codes_totp_idx").on(t.totpId),
+  ],
+);
+
+/**
+ * An account's rule that every person of it signs in with the second step. Set only by an owner of
+ * the account who has a confirmed second step of their own (so the owner cannot lock themselves
+ * out). One row per account; no row means not required.
+ */
+export const orgTwoStepPolicy = pgTable(
+  "org_two_step_policy",
+  {
+    orgId: uuid("org_id")
+      .primaryKey()
+      .references(() => organizations.id),
+    required: boolean("required").notNull(),
+    setByUserId: uuid("set_by_user_id").notNull(),
+    setAt: tstz("set_at").notNull(),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.setByUserId, t.orgId],
+      foreignColumns: [users.id, users.orgId],
+      name: "org_two_step_policy_setter_same_org",
+    }),
+  ],
 );
