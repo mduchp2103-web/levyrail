@@ -1,0 +1,27 @@
+/* Customers' two-step sign-in (ADR-041, draft). The look is C12's to change. */
+.second-step {
+  display: grid;
+  gap: var(--lr-space-3);
+  max-width: 28rem;
+}
+.second-step-form {
+  display: grid;
+  gap: var(--lr-space-2);
+}
+/* The QR is drawn in the page; a fixed size keeps every module at least 4 px for a phone camera. */
+.second-step-qr {
+  width: 12rem;
+  height: 12rem;
+}
+.second-step-key code,
+.second-step-code-list code {
+  font-family: var(--mono);
+  white-space: nowrap;
+}
+.second-step-code-list {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  gap: var(--lr-space-2) var(--lr-space-6);
+  margin: 0;
+  padding-left: var(--lr-space-6);
+}
