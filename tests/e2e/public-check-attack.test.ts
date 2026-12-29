@@ -25,6 +25,8 @@ const PAGE = "https://api.notion.com/journey-ok";
 const TEXT = "levyrail journey page ok";
 const SECRET_FORM = /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
 const UNKNOWN_ID = "AAAAAAAAAAAAAAAAAAAAAA";
+// An ask waits up to ten seconds for the verdict (ADR-038), so the client's own deadline is longer.
+const ASK_DEADLINE_MS = 30_000;
 
 interface Asked {
   readonly verification_id: string;
@@ -39,7 +41,10 @@ interface Asked {
 
 const ask = (body: unknown, extra: { raw?: string; type?: string } = {}) =>
   stack()
-    .request(ASK, extra.raw === undefined ? { body } : { body: undefined })
+    .request(
+      ASK,
+      extra.raw === undefined ? { body, timeoutMs: ASK_DEADLINE_MS } : { body: undefined },
+    )
     .then(async (r) => {
       if (extra.raw === undefined) return r;
       // A body the client helper would not send as written: the raw text, under the type asked for.
@@ -138,7 +143,11 @@ describeCheck("the check of a public page without an account, two tenants", () =
 
   it("a well-formed ask answers with an identifier, a salt and a secret, once, and says it is not to be cached", async () => {
     // An organization's key or session sent along changes nothing: the check has no organization.
-    const r = await stack().request(ASK, { bearer: need(t.keyA), body: valid() });
+    const r = await stack().request(ASK, {
+      bearer: need(t.keyA),
+      body: valid(),
+      timeoutMs: ASK_DEADLINE_MS,
+    });
     t.spent += 1;
     expect([201, 202], r.text).toContain(r.status);
     expect(r.headers.get("cache-control")).toBe("no-store");
@@ -161,7 +170,7 @@ describeCheck("the check of a public page without an account, two tenants", () =
     );
     t.first = a;
     // The same ask again is a new check with its own id and its own secret.
-    const again = await stack().request(ASK, { body: valid() });
+    const again = await stack().request(ASK, { body: valid(), timeoutMs: ASK_DEADLINE_MS });
     t.spent += 1;
     expect([201, 202]).toContain(again.status);
     const b = json(again) as Asked;
@@ -281,7 +290,11 @@ describeCheck("the check of a public page without an account, two tenants", () =
     expect(Number(refused.headers.get("retry-after")), "Retry-After in seconds").toBeGreaterThan(0);
     expect(refusal(refused).code).toBe("rate_limited");
     // An agent key does not move the address's count: the same address is still refused.
-    const withKey = await stack().request(ASK, { bearer: need(t.keyB), body: valid() });
+    const withKey = await stack().request(ASK, {
+      bearer: need(t.keyB),
+      body: valid(),
+      timeoutMs: ASK_DEADLINE_MS,
+    });
     expect(withKey.status, "the limit is the address's, whatever key is sent").toBe(429);
     // A body that is refused for its shape is refused before the count, as before.
     const shape = await ask(valid({ url: "http://api.notion.com/journey-ok" }));
