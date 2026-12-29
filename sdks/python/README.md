@@ -6,10 +6,14 @@ rule of §1.8, the same as the TypeScript SDK ([`packages/sdk-ts`](../../package
 (`levyrail.schemas`, `TypedDict`s) are generated from
 [`apps/api/openapi.json`](../../apps/api/openapi.json) by `python tools/generate_schemas.py`.
 Apache License 2.0 (see `LICENSE` and `NOTICE`). Published to PyPI as `levyrail` once the first release is approved
-(`.github/workflows/publish.yml`); until then install it from this repository: `pip install ./sdks/python` (add the `[verify]` extra,
-`pip install "./sdks/python[verify]"`, to check receipts).
+(`.github/workflows/publish.yml`); until then install it from a clone of this repository, in a virtual environment, from the repository root: `pip install ./sdks/python` (add the `[verify]` extra,
+`pip install "./sdks/python[verify]"`, to check receipts). The examples then run without `PYTHONPATH`.
+
+`LEVYRAIL_BASE_URL` is the API origin without `/v1` (the SDK adds it), for example `https://api.levyrail.com`, or the address the local mock prints (see the quickstart below).
 
 ## First check (no policy, no approval)
+
+Set `LEVYRAIL_API_KEY` and `LEVYRAIL_BASE_URL` first. To try it without an account, start the local mock (see the quickstart below) and use the URL and agent key it prints. Replace both `<...>` values in the snippet with real ids; on `validation_failed` print `e.errors` to see the field.
 
 The first thing to try is a check of a write your agent already made with its own tools: Levyrail
 reads the source and answers `VERIFIED` only if the write is there as claimed. It needs a real (not
@@ -52,13 +56,19 @@ it. That signed receipt is checked off-line with `verify_verification_receipt` (
 
 ## Quickstart: propose, approve, execute (against the local mock)
 
+Needs a clone of this repository, Node.js 24 or later and pnpm (`corepack enable`); run every command from the repository root.
+
 ```sh
 pnpm install
 pnpm exec tsx tests/contract/mock/cli.ts      # keeps this terminal; prints the URL and two keys
-# in a second terminal, from the repository root:
+# it prints three lines: `listening <url>`, `agent key ...` and `human key ...`
+# in a second terminal, from the repository root (replace <url>, <agent key> and <human key>,
+# brackets included, with those three values):
 LEVYRAIL_BASE_URL=<url> LEVYRAIL_API_KEY=<agent key> LEVYRAIL_HUMAN_KEY=<human key> \
   PYTHONPATH=sdks/python/src python3 sdks/python/examples/quickstart.py
 ```
+
+It prints `policy says REQUIRE_APPROVAL` and `receipt self_reported NOT_CHECKED`: the mock verifies nothing, so the receipt is self-reported.
 
 [`examples/quickstart.py`](examples/quickstart.py) proposes an action, has a person approve it,
 takes the execution token, reports the result and reads the receipt. The mock is a strict stand-in
@@ -141,7 +151,7 @@ contract has none) is read as a `Decimal`, never a `float`.
 - It waits at least `Retry-After` (seconds or an HTTP date); a longer wait than `max_wait_ms` is left to
   you (`e.retry_after_seconds`), and one it cannot read ends the retrying.
 - It never follows a redirect (code `unexpected_redirect`), refuses an id that is not a UUID before
-  sending, makes `list_all` raise `invalid_response` at a repeated or empty cursor or at a page that is not a page, answers `invalid_response` to a 2xx that is not an object (no route of the API answers a list), and does not read an
+  sending, makes `actions.list_all` raise `invalid_response` at a repeated or empty cursor or at a page that is not a page, answers `invalid_response` to a 2xx that is not an object (no route of the API answers a list), and does not read an
   answer over 1 MiB (an evidence pack: 25 MiB). Only an `application/problem+json` answer is taken for the API's own.
 
 The tests run the shared cases of `tests/contract/vectors/retry.json` and `retry-after.json`, and the
