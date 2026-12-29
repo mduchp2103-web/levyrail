@@ -215,11 +215,13 @@ $$;
 --> statement-breakpoint
 -- Counts one try in the person's class p_class: 'ok', 'throttled' (sixth in 15 minutes) or
 -- 'spent' (21st of the day; no daily cap for the confirm class). Fixed windows, ADR-005 §2.5.
--- The first 'spent' of a person's UTC day (the day window is 86400 s from the epoch, so a UTC day)
--- writes second_step_cap_reached with its mail (§2.4 point 7, §3): once per person, org and day,
--- across the sign-in and the session classes. Both callers return the status and commit, so the
--- event commits with the refusal; the day bucket's row lock, held to commit, orders two parallel
--- tries of one person, and the second sees the first's mail row.
+-- The first try of a person's UTC day (the day window is 86400 s from the epoch, so a UTC day)
+-- whose day count is over 20 writes second_step_cap_reached with its mail (§2.4 point 7, §3),
+-- whatever the 15-minute window answers (a burst in one window is throttled, yet spends the day):
+-- once per person, org and day, across the sign-in and the session classes. Both callers return
+-- the status and commit, so the event commits with the refusal. The two classes count in different
+-- bucket rows, so a transaction-scoped advisory lock per person, held to commit, orders two
+-- parallel tries of one person; the second sees the first's mail row.
 CREATE FUNCTION two_step_count(p_class text, p_person uuid, p_at timestamptz) RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE q integer; dd integer; r text;
@@ -238,11 +240,14 @@ BEGIN
     RETURNING b.count INTO dd;
   r := CASE WHEN q > 5 THEN 'throttled' WHEN dd > 20 AND p_class <> 'second_step_confirm' THEN 'spent'
             ELSE 'ok' END;
-  IF r = 'spent' AND NOT EXISTS (
-       SELECT 1 FROM public.second_step_mails m
-        WHERE m.person_id = p_person AND m.kind = 'second_step_cap_reached'
-          AND m.created_at >= date_trunc('day', p_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') THEN
-    PERFORM public.two_step_event(p_person, 'second_step_cap_reached', p_at);
+  IF dd > 20 AND p_class <> 'second_step_confirm' THEN
+    PERFORM pg_advisory_xact_lock(hashtextextended('second_step_cap:' || p_person::text, 0));
+    IF NOT EXISTS (
+         SELECT 1 FROM public.second_step_mails m
+          WHERE m.person_id = p_person AND m.kind = 'second_step_cap_reached'
+            AND m.created_at >= date_trunc('day', p_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') THEN
+      PERFORM public.two_step_event(p_person, 'second_step_cap_reached', p_at);
+    END IF;
   END IF;
   RETURN r;
 END
@@ -521,6 +526,12 @@ BEGIN
     c := public.two_step_count(CASE p_purpose WHEN 'verify' THEN 'second_step' ELSE 'second_step_confirm' END,
                                k.person_id, now_);
   END IF;
+  -- A setup try needs a live pending secret (the new app) to compare against; without one it is
+  -- refused, still counted.
+  IF c = 'ok' AND p_purpose = 'setup'
+     AND (st.pending_sealed IS NULL OR st.pending_at <= now_ - interval '15 minutes') THEN
+    c := 'invalid';
+  END IF;
   -- A try let through records its kind: the finish (or setup confirm) that follows must claim that
   -- kind, and spends it. A refused try leaves nothing to claim.
   UPDATE public.second_step_tickets x
@@ -533,11 +544,6 @@ BEGIN
   END IF;
   IF p_purpose = 'setup' THEN
     -- The code of the pending secret (the new app), for second_step_confirm_ticket.
-    IF st.pending_sealed IS NULL OR st.pending_at <= now_ - interval '15 minutes' THEN
-      RETURN QUERY SELECT 'invalid'::text, NULL::uuid, NULL::bigint, NULL::bytea, NULL::text,
-                          NULL::smallint[], NULL::bytea[], NULL::text[];
-      RETURN;
-    END IF;
     RETURN QUERY SELECT 'ok'::text, k.id, public.two_step_db_step(), st.pending_sealed, st.pending_key_id,
                         NULL::smallint[], NULL::bytea[], NULL::text[];
     RETURN;
