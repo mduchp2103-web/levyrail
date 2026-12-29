@@ -1304,7 +1304,7 @@ const DEFS: readonly Def[] = [
     errors: {
       "404": "not_found (generic body: another org's operation or no such id)",
       "409":
-        "cost_already_settled (another decision, or a report, came first) or execution_open (the execution is open, or a generation call started less than an hour ago)",
+        "cost_already_settled (another decision, a report or a release came first) or execution_open (the execution is open or has not started, or a generation call started less than an hour ago)",
     },
   },
   {

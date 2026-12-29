@@ -107,7 +107,7 @@ describePg("what waits for an owner in the budget (§4.4a, real Postgres)", () =
     return OpenBudget.parse(await r.json());
   };
   /** A held action of the tenant: its call started and nothing was reported. */
-  const held = (k: K, cap: bigint) =>
+  const held = (k: K, cap: bigint, started = true) =>
     withOrg(pgx.app, ten[k].org, async (tx) => {
       const key = `open${String(++n)}`;
       const [a] = await tx
@@ -142,7 +142,7 @@ describePg("what waits for an owner in the budget (§4.4a, real Postgres)", () =
         amountMicros: cap,
         expiresAt: new Date(Date.now() + 3_600_000),
       });
-      await startCall(tx, op?.id ?? "");
+      if (started) await startCall(tx, op?.id ?? "");
       return { op: op?.id ?? "", action: a?.id ?? "" };
     });
   /** The report of an action, as report_execution_result gives it to the cost axis. */
@@ -214,6 +214,9 @@ describePg("what waits for an owner in the budget (§4.4a, real Postgres)", () =
       const r = await settle(owner.A, h.op, d);
       expect([r.status, await code(r)]).toEqual([409, "cost_already_settled"]);
     }
+    const waiting = await held("A", 700n, false);
+    const early = await settle(owner.A, waiting.op, "not_charged");
+    expect([early.status, await code(early)]).toEqual([409, "execution_open"]);
     const running = await held("A", 700n);
     const status = (s: string) =>
       pgx.admin.transaction(async (tx) => {
@@ -330,14 +333,18 @@ describePg("what waits for an owner in the budget (§4.4a, real Postgres)", () =
       cursor = page.next_cursor;
     } while (cursor !== null);
     expect(seen).toEqual(made);
-    const forged = Buffer.from(JSON.stringify(["2026-99-99T99:99:99.999999Z", randomUUID()]));
+    const forged = (at: string) =>
+      `?cursor=${Buffer.from(JSON.stringify([at, randomUUID()])).toString("base64url")}`;
     for (const q of [
       "?limit=0",
       "?limit=101",
       "?cursor=eA",
       "?limit=1&limit=2",
       "?org=1",
-      `?cursor=${forged.toString("base64url")}`,
+      forged("2026-99-99T99:99:99.999999Z"),
+      forged("2026-02-31T00:00:00.000000Z"),
+      forged("2026-02-28T24:00:00.000000Z"),
+      forged("0000-01-01T00:00:00.000000Z"),
     ])
       expect((await call(owner.B, "GET", `${OPEN}${q}`)).status).toBe(400);
   });

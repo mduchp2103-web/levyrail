@@ -38,7 +38,15 @@ const CursorBody = z.tuple([
   z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/)
-    .refine((s) => !Number.isNaN(Date.parse(s))),
+    // `Date` rolls the 31st of February over and knows a year 0; PostgreSQL refuses both.
+    .refine((s) => {
+      const d = new Date(s);
+      return (
+        !s.startsWith("0000") &&
+        !Number.isNaN(d.getTime()) &&
+        d.toISOString().slice(0, 23) === s.slice(0, 23)
+      );
+    }),
   z.uuid(),
 ]);
 type Place = Pick<HeldCost, "since" | "operationId">;

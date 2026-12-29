@@ -6925,7 +6925,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description cost_already_settled (another decision, or a report, came first) or execution_open (the execution is open, or a generation call started less than an hour ago), or session_changed (Levyrail-Expected-Session is not the session's tag) */
+            /** @description cost_already_settled (another decision, a report or a release came first) or execution_open (the execution is open or has not started, or a generation call started less than an hour ago), or session_changed (Levyrail-Expected-Session is not the session's tag) */
             409: {
                 headers: {
                     /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */

@@ -242,12 +242,12 @@ export const PROBLEMS = {
   // ADR-004d §2.2: an owner settles a held cost.
   cost_already_settled: {
     status: 409,
-    title: "The cost is settled already, by another decision or by a report",
+    title: "The cost is settled already",
     retryable: false,
   },
   execution_open: {
     status: 409,
-    title: "The execution is still open, so its cost may still be reported",
+    title: "The execution is open or has not started, so its cost is not known yet",
     retryable: true,
   },
   // Connector accounts (docs/api-spec-v1.md §6.6a; docs/debut/f1-connectors-spec.md §5b).

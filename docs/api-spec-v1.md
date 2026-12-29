@@ -973,8 +973,9 @@ an admin gets `403 insufficient_role`, and another org's id is the generic `404`
 "decided_by_user_id" }`. `not_charged` releases the hold; when part of the cost was reported already, that
   part stays and only the rest was not charged (`metered`). `charged_at_cap` makes the cost the held
   amount, or what was reported when that is more. The same decision again is a `200` with the stored
-  answer. `409 cost_already_settled`: another decision, or a report, came first. `409 execution_open`: the cost may
-  still be reported.
+  answer. `409 cost_already_settled`: another decision, a
+  report, or the release of a hold that was never used, came first. `409 execution_open`: the execution is
+  open or has not started, so its cost may still be reported.
 - **`POST /v1/budget/blocks/{block_id}/clear`** `{ "note" }`: `200 { "block_id", "note", "cleared_at",
 "cleared_by_user_id", "budget_open" }`. It clears this block only; the budget opens with the last one. A
   block cleared before is a `200` with the stored clearing. Clearing changes no amount: the next proposal
@@ -1366,8 +1367,8 @@ Codes marked ◇ are named by an ADR; the others are C3's, confirmed by C1. All 
 | `action_not_executable`          | 409    | no        | Token requested in a state that does not allow it.                                                                     |
 | `hold_expired`                   | 409    | no        | The budget hold of the action expired before the token was requested.                                                  |
 | `not_unknown`                    | 409    | no        | Resolution requested for an action that is not `UNKNOWN`.                                                              |
-| `cost_already_settled` ◇         | 409    | no        | `POST /v1/budget/held/{operation_id}/settle`: another decision, or a report, settled the cost first (§4.4a).           |
-| `execution_open` ◇               | 409    | yes       | The execution of the held cost is still open, or its generation call is less than an hour old (§4.4a).                 |
+| `cost_already_settled` ◇         | 409    | no        | `POST /v1/budget/held/{operation_id}/settle`: another decision, a report or a release settled the cost first (§4.4a).  |
+| `execution_open` ◇               | 409    | yes       | The execution of the held cost is open or has not started, or its generation call is less than an hour old (§4.4a).    |
 | `not_undoable` ◇                 | 409    | no        | The action cannot be undone; the problem has `reason` (§4.1b).                                                         |
 | `undo_exists` ◇                  | 409    | no        | The action already has a live undo (§4.1b).                                                                            |
 | `target_busy` ◇                  | 409    | no        | An undo was proposed while another action on the same post is open (§4.1b, ADR-020 §2.1).                              |
