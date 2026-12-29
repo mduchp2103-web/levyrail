@@ -550,6 +550,8 @@ within seconds of `done`, and `GET` then carries the JWS. Lite does not wait for
 - the org is not locked by the operator (ADR-005 §2.4; added 29/12/2026, F16-3), as for an action's
   receipt. While a lock stands the page is the generic `404`; on unlock it comes back under the same
   `public_id`, and no row is written. A page withdrawn meanwhile stays withdrawn.
+  The pages of checks without an account (ADR-038) belong to one organization of ours, so a lock
+  of that one hides them all; the asker still reads the result with the secret.
 
 `MISMATCH`, `NOT_FOUND`, `PENDING` and `UNVERIFIABLE` are never public. A page is a claim the org
 publishes about a check it asked for. It is never a public statement that another party's object

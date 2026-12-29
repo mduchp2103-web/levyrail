@@ -78,6 +78,13 @@ describePg("F16-3: a locked org has no public verification (real Postgres)", () 
   /** The public read, with no org in the session, as levyrail_app (as the public route calls it). */
   const read = (publicId: string) =>
     queryRows<Record<string, unknown>>(app, sql`select * from public_verification(${publicId})`);
+  /** The owner's view of the same page (0186): it says what the public read serves. */
+  const owned = async (t: Org, id: string) =>
+    (
+      await withOrg(app, t.org, (tx) =>
+        queryRows(tx, sql`select * from verification_publication_of(${id}::uuid)`),
+      )
+    )[0];
   const rows = (org: string) =>
     queryRows(
       pgx.admin,
@@ -91,17 +98,22 @@ describePg("F16-3: a locked org has no public verification (real Postgres)", () 
   it("lock: the page of the locked org is gone, the other org's stays; unlock restores it", async () => {
     const [a, b] = await w.pair();
     const pub = { a: mint(), b: mint() };
-    await set(a, await eligible(a), true, pub.a);
+    const id = await eligible(a);
+    await set(a, id, true, pub.a);
     await set(b, await eligible(b), true, pub.b);
+    const own = await owned(a, id);
+    expect(own).toMatchObject({ public_id: pub.a });
     const served = { a: await read(pub.a), b: await read(pub.b) };
     expect([served.a.length, served.b.length]).toEqual([1, 1]);
     const before = await rows(a.org);
     for (let round = 0; round < 2; round += 1) {
       await lock(a.org);
       expect(await read(pub.a)).toEqual([]);
+      expect(await owned(a, id)).toMatchObject({ public_id: null });
       expect(await read(pub.b)).toEqual(served.b);
       await unlock(a.org);
       expect(await read(pub.a)).toEqual(served.a);
+      expect(await owned(a, id)).toEqual(own);
     }
     expect(await rows(a.org)).toEqual(before);
   });
