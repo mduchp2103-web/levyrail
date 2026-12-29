@@ -10,7 +10,11 @@ import type { ClientsStore } from "./routes/clients.js";
 export function dbClientsStore(db: Db, authDb: Db): ClientsStore {
   return {
     list: (s) => listSessionClients(db, s),
-    switch: (s) => switchSessionClient(authDb, s),
+    // ADR-041 §3: `sign_in_again` is answered as a dead session until the route has its own answer.
+    switch: async (s) => {
+      const r = await switchSessionClient(authDb, s);
+      return r.kind === "sign_in_again" ? { kind: "invalid_session" } : r;
+    },
     add: (s) => addClientOrg(authDb, s),
   };
 }

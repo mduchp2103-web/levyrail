@@ -120,11 +120,18 @@ export const organizations = pgTable(
     // ADR-017 §2.5: the person who holds an account (kind `platform`); null on a client org, and on an
     // account whose holder is not known. Set only by the table owner (guard trigger).
     holderPersonId: uuid("holder_person_id").references((): AnyPgColumn => people.id),
+    // ADR-041 §2.7 (proposed): the account requires a second step of every member of its clients.
+    // Set only by `two_step_set_required`, on an account (kind `platform`).
+    requireTwoStep: boolean("require_two_step").notNull().default(false),
   },
   (t) => [
     check(
       "organizations_holder_of_account",
       sql`${t.holderPersonId} IS NULL OR ${t.kind} = 'platform'`,
+    ),
+    check(
+      "organizations_two_step_on_account",
+      sql`${t.requireTwoStep} = false OR ${t.kind} = 'platform'`,
     ),
   ],
 );
@@ -1891,9 +1898,19 @@ export const sessions = pgTable(
     createdAt: tstz("created_at").notNull(),
     expiresAt: tstz("expires_at").notNull(),
     revokedAt: tstz("revoked_at"),
+    // ADR-041 §2.8 (proposed): the second step that made the session; null when none was passed.
+    secondStepAt: tstz("second_step_at"),
+    // ADR-041 §2.8: the database time of the sign-in that this session descends from; a client
+    // switch copies it. Null for sessions made before it existed.
+    signedInAt: tstz("signed_in_at"),
+    secondStepVia: text("second_step_via"),
   },
   (t) => [
     hexSha256Check("sessions", t.secretHash, "secret_hash"),
+    check(
+      "sessions_second_step",
+      sql`(${t.secondStepAt} IS NULL) = (${t.secondStepVia} IS NULL) AND (${t.secondStepVia} IS NULL OR ${t.secondStepVia} IN ('app', 'recovery'))`,
+    ),
     hexSha256Check("sessions", t.ipHmac, "ip_hmac"),
     // Absolute lifetime, no sliding renewal: at most 8 hours (ADR-005 §2.3).
     check(
@@ -1922,6 +1939,17 @@ export const AUTH_EVENT_KINDS = [
   // A person linked by an operator to an existing client org (packages/db/src/ops/link-person.ts):
   // a user created outside sign-up, never an account of its own.
   "user_linked",
+  // ADR-041 §3 (proposed): a person's second step, written once per org the person has a user in.
+  "two_step_enabled",
+  "two_step_disabled",
+  "two_step_replaced",
+  "two_step_reset",
+  "recovery_codes_replaced",
+  "recovery_code_used",
+  "two_step_required_set",
+  "sessions_revoked",
+  // ADR-041 §2.4 point 7: the person's daily cap of tries was reached (once per person, org, day).
+  "second_step_cap_reached",
 ] as const;
 
 /**
@@ -1949,11 +1977,11 @@ export const authEvents = pgTable(
       "auth_events_key_expiry_on_create",
       sql`${t.keyExpiresAt} IS NULL OR ${t.kind} = 'api_key_created'`,
     ),
-    // An event can be attributed: a sign-in, sign-out, client add or switch and a link name their
-    // user, a key event its key.
+    // An event can be attributed: a sign-in, sign-out, client add or switch, a link and a person's
+    // second-step event (ADR-041 §3) name their user, a key event its key.
     check(
       "auth_events_kind_refs",
-      sql`(${t.kind} NOT IN ('signed_in', 'signed_out', 'client_added', 'session_client_switched', 'user_linked') OR ${t.userId} IS NOT NULL) AND (${t.kind} NOT IN ('api_key_created', 'api_key_revoked') OR ${t.apiKeyId} IS NOT NULL)`,
+      sql`(${t.kind} NOT IN ('signed_in', 'signed_out', 'client_added', 'session_client_switched', 'user_linked', 'two_step_enabled', 'two_step_disabled', 'two_step_replaced', 'two_step_reset', 'recovery_codes_replaced', 'recovery_code_used', 'two_step_required_set', 'sessions_revoked', 'second_step_cap_reached') OR ${t.userId} IS NOT NULL) AND (${t.kind} NOT IN ('api_key_created', 'api_key_revoked') OR ${t.apiKeyId} IS NOT NULL)`,
     ),
     index("auth_events_org_idx").on(t.orgId, t.occurredAt),
   ],
@@ -6276,5 +6304,158 @@ export const orgClaimTurns = pgTable(
   (t) => [
     primaryKey({ columns: [t.lane, t.orgId] }),
     check("org_claim_turns_lane", sql`${t.lane} IN ('verification')`),
+  ],
+);
+
+/**
+ * ADR-041 §3 (proposed, not accepted): a person's authenticator-app second step. One row per
+ * person; the active secret and a pending one (while a new app is set up) in separate columns.
+ * Each is sealed by the API (nonce, ciphertext and tag in one value; the person id bound in), never
+ * stored in clear. `last_step` is the newest accepted 30-second step: a step at or below it is
+ * refused. RLS on, no policy, no grant: only the auth role's SECURITY DEFINER functions touch it.
+ */
+export const personSecondSteps = pgTable(
+  "person_second_steps",
+  {
+    personId: uuid("person_id")
+      .primaryKey()
+      .references(() => people.id),
+    secretSealed: bytea("secret_sealed"),
+    secretKeyId: text("secret_key_id"),
+    enabledAt: tstz("enabled_at"),
+    lastStep: bigint("last_step", { mode: "bigint" })
+      .notNull()
+      .default(sql`0`),
+    pendingSealed: bytea("pending_sealed"),
+    pendingKeyId: text("pending_key_id"),
+    pendingAt: tstz("pending_at"),
+  },
+  (t) => [
+    check(
+      "person_second_steps_active",
+      sql`(${t.secretSealed} IS NULL) = (${t.secretKeyId} IS NULL) AND (${t.secretSealed} IS NULL) = (${t.enabledAt} IS NULL) AND (${t.secretSealed} IS NULL OR octet_length(${t.secretSealed}) BETWEEN 40 AND 200)`,
+    ),
+    check(
+      "person_second_steps_pending",
+      sql`(${t.pendingSealed} IS NULL) = (${t.pendingKeyId} IS NULL) AND (${t.pendingSealed} IS NULL) = (${t.pendingAt} IS NULL) AND (${t.pendingSealed} IS NULL OR octet_length(${t.pendingSealed}) BETWEEN 40 AND 200)`,
+    ),
+    check(
+      "person_second_steps_key_ids",
+      sql`(${t.secretKeyId} IS NULL OR ${t.secretKeyId} ~ '^[a-z0-9_-]{1,32}$') AND (${t.pendingKeyId} IS NULL OR ${t.pendingKeyId} ~ '^[a-z0-9_-]{1,32}$')`,
+    ),
+    check("person_second_steps_last_step", sql`${t.lastStep} >= 0`),
+  ],
+);
+
+/** ADR-041 §2.5 (proposed): ten recovery codes of a person, sealed as the secret is; used once. */
+export const personRecoveryCodes = pgTable(
+  "person_recovery_codes",
+  {
+    personId: uuid("person_id")
+      .notNull()
+      .references(() => personSecondSteps.personId, { onDelete: "cascade" }),
+    n: smallint("n").notNull(),
+    codeSealed: bytea("code_sealed").notNull(),
+    keyId: text("key_id").notNull(),
+    createdAt: tstz("created_at").notNull(),
+    usedAt: tstz("used_at"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.personId, t.n] }),
+    check("person_recovery_codes_n", sql`${t.n} BETWEEN 1 AND 10`),
+    check(
+      "person_recovery_codes_sealed",
+      sql`octet_length(${t.codeSealed}) BETWEEN 30 AND 200 AND ${t.keyId} ~ '^[a-z0-9_-]{1,32}$'`,
+    ),
+    check("person_recovery_codes_used", sql`${t.usedAt} IS NULL OR ${t.usedAt} >= ${t.createdAt}`),
+  ],
+);
+
+export const SECOND_STEP_MAIL_KINDS = [
+  "two_step_enabled",
+  "two_step_disabled",
+  "two_step_replaced",
+  "two_step_reset",
+  "recovery_codes_replaced",
+  "recovery_code_used",
+  "second_step_cap_reached",
+] as const;
+
+/**
+ * ADR-041 §2.3 (proposed): a mail owed to a person about their second step, written by
+ * two_step_event in the transaction of the change and sent by a worker job. It holds the person
+ * and the kind only: no address, no code (the worker reads the address when it sends). RLS on, no
+ * policy, no grant.
+ */
+export const secondStepMails = pgTable(
+  "second_step_mails",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    personId: uuid("person_id")
+      .notNull()
+      .references(() => people.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    createdAt: tstz("created_at").notNull(),
+    sentAt: tstz("sent_at"),
+  },
+  (t) => [
+    oneOf("second_step_mails", t.kind, "kind", SECOND_STEP_MAIL_KINDS),
+    index("second_step_mails_unsent_idx")
+      .on(t.createdAt)
+      .where(sql`${t.sentAt} IS NULL`),
+  ],
+);
+
+/**
+ * ADR-041 §2.4 (proposed): the ticket between the first and the second step. No session exists
+ * before it is consumed. Only SHA-256 hashes of the ticket and of its browser cookie are stored.
+ */
+export const secondStepTickets = pgTable(
+  "second_step_tickets",
+  {
+    id: pk(),
+    ticketHash: text("ticket_hash").notNull().unique(),
+    browserHash: text("browser_hash").notNull(),
+    personId: uuid("person_id")
+      .notNull()
+      .references(() => people.id),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    purpose: text("purpose").notNull(),
+    pendingProvider: text("pending_provider"),
+    pendingSubject: text("pending_subject"),
+    createdAt: tstz("created_at").notNull(),
+    expiresAt: tstz("expires_at").notNull(),
+    tries: smallint("tries").notNull().default(0),
+    // The kind of the last try second_step_try counted and let through; a finish or confirm needs
+    // it to match what is claimed and clears it (one counted try, one claim).
+    countedKind: text("counted_kind"),
+    consumedAt: tstz("consumed_at"),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.personId, t.orgId],
+      foreignColumns: [users.personId, users.orgId],
+      name: "second_step_tickets_user_of_org",
+    }),
+    hexSha256Check("second_step_tickets", t.ticketHash, "ticket_hash"),
+    hexSha256Check("second_step_tickets", t.browserHash, "browser_hash"),
+    check("second_step_tickets_purpose", sql`${t.purpose} IN ('verify', 'setup')`),
+    check(
+      "second_step_tickets_identity",
+      sql`(${t.pendingProvider} IS NULL) = (${t.pendingSubject} IS NULL)`,
+    ),
+    check(
+      "second_step_tickets_times",
+      sql`${t.expiresAt} > ${t.createdAt} AND ${t.expiresAt} <= ${t.createdAt} + interval '15 minutes' AND (${t.consumedAt} IS NULL OR ${t.consumedAt} >= ${t.createdAt})`,
+    ),
+    check("second_step_tickets_tries", sql`${t.tries} BETWEEN 0 AND 5`),
+    check(
+      "second_step_tickets_counted_kind",
+      sql`${t.countedKind} IS NULL OR ${t.countedKind} IN ('app', 'recovery')`,
+    ),
+    index("second_step_tickets_person_idx").on(t.personId),
+    index("second_step_tickets_created_idx").on(t.createdAt),
   ],
 );
