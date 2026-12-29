@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
-import { sql } from "drizzle-orm";
+import { createHash, randomUUID } from "node:crypto";
+import { type SQL, sql } from "drizzle-orm";
 import {
   type Db,
   approvals,
@@ -26,30 +26,55 @@ export interface Tenant {
   drafts: string[];
 }
 
+/**
+ * A user of `orgId` with a person of its own (never shared with another user or tenant): a user
+ * with no person reads as `viewer` (0109). Only the owner of `users` may link one (0027), so for
+ * this one insert a caller on the app connection steps back to the connection's own superuser role;
+ * both settings are local to the caller's transaction, and every other row keeps the app role.
+ */
+export async function personUser(
+  db: Db,
+  orgId: string,
+  displayName: string,
+  role = "owner",
+): Promise<string> {
+  const read = async (q: SQL) => first(((await db.execute(q)) as { rows: { v: string }[] }).rows).v;
+  const was = await read(sql`select current_setting('role') as v`);
+  await db.execute(sql`select set_config('role', 'none', true)`);
+  const id = await read(
+    sql`with p as (insert into people (id, email)
+          values (gen_random_uuid(), ${`fixture-${randomUUID()}@example.com`}) returning id)
+        insert into users (id, org_id, display_name, person_id, role)
+        select gen_random_uuid(), ${orgId}::uuid, ${displayName}, p.id, ${role} from p
+        returning id as v`,
+  );
+  await db.execute(sql`select set_config('role', ${was}, true)`);
+  return id;
+}
+
 /** A client org with one agent, one approver, one site and `drafts` free drafts. */
 export async function tenant(
   db: Db,
   name: string,
   drafts = 2,
   org?: string,
-  // The tenant's user gets this person (the admin connection only): a user without one reads as
-  // `viewer` (0109). Absent: the user is made as it always was.
-  personId?: string,
+  // The tenant's user gets this person (the admin connection only). Absent: a person of its own.
+  // Null: no person, so the user reads as `viewer` (0109).
+  personId?: string | null,
 ): Promise<Tenant> {
   const o = org ?? (await createOrg(db, name));
   const agent = first(
     await db.insert(actionAgents).values({ orgId: o, name: "writer" }).returning(),
   ).id;
-  const user = first(
-    await db
-      .insert(users)
-      .values({
-        orgId: o,
-        displayName: "Approver",
-        ...(personId === undefined ? {} : { personId }),
-      })
-      .returning(),
-  ).id;
+  const user =
+    personId === undefined
+      ? await personUser(db, o, "Approver")
+      : first(
+          await db
+            .insert(users)
+            .values({ orgId: o, displayName: "Approver", personId })
+            .returning(),
+        ).id;
   const site = first(
     await db
       .insert(cmsSites)
