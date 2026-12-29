@@ -1,4 +1,4 @@
-// REAL POSTGRES: migration 0206, re-signing verification receipts after a revocation (ADR-018a §2.5,
+// REAL POSTGRES: migration 0211, re-signing verification receipts after a revocation (ADR-018a §2.5,
 // §2.7; A14-1). queue_verification_resign, run by the ops script as the table owner, queues a
 // sign job for each verification signed only by revoked keys; the worker's claim, input and writer
 // (0162, 0163) sign it under the active key; "done" asks for a signature by a key that is not
@@ -30,7 +30,7 @@ const pass = (check: string) => ({
   checked_at: "2026-12-24T12:00:03.120Z",
 });
 
-describePg("queue_verification_resign (0206, real Postgres)", () => {
+describePg("queue_verification_resign (0211, real Postgres)", () => {
   let pgx: FreshPostgres;
   let app: Db;
   let w: ReturnType<typeof verificationWorld>;
