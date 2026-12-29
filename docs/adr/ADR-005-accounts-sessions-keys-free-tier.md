@@ -922,13 +922,8 @@ so the entry that is second from the right is a Render proxy, not the visitor. O
 `GET /v1/auth/providers`: five direct calls counted 119, 118, 117, 116, 115 (one bucket, mine alone);
 the same calls through the web counted 111, 110, 109, **107**, 106 (a bucket that was already used
 and that another caller also drew from). A spoofed `X-Forwarded-For` prefix changed neither bucket
-(a left entry is never counted, §2.5, as designed). Consequence: **every visitor of the app shares
-the buckets that are keyed by address**: `ip` (120/min), `ip_public` (60/min, the `/public/*`
-rewrite), `magic_ip` (10/h, shared by the e-mail
-link request and the Google/GitHub start), `verify_ip` (30/h, opening a link) and
-`LEVYRAIL_SIGNUPS_PER_IP_DAY` (5/day, a first sign-in is a sign-up). One person (or one smoke
-script) can lock every other visitor out, and a fresh phone address is refused when it opens its first link (`verify_ip`, or the sign-up
-limit, both already used up by other visitors).
+(a left entry is never counted, §2.5, as designed). Consequence: **the limits keyed by address do not
+tell the visitors of the web app apart.**
 No setting of `LEVYRAIL_TRUSTED_PROXY_HOPS` fixes both paths: 3 would be right for the web and let a
 caller of the direct host choose the counted address (the case C3 pointed out for the MCP, #278
 7582229982); 2 is right for the direct host and wrong for the web.
@@ -938,15 +933,11 @@ caller of the direct host choose the counted address (the case C3 pointed out fo
 `LEVYRAIL_RL_IP_PER_MIN`), put back after the fix. Not a production setting: it moves the shared
 bucket, it does not give anyone their own.
 
-**Interim production exception (decided 25 to 26/12/2026, in force from the 28/12 deploy).** The three
-limits above that count the shared address and the limit of `/public` (`LEVYRAIL_RL_PUBLIC_IP_PER_MIN`) are
-set on `levyrail-api` only, to `LEVYRAIL_RL_MAGIC_IP_PER_HOUR=100`, `LEVYRAIL_RL_VERIFY_IP_PER_HOUR=300`,
-`LEVYRAIL_RL_IP_PER_MIN=600` and `LEVYRAIL_RL_PUBLIC_IP_PER_MIN=300`, because the defaults would refuse real
-visitors who all arrive as one address. It raises the price of an attack and does not give anyone their own
-bucket, so it is not the fix. `LEVYRAIL_SIGNUPS_PER_IP_DAY` is deliberately not raised. It ends when
-`LEVYRAIL_CLIENT_ADDRESS_SOURCE` (item 5) is set to the source the measurement chose and the four values go
-back to their defaults; until the measurement is done and that is set, sign-ups stay closed (`existing` or
-`false`).
+**Interim production values (decided 25 to 26/12/2026, in force from the 28/12 deploy).** The limits keyed
+by address have interim values on `levyrail-api` only. The values are kept with the other production
+settings on the private ops tracker, not here. They end with the fix of item 5: when the source the
+measurement chose is set, the limits go back to their defaults. Until then sign-ups stay closed
+(`existing` or `false`).
 
 **Decision.**
 
@@ -1049,8 +1040,7 @@ limit gets `429`, B is served), through the web and on the direct host; a caller
 `True-Client-IP`/`X-Levyrail-Client-Address` changes nothing; the same two visitors on the direct
 host are counted as today. **Through the MCP (item 6):** users A and B behind one egress are counted apart (A at its limit gets `429`, B is served); the same headers with no or a wrong secret buy no new bucket.
 
-**Rejected as the whole answer.** Raising the limits for everyone: one visitor could still exhaust
-the shared bucket for all, only later.
+**Rejected as the whole answer.** Raising the limits for everyone: it does not tell the visitors apart.
 
 ## 14. Amendment of 16/12/2026: `LEVYRAIL_SIGNUPS_ENABLED=existing` (sign-in on, new accounts off)
 
@@ -1130,7 +1120,7 @@ the token exists and a new sign-in error code in the closed list of ADR-011 §2.
 
 **Acceptance (C2, no database).** (a) With the ceiling at 2, two requests that wait on the database hold the two slots; the third `/v1/...` request is refused at once with 503, `Retry-After: 1`, `application/problem+json`, the four security headers, and no database call. (b) `/ready` and `/health` still answer 200 while the two slots are held. (c) When one of the two requests ends, the next request is served. (d) A request that ends by the time budget frees its slot. (e) The refused request does not move the error count shown by `/ready`. (f) With the ceiling at 2, two requests whose bodies never finish do not hold the slots: a third request is served. (g) A body over 512 KiB, or one that takes more than the deadline, is answered 400 with no slot taken and no handler run; the bytes a route reads are those the client sent. (h) A full gate ends the oldest waiting read with 400 and serves the new request; a body of one-byte pieces is cut after 2,048 pieces and its connection is closed. (i) `LEVYRAIL_MAX_IN_FLIGHT` of `9`, `5001`, `abc` or an empty value stops the start; unset means 200.
 
-**Rejected.** (a) Holding the slot until the handler ends, not until the answer: after a database stall the answers would all be refusals for a full budget longer, and the pool timeout above already bounds the abandoned work. (b) A cap per address for slow senders: the web's callers still share one address (§13), so it would refuse everyone behind it. (c) A ceiling per tenant or per key: it needs the credential, which is read after the work this rule must avoid. (d) Queuing the surplus: a queue is the memory growth again. (e) A limit on the size of the request body alone, without receiving it first: the 3,000-request run died on many small requests, not on large ones (a body limit may follow as its own change). (f) Exempting the kill switch: the ceiling comes before the credential is read, so an exempt path would let anyone past it by naming that path; a kill switch call refused for load is sent again, and the ceiling is reached by in-flight work, which ends within the request budget.
+**Rejected.** (a) Holding the slot until the handler ends, not until the answer: after a database stall the answers would all be refusals for a full budget longer, and the pool timeout above already bounds the abandoned work. (b) A cap per address for slow senders: many honest callers can stand behind one address, so it would refuse all of them. (c) A ceiling per tenant or per key: it needs the credential, which is read after the work this rule must avoid. (d) Queuing the surplus: a queue is the memory growth again. (e) A limit on the size of the request body alone, without receiving it first: the 3,000-request run died on many small requests, not on large ones (a body limit may follow as its own change). (f) Exempting the kill switch: the ceiling comes before the credential is read, so an exempt path would let anyone past it by naming that path; a kill switch call refused for load is sent again, and the ceiling is reached by in-flight work, which ends within the request budget.
 
 ## 17. Amendment of 28/12/2026: nothing under `/v1` is kept by a cache (F13-27, F10-3, F8-7)
 
