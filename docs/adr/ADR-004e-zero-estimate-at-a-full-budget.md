@@ -51,7 +51,7 @@ signup and client functions accept 0) runs only such actions today.
 3. **At the token (`start_call`).** A token for an action whose hold is `0`, at a full budget, is
    issued only if **no other zero hold of the budget is `PENDING`**, that is, holds a token whose
    outcome is not yet settled. Without this rule, zero holds admitted while the budget had room
-   could all take tokens after it became full (§2.8).
+   could all take tokens after it became full (§4, test 20).
    - **The answer:** `409 action_not_executable` with `detail: "budget_full"`. This follows the
      precedent of `wallet_limit_changed` (spec §4.2, §4.14), so the token's closed list of error
      codes, and every released SDK, stay unchanged.
@@ -72,9 +72,10 @@ signup and client functions accept 0) runs only such actions today.
      zero holds, or two zero tokens, at a full budget take turns, and at most one passes.
    - A REPEATABLE READ caller gets a serialization error in the reserve step, through its no-op
      `UPDATE` of the budget row (0113). `start_call` (0051) has no such update. The migration adds
-     the same no-op update there, so a stale snapshot cannot count no `PENDING` zero hold.
-8. **What it bounds.** While the budget is full, at most one zero-hold action at a time holds a
-   token.
+     the same no-op update there, so a caller with a stale snapshot gets a serialization error
+     instead of missing a `PENDING` zero hold.
+8. **What it bounds.** While the budget is full, no token is issued for a zero-hold action while
+   another zero hold is `PENDING`.
    - Its report, if it meters anything above 0, blocks the budget (ADR-007 §2.6), and the block
      refuses every later hold and token.
    - A report of `unknown`, or of items held by another operation (ADR-007 §2.6, amendment of
@@ -87,10 +88,10 @@ signup and client functions accept 0) runs only such actions today.
    - The refusal is the budget's `409`. The owner frees the place by rejecting or cancelling the
      open action (an approval keeps its hold), or by asking the operator to raise the limit.
    - Exempting undo is rejected (§5): an undo's report is self-reported like any other.
-10. **What the customer sees.** A second zero proposal at a full budget gets `409 budget_exceeded`,
-    as a proposal that does not fit; a second zero token gets `409 action_not_executable` with
-    `detail: "budget_full"`.
-    - A free action stuck in `PENDING` (no report, R5-1) holds the place until the operator settles
+10. **What the customer sees.** While one zero hold is open, another zero proposal at a full budget
+    gets `409 budget_exceeded`, as a proposal that does not fit. While one is `PENDING`, a token for
+    another gets `409 action_not_executable` with `detail: "budget_full"`.
+    - A zero-estimate action stuck in `PENDING` (no report, R5-1; its cost is still pending) holds the place until the operator settles
       it (ADR-004b §3, `operator_settle_unknown`). There is no customer route today. An owner route
       is ADR-004d's question (draft #2750); the limit itself is changed by the operator.
     - The spec's text for `budget_exceeded` (C3) gains one line when the code lands.
@@ -105,9 +106,11 @@ signup and client functions accept 0) runs only such actions today.
 - **Why not more.** A bound on open zero holds at every budget would refuse legitimate parallel
   free actions. If the maintainer wants one, it is a separate line, with a number the maintainer
   chooses.
-- **The month.** `spent` is per UTC month (ADR-004c). On the first of the month a full budget is
-  full no more, so last month's open zero hold no longer limits the new month, and its report
-  counts in the month it is made.
+- **The month.** `spent` is per UTC month (ADR-004c), and on the first of the month it starts again
+  at 0. `held` has no month (0113). A budget that was full only because of last month's spent is
+  then full no more, so last month's open zero hold no longer limits the new month, and its report
+  counts in the month it is made. A budget that open holds still fill, or whose limit is 0, stays
+  full.
 
 ## 4. Acceptance tests (added to ADR-007 §5)
 
@@ -134,7 +137,8 @@ Real PostgreSQL, two orgs with a budget each, two agents per org:
     - The first zero hold takes a token. The second and third token requests get HTTP `409`
       `action_not_executable` with `detail: "budget_full"`, and no token row is written.
     - The first reports 900 000: metered in full, an overage entry, the budget blocked. Spent ends at
-      most 1 150 000: one report past the limit, never more.
+      1 149 999 (at most 1 150 000 once the hold of 1 is metered): one report past the limit, never
+      more.
 21. **A budget with room is unchanged.**
     - Limit 250 000, spent 0: three concurrent zero proposals and their tokens all pass.
     - A zero-limit budget with nothing held accepts one zero hold, then refuses a second while the
@@ -154,8 +158,7 @@ Real PostgreSQL, two orgs with a budget each, two agents per org:
   values on the receipt.
 - **Exempt undo.** Its report is self-reported like any other, so an exempt undo would reopen the
   hole.
-- **Refuse when the budget is full and a zero hold is open, counting holds of other budgets of the
-  org.** A budget is its own limit; one client's budget must not stop another's (rule 2).
+- **Count open zero holds across all budgets of the org.** A budget is its own limit; one client's budget must not stop another's (rule 2).
 
 ## 6. Effect on the hard rules
 
