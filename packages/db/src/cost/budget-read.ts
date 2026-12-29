@@ -1,6 +1,7 @@
 // LEV-012 §11 (ADR-007 §2.7; docs/api-spec-v1.md §4.4): the budget read. One statement, one
 // snapshot, nothing locked, nothing written. The arithmetic is that of the reserve step
 // (`check_reservation_start`, migration 0050), so the answer agrees with what a propose may hold.
+import { rational, roundToScale } from "@levyrail/money";
 import { sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 
@@ -32,10 +33,10 @@ interface Row {
   spent: [string, string][];
 }
 
-/** ⌈num / den⌉ for den > 0, exact. */
+/** ⌈num / den⌉ for den > 0, through packages/money (CLAUDE.md rule 1). */
 function ceilDiv(num: bigint, den: bigint): bigint {
-  const q = num / den;
-  return num % den > 0n ? q + 1n : q;
+  const r = roundToScale(rational(num, den), 0, "up");
+  return r.num / r.den;
 }
 
 /**
