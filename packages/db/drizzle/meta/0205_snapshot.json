@@ -1,5 +1,5 @@
 {
-  "id": "4aa298e9-a68c-4340-b608-f7e995393c4b",
+  "id": "f09bb26d-8be4-4f93-9410-5be36d42ded5",
   "prevId": "00c5c715-bcd2-4b68-8b54-afa664894e89",
   "version": "7",
   "dialect": "postgresql",
@@ -10261,64 +10261,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.org_claim_turns": {
-      "name": "org_claim_turns",
-      "schema": "",
-      "columns": {
-        "lane": {
-          "name": "lane",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_claimed_at": {
-          "name": "last_claimed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "org_claim_turns_org_id_organizations_id_fk": {
-          "name": "org_claim_turns_org_id_organizations_id_fk",
-          "tableFrom": "org_claim_turns",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "org_claim_turns_lane_org_id_pk": {
-          "name": "org_claim_turns_lane_org_id_pk",
-          "columns": [
-            "lane",
-            "org_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "org_claim_turns_lane": {
-          "name": "org_claim_turns_lane",
-          "value": "\"org_claim_turns\".\"lane\" IN ('verification')"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.org_content_erasures": {
       "name": "org_content_erasures",
       "schema": "",
@@ -18635,34 +18577,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "verification_jobs_org_open_idx": {
-          "name": "verification_jobs_org_open_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "run_after",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"verification_jobs\".\"status\" IN ('queued', 'claimed')",
           "concurrently": false,
           "method": "btree",
           "with": {}

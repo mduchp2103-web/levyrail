@@ -1440,8 +1440,15 @@
     {
       "idx": 205,
       "version": "7",
-      "when": 1798531059332,
-      "tag": "0205_verification_claim_turns",
+      "when": 1798494262910,
+      "tag": "0205_wallet_lock_order",
+      "breakpoints": true
+    },
+    {
+      "idx": 206,
+      "version": "7",
+      "when": 1798532155234,
+      "tag": "0206_verification_claim_turns",
       "breakpoints": true
     }
   ]

@@ -1,4 +1,4 @@
-// REAL POSTGRES: review findings on the C-6 claim (0205). Claimers in parallel cannot see each
+// REAL POSTGRES: review findings on the C-6 claim (0206). Claimers in parallel cannot see each
 // other's uncommitted turn rows, so claims must serialise; a waiting claimer must see the first
 // one's turns and stamp its own after it. Claims see every org's jobs, so each case starts from an
 // empty due queue and uses orgs of its own.
