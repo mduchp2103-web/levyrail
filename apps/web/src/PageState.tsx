@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { ApiProblem } from "./api.js";
 import { useReading } from "./busy.js";
 import { Icon } from "./ui/Icon.js";
@@ -117,24 +117,56 @@ export function PageSkeleton({ children = "Loading the page…" }: { children?: 
   );
 }
 
-/** `onRetry` reads again; without it the page has another way to recover (a form, a link). */
+/** Whether the browser says it is offline, kept current by its `online` and `offline` events. */
+function onConnection(change: () => void): () => void {
+  window.addEventListener("online", change);
+  window.addEventListener("offline", change);
+  return () => {
+    window.removeEventListener("online", change);
+    window.removeEventListener("offline", change);
+  };
+}
+const isOffline = () => !navigator.onLine;
+const neverOffline = () => false;
+
+/**
+ * `onRetry` reads again; without it the page has another way to recover (a form, a link).
+ * R6-12h (words C9 8149089904): while the browser is offline the alert says so, and when the
+ * connection comes back a page with `onRetry` reads again by itself, as if Try again were pressed.
+ * A read changes nothing, so this is always safe. Without `onRetry` it asks for a reload.
+ */
 export function LoadFailed({ children, onRetry }: { children: ReactNode; onRetry?: () => void }) {
   const ref = useShown(failedShown);
+  const offline = useSyncExternalStore(onConnection, isOffline, neverOffline);
+  const retry = (): void => {
+    const origin = ref.current;
+    const place = origin?.parentElement;
+    retried = origin && place ? { place, origin, gen: ++generation } : null;
+    onRetry?.();
+  };
+  const latest = useRef(retry);
+  latest.current = retry;
+  const wasOffline = useRef(offline);
+  useEffect(() => {
+    const back = wasOffline.current && !offline;
+    wasOffline.current = offline;
+    if (back && onRetry !== undefined) latest.current();
+  }, [offline, onRetry]);
   return (
     <p role="alert" ref={ref}>
       {children}
+      {offline && (
+        <>
+          {" "}
+          {onRetry === undefined
+            ? "You are offline. Reload the page when the connection is back."
+            : "You are offline. This page reads again when the connection is back."}
+        </>
+      )}
       {onRetry !== undefined && (
         <>
           {" "}
-          <button
-            type="button"
-            onClick={() => {
-              const origin = ref.current;
-              const place = origin?.parentElement;
-              retried = origin && place ? { place, origin, gen: ++generation } : null;
-              onRetry();
-            }}
-          >
+          <button type="button" onClick={retry}>
             Try again
           </button>
         </>
