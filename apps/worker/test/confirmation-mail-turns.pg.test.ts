@@ -1,4 +1,4 @@
-// REAL POSTGRES: e-mails that will never be sent (their request is closed) take their org's turns, so many of
+// REAL POSTGRES: e-mails that will never be sent (their request is closed) take no place in a pass, so many of
 // them do not hold back another org's e-mail (ADR-034 §3.2, R7-9). Two agencies with a client org each.
 import { requestClientConfirmation, withOrg } from "@levyrail/db";
 import { sql } from "drizzle-orm";
@@ -58,7 +58,7 @@ describePg("closed requests of one org beside another org's e-mail (real Postgre
       sent: 1,
       retry: 0,
       unknown: 0,
-      failed: CONFIRMATION_MAIL_BATCH - 1,
+      failed: n,
       unrecorded: 0,
     });
   });
