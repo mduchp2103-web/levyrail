@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type SyntheticEvent } from "react";
+import { useEffect, useId, useRef, useState, type SyntheticEvent } from "react";
 import { qrModules } from "./ReceiptQr.js";
 import {
   inFours,
@@ -117,7 +117,31 @@ function CodeForm({
 function why(err: unknown): string {
   const code = (err as { code?: unknown } | null)?.code;
   if (code === "invalid_second_step") return "That code is not right. Try again.";
+  if (code === "rate_limited") return "Too many tries for now. Wait a few minutes, then try again.";
   return "Something went wrong. Nothing was changed. Try again.";
+}
+
+/** The words when a ticket can no longer finish a sign-in. */
+export const TICKET_DEAD = "This sign-in can no longer be finished. Go back and sign in again.";
+
+/**
+ * A ticket's life as the page can know it (ADR-041 §2.4, §2.7). The API answers a dead ticket
+ * with the same `invalid_second_step` as a wrong code, so as not to say which; the page counts
+ * the wrong answers and the time itself: past the ticket's minutes or its five tries, it says to
+ * start again instead of asking for a code that can no longer work.
+ */
+function useTicketLife(minutes: number, now: () => number) {
+  const issued = useRef(now());
+  const wrong = useRef(0);
+  const [dead, setDead] = useState(false);
+  /** One refusal of a well-formed code: true when the ticket is now known to be dead. */
+  const refused = () => {
+    wrong.current += 1;
+    const over = wrong.current >= 5 || now() - issued.current >= minutes * 60_000;
+    if (over) setDead(true);
+    return over;
+  };
+  return { dead, refused };
 }
 
 /** The ten recovery codes, shown once: they go away when the person says they are kept. */
@@ -138,7 +162,7 @@ export function RecoveryCodesOnce({
       <ol className="second-step-code-list">
         {codes.map((c) => (
           <li key={c}>
-            <code>{inFours(c)}</code>
+            <code>{inFours(c.replace(/-/g, ""))}</code>
           </li>
         ))}
       </ol>
@@ -304,32 +328,40 @@ export function SecondStepPrompt({
   api,
   ticket,
   onSignedIn,
+  now = Date.now,
 }: {
   api: SecondStepSignInApi;
   ticket: string;
   onSignedIn: () => void;
+  now?: () => number;
 }) {
+  const life = useTicketLife(5, now);
   return (
     <section className="v3-card second-step" aria-labelledby="second-step-prompt-title">
       <h1 id="second-step-prompt-title">One more step</h1>
-      <p>Enter the code from your authenticator app. Lost your phone? Use a recovery code.</p>
-      <CodeForm
-        label="Code from your app, or a recovery code"
-        action="Sign in"
-        recovery
-        onCode={async (code) => {
-          try {
-            await api.verify(ticket, code);
-            onSignedIn();
-            return null;
-          } catch (err) {
-            const c = (err as { code?: unknown } | null)?.code;
-            if (c === "second_step_expired")
-              return "This sign-in has expired. Go back and sign in again.";
-            return why(err);
-          }
-        }}
-      />
+      {life.dead ? (
+        <p role="alert">{TICKET_DEAD}</p>
+      ) : (
+        <>
+          <p>Enter the code from your authenticator app. Lost your phone? Use a recovery code.</p>
+          <CodeForm
+            label="Code from your app, or a recovery code"
+            action="Sign in"
+            recovery
+            onCode={async (code) => {
+              try {
+                await api.verify(ticket, code);
+                onSignedIn();
+                return null;
+              } catch (err) {
+                const c = (err as { code?: unknown } | null)?.code;
+                if (c === "invalid_second_step" && life.refused()) return null;
+                return why(err);
+              }
+            }}
+          />
+        </>
+      )}
     </section>
   );
 }
@@ -349,12 +381,15 @@ export function SecondStepEnrol({
   api,
   ticket,
   onSignedIn,
+  now = Date.now,
 }: {
   api: SecondStepEnrolApi;
   ticket: string;
   onSignedIn: () => void;
+  now?: () => number;
 }) {
   const [step, setStep] = useState<Enrol>({ kind: "loading" });
+  const life = useTicketLife(15, now);
   useEffect(() => {
     let live = true;
     api.setup(ticket).then(
@@ -373,10 +408,10 @@ export function SecondStepEnrol({
     <section className="v3-card second-step" aria-labelledby="second-step-enrol-title">
       <h1 id="second-step-enrol-title">Set up two-step sign-in</h1>
       {step.kind === "loading" && <Loading />}
-      {step.kind === "expired" && (
-        <p role="alert">This sign-in has expired. Go back and sign in again.</p>
+      {(step.kind === "expired" || (step.kind === "scan" && life.dead)) && (
+        <p role="alert">{TICKET_DEAD}</p>
       )}
-      {step.kind === "scan" && (
+      {step.kind === "scan" && !life.dead && (
         <>
           <p>Your account asks everyone to use an authenticator app when they sign in.</p>
           <ScanStep
@@ -389,8 +424,7 @@ export function SecondStepEnrol({
                 return null;
               } catch (err) {
                 const c = (err as { code?: unknown } | null)?.code;
-                if (c === "second_step_expired")
-                  return "This sign-in has expired. Go back and sign in again.";
+                if (c === "invalid_second_step" && life.refused()) return null;
                 return why(err);
               }
             }}

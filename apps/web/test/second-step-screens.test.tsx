@@ -4,7 +4,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { qrModules } from "../src/ReceiptQr.js";
-import { SecondStepCard, SecondStepPrompt } from "../src/SecondStep.js";
+import { SecondStepCard, SecondStepPrompt, TICKET_DEAD } from "../src/SecondStep.js";
 import {
   inFours,
   readCode,
@@ -14,19 +14,22 @@ import {
 
 afterEach(cleanup);
 
+/** A recovery code as the page shows it: the contract's dashes become spaces. */
+const shown = (c: string) => inFours(c.replace(/-/g, ""));
+
 const PEOPLE = [
   {
     name: "Anna",
     secret: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
     url: "otpauth://totp/Levyrail:anna%40north.example?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Levyrail",
-    codes: ["AAAABBBBCCCC", "DDDDEEEEFFFF", "GGGGHHHHJJJJ"],
+    codes: ["AAAA-BBBB-CCCC", "DDDD-EEEE-FFFF", "GGGG-HHHH-JJJJ"],
     ticket: "t-anna",
   },
   {
     name: "Ben",
     secret: "KRSXG5CTMVRXEZLUKRSXG5CTMVRXEZLU",
     url: "otpauth://totp/Levyrail:ben%40south.example?secret=KRSXG5CTMVRXEZLUKRSXG5CTMVRXEZLU&issuer=Levyrail",
-    codes: ["KKKKMMMMNNNN", "PPPPQQQQRRRR"],
+    codes: ["KKKK-MMMM-NNNN", "PPPP-QQQQ-RRRR"],
     ticket: "t-ben",
   },
 ] as const;
@@ -97,13 +100,13 @@ describe.each(PEOPLE)("$name turns two-step sign-in on", (p) => {
       within(codes)
         .getAllByRole("listitem")
         .map((li) => li.textContent),
-    ).toEqual(p.codes.map(inFours));
+    ).toEqual(p.codes.map(shown));
     expect(confirm).toHaveBeenCalledWith("123456");
 
     fireEvent.click(screen.getByRole("button", { name: "I have kept them" }));
     await screen.findByText(`On. ${String(p.codes.length)} of 10 recovery codes left.`);
     // Shown once: gone from the page, and the secret too.
-    for (const c of p.codes) expect(container.textContent).not.toContain(inFours(c));
+    for (const c of p.codes) expect(container.textContent).not.toContain(shown(c));
     expect(container.textContent).not.toContain(inFours(p.secret));
   });
 
@@ -126,7 +129,7 @@ describe.each(PEOPLE)("$name turns two-step sign-in on", (p) => {
     render(<SecondStepCard api={api} />);
     fireEvent.click(await screen.findByRole("button", { name: "Turn on" }));
     fireEvent.change(await screen.findByLabelText("Code from your authenticator app"), {
-      target: { value: p.codes[0] },
+      target: { value: p.codes[0].replace(/-/g, "") },
     });
     fireEvent.click(screen.getByRole("button", { name: "Turn on" }));
     expect((await screen.findByRole("alert")).textContent).toBe(
@@ -158,32 +161,64 @@ describe.each(PEOPLE)("$name's code step at sign-in", (p) => {
   it("a recovery code goes in the same field, as the API wants it", async () => {
     const verify = vi.fn(() => Promise.resolve());
     prompt(verify);
-    fireEvent.change(field(), { target: { value: inFours(p.codes[0]).toLowerCase() } });
+    fireEvent.change(field(), { target: { value: shown(p.codes[0]).toLowerCase() } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await waitFor(() => {
-      expect(verify).toHaveBeenCalledWith(p.ticket, p.codes[0]);
+      expect(verify).toHaveBeenCalledWith(p.ticket, p.codes[0].replace(/-/g, ""));
     });
   });
 
-  it("an expired ticket says to start again; a wrong code says try again", async () => {
-    const verify = vi
-      .fn<SecondStepSignInApi["verify"]>()
-      .mockRejectedValueOnce(Object.assign(new Error("x"), { code: "invalid_second_step" }))
-      .mockRejectedValueOnce(Object.assign(new Error("x"), { code: "second_step_expired" }));
+  const refuse = () =>
+    Promise.reject(Object.assign(new Error("x"), { code: "invalid_second_step" }));
+
+  it("a wrong code says try again; the fifth ends the ticket and the field goes", async () => {
+    const verify = vi.fn<SecondStepSignInApi["verify"]>(refuse);
     const onSignedIn = prompt(verify);
+    for (let i = 1; i <= 4; i += 1) {
+      fireEvent.change(field(), { target: { value: "111111" } });
+      fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+      await waitFor(() => {
+        expect(verify).toHaveBeenCalledTimes(i);
+      });
+      expect((await screen.findByRole("alert")).textContent).toBe(
+        "That code is not right. Try again.",
+      );
+    }
     fireEvent.change(field(), { target: { value: "111111" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "That code is not right. Try again.",
+    await waitFor(() => {
+      expect(screen.getByRole("alert").textContent).toBe(TICKET_DEAD);
+    });
+    expect(screen.queryByLabelText("Code from your app, or a recovery code")).toBeNull();
+    expect(onSignedIn).not.toHaveBeenCalled();
+  });
+
+  it("a refusal after the ticket's five minutes says to start again", async () => {
+    let t = 1_000_000;
+    const verify = vi.fn<SecondStepSignInApi["verify"]>(refuse);
+    render(
+      <SecondStepPrompt api={{ verify }} ticket={p.ticket} onSignedIn={vi.fn()} now={() => t} />,
     );
+    t += 5 * 60_000;
     fireEvent.change(field(), { target: { value: "222222" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await waitFor(() => {
-      expect(screen.getByRole("alert").textContent).toBe(
-        "This sign-in has expired. Go back and sign in again.",
-      );
+      expect(screen.getByRole("alert").textContent).toBe(TICKET_DEAD);
     });
-    expect(onSignedIn).not.toHaveBeenCalled();
+    expect(verify).toHaveBeenCalledWith(p.ticket, "222222");
+  });
+
+  it("too many tries for now says to wait, and the ticket lives on", async () => {
+    const verify = vi
+      .fn<SecondStepSignInApi["verify"]>()
+      .mockRejectedValue(Object.assign(new Error("x"), { code: "rate_limited" }));
+    prompt(verify);
+    fireEvent.change(field(), { target: { value: "333333" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Too many tries for now. Wait a few minutes, then try again.",
+    );
+    expect(field()).toBeTruthy();
   });
 
   it("a code of the wrong shape is refused before any request", async () => {
