@@ -18,6 +18,7 @@ import { registerSessionRoutes, sessionTagOnAnswers } from "./auth/session.js";
 import { registerMagicLinkRequest, registerSignInDisabled } from "./auth/magic-link.js";
 import { registerMagicLinkVerify } from "./auth/magic-link-verify.js";
 import { registerSignInCodeVerify } from "./auth/sign-in-code-verify.js";
+import { registerSecondStepRoutes } from "./auth/second-step/routes.js";
 import { type ApiDeps, killSwitchBudgetMs } from "./deps.js";
 import { problemResponse } from "./problems.js";
 import { ERRORS_HEADER, ErrorCounter } from "./error-counter.js";
@@ -443,6 +444,9 @@ export function createApp(deps: ApiDeps): Hono<Env> {
             },
           }),
     });
+
+  // A customer's second step, the signed-in half (ADR-041, proposed): only when it is wired.
+  if (deps.secondStep !== undefined) registerSecondStepRoutes(app, deps, deps.secondStep);
 
   app.notFound((c) => problemResponse(c, "not_found"));
   app.onError((e, c) => {

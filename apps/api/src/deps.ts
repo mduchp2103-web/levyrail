@@ -26,6 +26,7 @@ import type { MailchimpNetwork } from "./mailchimp-connect/checks.js";
 import type { SlackInstallDeps, SlackSeal } from "./routes/slack-install.js";
 import type { ConfirmationEmailRouteDeps } from "./routes/confirmation-email.js";
 import type { EmailCheckRouteDeps } from "./routes/email-checks.js";
+import type { SecondStepDeps } from "./auth/second-step/routes.js";
 import type { OwnerDeps } from "./routes/owner.js";
 
 export interface ApiDeps {
@@ -260,6 +261,12 @@ export interface ApiDeps {
    * registered. Present → the session secret and the rate-limit settings must be too.
    */
   readonly clients?: ClientsStore;
+  /**
+   * A customer's second step at sign-in (ADR-041, proposed): the routes of a signed-in person. Absent
+   * → they are not registered. `main.ts` does not pass it yet: a person who turned the step on could
+   * not sign in again before the ticket half of the sign-in exists (§2.4).
+   */
+  readonly secondStep?: SecondStepDeps;
   /** `LEVYRAIL_FREE_MAX_CLIENTS` (ADR-005 §12 item 10): client orgs per account; default 3. */
   readonly maxClients?: number;
   /** `LEVYRAIL_RL_CLIENTS_PER_HOUR` (ADR-005 §12 item 11): adds and switches per person; default 30. */
