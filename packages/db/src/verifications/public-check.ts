@@ -185,3 +185,34 @@ export const expirePublicChecks = (db: Db, limit = 500): Promise<number> =>
     () => db.execute(sql`select expire_public_checks(${limit}) as n`),
     (rows) => Number(rows[0]?.["n"]),
   );
+
+/** A check asked with an agent key (ADR-038 §8): `askerSha256` is the keyed hash of the account, 32 bytes. */
+export const createPublicCheckForAsker = (
+  db: Db,
+  c: NewPublicCheck & { askerSha256: Buffer },
+): Promise<Date> =>
+  call(
+    "create_public_check",
+    () =>
+      db.execute(sql`select ${iso("at")} as at from create_public_check(${c.verificationId}::uuid,
+        ${c.publicId}, ${c.url}, ${c.site}, ${c.contains}, ${c.expectedSha256}, ${c.secretSha256},
+        decode(${c.askerSha256.toString("hex")}, 'hex')) as at`),
+    (rows) => new Date(String(rows[0]?.["at"])),
+  );
+
+/** The result for the asking account only; `null` for any other account or a check without one. */
+export const publicCheckResultForAsker = (
+  db: Db,
+  publicId: string,
+  askerSha256: Buffer,
+): Promise<{ verificationId: string; state: string } | null> =>
+  call(
+    "public_check_result_for_asker",
+    () =>
+      db.execute(sql`select verification_id, state from public_check_result_for_asker(${publicId},
+        decode(${askerSha256.toString("hex")}, 'hex'))`),
+    (rows) =>
+      rows[0]
+        ? { verificationId: String(rows[0]["verification_id"]), state: String(rows[0]["state"]) }
+        : null,
+  );

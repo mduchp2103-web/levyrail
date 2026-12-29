@@ -5428,6 +5428,8 @@ export const verifications = pgTable(
     publicCheckUrl: text("public_check_url"),
     /** SHA-256 hex of the asker's secret. */
     checkSecretSha256: text("check_secret_sha256"),
+    /** ADR-038 §8 item 4: keyed hash of the asking account; cleared with the address. */
+    publicCheckAskerSha256: bytea("public_check_asker_sha256"),
   },
   (t) => [
     oneOf("verifications", t.tier, "tier", VERIFICATION_TIERS),

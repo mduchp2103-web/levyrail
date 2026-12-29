@@ -1443,6 +1443,13 @@
       "when": 1798494262910,
       "tag": "0205_wallet_lock_order",
       "breakpoints": true
+    },
+    {
+      "idx": 206,
+      "version": "7",
+      "when": 1798540200000,
+      "tag": "0206_public_check_asker",
+      "breakpoints": true
     }
   ]
 }
