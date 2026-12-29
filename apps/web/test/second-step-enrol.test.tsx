@@ -3,6 +3,7 @@
 // the person keeps the recovery codes before going on. Two people, two accounts.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiProblem } from "../src/api.js";
 import { SecondStepEnrol, TICKET_DEAD } from "../src/SecondStep.js";
 import { inFours, type SecondStepEnrolApi } from "../src/second-step.js";
 
@@ -26,8 +27,7 @@ const PEOPLE = [
 ] as const;
 
 // The API says the same `invalid_second_step` for a dead ticket as for a wrong code.
-const refused = () =>
-  Promise.reject(Object.assign(new Error("x"), { code: "invalid_second_step" }));
+const refused = () => Promise.reject(new ApiProblem({ status: 400, code: "invalid_second_step" }));
 const shown = (c: string) => inFours(c.replace(/-/g, ""));
 
 describe.each(PEOPLE)("$name must set up the step to sign in", (p) => {
@@ -37,7 +37,7 @@ describe.each(PEOPLE)("$name must set up the step to sign in", (p) => {
     const api: SecondStepEnrolApi = { setup, confirm };
     const onSignedIn = vi.fn();
     const { container } = render(
-      <SecondStepEnrol api={api} ticket={p.ticket} onSignedIn={onSignedIn} />,
+      <SecondStepEnrol api={api} ticket={p.ticket} onSignedIn={onSignedIn} onRestart={vi.fn()} />,
     );
 
     await screen.findByRole("img", {
@@ -66,7 +66,9 @@ describe.each(PEOPLE)("$name must set up the step to sign in", (p) => {
 
   it("a ticket refused at the start says to sign in again and shows no field", async () => {
     const api: SecondStepEnrolApi = { setup: vi.fn(refused), confirm: vi.fn() };
-    render(<SecondStepEnrol api={api} ticket={p.ticket} onSignedIn={vi.fn()} />);
+    render(
+      <SecondStepEnrol api={api} ticket={p.ticket} onSignedIn={vi.fn()} onRestart={vi.fn()} />,
+    );
     expect((await screen.findByRole("alert")).textContent).toBe(TICKET_DEAD);
     expect(screen.queryByLabelText("Code from your authenticator app")).toBeNull();
   });
@@ -78,7 +80,15 @@ describe.each(PEOPLE)("$name must set up the step to sign in", (p) => {
       confirm: vi.fn(refused),
     };
     const onSignedIn = vi.fn();
-    render(<SecondStepEnrol api={api} ticket={p.ticket} onSignedIn={onSignedIn} now={() => t} />);
+    render(
+      <SecondStepEnrol
+        api={api}
+        ticket={p.ticket}
+        onSignedIn={onSignedIn}
+        onRestart={vi.fn()}
+        now={() => t}
+      />,
+    );
     const code = await screen.findByLabelText("Code from your authenticator app");
     t += 15 * 60_000;
     fireEvent.change(code, { target: { value: "123456" } });

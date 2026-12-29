@@ -3,6 +3,7 @@
 // codes and ticket: nothing of one shows for the other.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiProblem } from "../src/api.js";
 import { qrModules } from "../src/ReceiptQr.js";
 import { SecondStepCard, SecondStepPrompt, TICKET_DEAD } from "../src/SecondStep.js";
 import {
@@ -44,7 +45,7 @@ function fakeApi(p: (typeof PEOPLE)[number]) {
           left = p.codes.length;
           return { recovery_codes: p.codes };
         })
-      : Promise.reject(Object.assign(new Error("x"), { code: "invalid_second_step" })),
+      : Promise.reject(new ApiProblem({ status: 400, code: "invalid_second_step" })),
   );
   const api: SecondStepApi = {
     status: vi.fn(() => Promise.resolve({ enabled, recovery_codes_left: left })),
@@ -142,7 +143,14 @@ describe.each(PEOPLE)("$name turns two-step sign-in on", (p) => {
 describe.each(PEOPLE)("$name's code step at sign-in", (p) => {
   function prompt(verify: SecondStepSignInApi["verify"]) {
     const onSignedIn = vi.fn();
-    render(<SecondStepPrompt api={{ verify }} ticket={p.ticket} onSignedIn={onSignedIn} />);
+    render(
+      <SecondStepPrompt
+        api={{ verify }}
+        ticket={p.ticket}
+        onSignedIn={onSignedIn}
+        onRestart={vi.fn()}
+      />,
+    );
     return onSignedIn;
   }
   const field = () => screen.getByLabelText("Code from your app, or a recovery code");
@@ -168,8 +176,7 @@ describe.each(PEOPLE)("$name's code step at sign-in", (p) => {
     });
   });
 
-  const refuse = () =>
-    Promise.reject(Object.assign(new Error("x"), { code: "invalid_second_step" }));
+  const refuse = () => Promise.reject(new ApiProblem({ status: 400, code: "invalid_second_step" }));
 
   it("a wrong code says try again; the fifth ends the ticket and the field goes", async () => {
     const verify = vi.fn<SecondStepSignInApi["verify"]>(refuse);
@@ -197,7 +204,13 @@ describe.each(PEOPLE)("$name's code step at sign-in", (p) => {
     let t = 1_000_000;
     const verify = vi.fn<SecondStepSignInApi["verify"]>(refuse);
     render(
-      <SecondStepPrompt api={{ verify }} ticket={p.ticket} onSignedIn={vi.fn()} now={() => t} />,
+      <SecondStepPrompt
+        api={{ verify }}
+        ticket={p.ticket}
+        onSignedIn={vi.fn()}
+        onRestart={vi.fn()}
+        now={() => t}
+      />,
     );
     t += 5 * 60_000;
     fireEvent.change(field(), { target: { value: "222222" } });
@@ -211,12 +224,12 @@ describe.each(PEOPLE)("$name's code step at sign-in", (p) => {
   it("too many tries for now says to wait, and the ticket lives on", async () => {
     const verify = vi
       .fn<SecondStepSignInApi["verify"]>()
-      .mockRejectedValue(Object.assign(new Error("x"), { code: "rate_limited" }));
+      .mockRejectedValue(new ApiProblem({ status: 429, code: "rate_limited" }));
     prompt(verify);
     fireEvent.change(field(), { target: { value: "333333" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "Too many tries for now. Wait a few minutes, then try again.",
+      "Too many requests for now. Try again shortly.",
     );
     expect(field()).toBeTruthy();
   });

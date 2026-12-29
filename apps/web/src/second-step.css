@@ -16,7 +16,13 @@
 .second-step-key code,
 .second-step-code-list code {
   font-family: var(--mono);
+}
+/* A code keeps its groups on one line; the key's eight groups may wrap between groups on a phone. */
+.second-step-code-list code {
   white-space: nowrap;
+}
+.second-step-key code {
+  white-space: normal;
 }
 .second-step-code-list {
   display: grid;
