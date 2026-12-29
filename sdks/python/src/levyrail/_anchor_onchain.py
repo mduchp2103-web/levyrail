@@ -20,6 +20,7 @@ from typing import Any, Literal
 
 from levyrail._anchor import _Entry, _int, _is_chain_entry, _parse_entry
 from levyrail._erc8021 import anchor_data_holds
+from levyrail._rfc3339 import _EPOCH, _rfc3339_ms
 
 AnchorChainResult = Literal[
     "anchored",
@@ -57,13 +58,8 @@ _HASH = re.compile(r"0x[0-9a-f]{64}")
 _HEX_DATA = re.compile(r"0x(?:[0-9a-f]{2})*")
 #: plain http lets anyone on the path answer for the RPC, so only a loopback host may use it
 _LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1"})
-_RFC3339 = re.compile(
-    r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]+))?"
-    r"(?:Z|([+-])([0-9]{2}):([0-9]{2}))"
-)
 _MAX_BODY = 4 * 1024 * 1024
 _MAX_TIME_MS = 253_402_300_799_999
-_EPOCH = date(1970, 1, 1).toordinal()
 
 
 class _SourceError(Exception):
@@ -87,28 +83,6 @@ def evm_anchor_data(a: _Entry) -> str:
 def solana_anchor_memo(a: _Entry) -> str:
     """The memo of a Solana record: `LRA1:<YYYYMMDD>:<tree_size>:<root>`."""
     return f"LRA1:{int(a.period.replace('-', ''))}:{a.tree_size}:{a.root}"
-
-
-def _rfc3339_ms(t: Any) -> int | None:
-    """An RFC 3339 time from 1970 on, as milliseconds (a fraction is cut to milliseconds); None
-    when it is not one. The same rule as the TypeScript SDK's `rfc3339Ms`."""
-    m = _RFC3339.fullmatch(t) if isinstance(t, str) else None
-    if m is None:
-        return None
-    y, mo, d, h, mi, s = (int(m.group(i)) for i in range(1, 7))
-    oh, om = int(m.group(9) or 0), int(m.group(10) or 0)
-    try:
-        day = date(y, mo, d)
-    except ValueError:
-        return None
-    if y < 1970 or h > 23 or mi > 59 or s > 59 or oh > 23 or om > 59:
-        return None
-    sign = -1 if m.group(8) == "-" else 1
-    frac = int((m.group(7) or "")[:3].ljust(3, "0"))
-    days = day.toordinal() - _EPOCH
-    return (
-        days * 86_400_000 + ((h * 60 + mi) * 60 + s) * 1000 + frac - sign * (oh * 60 + om) * 60_000
-    )
 
 
 def _time_ms(t: Any) -> int:
