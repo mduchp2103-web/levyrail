@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { isDefiniteRefusal } from "./api.js";
+import { useOffline } from "./offline.js";
 import {
   type AccountApi,
   type ApiKey,
@@ -38,6 +39,7 @@ const UNKNOWN =
  * and nothing claims the agents run or stop. The caller keys this by org and user.
  */
 export function usePauseAll(api: Api, path: string, who: string | null) {
+  const offline = useOffline();
   // Every answer is kept with the session it was read under: another org or user never sees it.
   // `refused`: the API said no to the read (a locked org, a missing permission). Then the bar
   // offers no switch at all, since the API would refuse it too. Any other failure keeps the last
@@ -111,6 +113,8 @@ export function usePauseAll(api: Api, path: string, who: string | null) {
   // `settled`: the first read for this session has answered (or there is nothing to read).
   if (who === null || refused) return { button: null, banner: null, dialog: null, settled: true };
   const paused = status?.org.state === "on";
+  // R6-12h (C12): "Running" is a claim about now; offline it reads "Offline". "Paused" stays.
+  const unknown = offline && !paused;
   const label = paused ? "Resume agents" : "Pause all agents";
   const ask = (turnTo: "on" | "off") => {
     setAsking({ who, turnTo });
@@ -124,6 +128,7 @@ export function usePauseAll(api: Api, path: string, who: string | null) {
       aria-haspopup="dialog"
       title={label}
       data-on={paused || undefined}
+      data-offline={unknown || undefined}
       onClick={() => {
         ask(paused ? "off" : "on");
       }}
@@ -133,7 +138,7 @@ export function usePauseAll(api: Api, path: string, who: string | null) {
           banner below, which says it in words. */}
       <span className="lr-topbar-state" aria-hidden="true">
         <span className="lr-topbar-state-dot" />
-        {paused ? "Paused" : "Running"}
+        {paused ? "Paused" : unknown ? "Offline" : "Running"}
       </span>
       <span className="lr-topbar-kill-label">{label}</span>
     </button>

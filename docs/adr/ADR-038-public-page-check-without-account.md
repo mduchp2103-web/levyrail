@@ -68,8 +68,7 @@ chain, not a second product.
   - pages that exist stay, and the asker's read and withdrawal keep working, so the switch is an
     emergency brake that leaves nothing half done.
   - There is a test for each.
-- **Who turns it on:** the maintainer, after F14-1 is measured and fixed. Until then everyone who
-  comes through the web app counts as one address, so a count per address protects nothing.
+- **Who turns it on:** the maintainer, after F14-1 is measured and fixed.
 
 ### 2.2 A check is a verification in one system organization
 
