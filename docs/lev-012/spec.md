@@ -580,7 +580,7 @@ Source: ADR-004b §1–§2, ADR-007 §2.2 steps 1–2, §2.6 "Hold", §5 items 9
 - **A delegated action has its hold at commit**: deferred constraint on `actions` — a row with
   `execution_mode = 'delegated'` has exactly one `action` operation, of its org, whose
   reservation exists. And its mirror on the authorization axis: when a delegated action is
-  `DENIED`, `REJECTED`, `CANCELLED` or `EXPIRED` at commit, its hold is not `RESERVED` (it was
+  `DENIED`, `REJECTED`, `CANCELLED`, `EXPIRED` or `INVALIDATED` at commit, its hold is not `RESERVED` (it was
   released in the same transaction; a hold that already left `RESERVED` is untouched).
 - Write paths, `SECURITY DEFINER`, `search_path` with `pg_temp` last, executable by
   `levyrail_app` only, the org from `app.org_id` (never an argument), budget lock then

@@ -5,7 +5,7 @@
 import { type KeyObject, createHash, generateKeyPairSync, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { ReceiptKeysResponse } from "@levyrail/contracts/api";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { type FreshPostgres, describePg, freshPostgres } from "../../../packages/db/test/pg.js";
 import { canonicalBytes, verifyReceipt } from "../../../packages/sdk-ts/src/index.js";
 import { createApp } from "../src/index.js";
@@ -78,7 +78,10 @@ describePg("the public key list after a revocation (real Postgres)", () => {
 
     expect(await verdict(leaked, after)).toBe("key_revoked");
     expect(await verdict(lost, after)).toBe("key_revoked");
-    expect(await verdict(next, after)).toBe("valid");
+    // announced only: absent until its time (ADR-018 §6), then the same list verifies it
+    expect(await verdict(next, after)).toBe("unknown_kid");
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 26 * 3_600_000 });
+    expect(await verdict(next, after).finally(() => void vi.useRealTimers())).toBe("valid");
     // a copy saved before the revocation cannot know of it: it must be fetched again
     expect(await verdict(leaked, before)).toBe("valid");
     // the reason is not published
