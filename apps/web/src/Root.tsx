@@ -113,17 +113,17 @@ function Screens({
   }, [title]);
   if (isPublic)
     return (
-      <>
+      <div className="public-page">
         <PublicReceiptRoute path={path} client={anonymous} />
         <PublicFoot />
-      </>
+      </div>
     );
   if (isVerification)
     return (
-      <>
+      <div className="public-page">
         <PublicVerificationRoute path={path} client={anonymous} check={vCheck} />
         <PublicFoot />
-      </>
+      </div>
     );
   if (confirm) return <ConfirmRoute client={anonymous} />;
   if (numbers) return <PublicMetricsPage client={anonymous} />;
