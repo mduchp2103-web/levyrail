@@ -118,6 +118,33 @@ describePg("writes that are late for an erasure (F16-4, real Postgres)", () => {
     });
   }
 
+  // A connect flow is started by several functions, each with a session of its own: the row itself, as the owner.
+  it("a started connection is refused after the erasure, and removed when it was open; a sign-in flow has no org", async () => {
+    const start = (tx: Db, a: Account | null) =>
+      tx.execute(sql`insert into oauth_flows (id, purpose, provider, state_hash, ip_hmac, created_at, expires_at, org_id, user_id, session_id, host)
+        select gen_random_uuid(), ${a ? "connect" : "login"}, ${a ? "shopify" : "github"}, ${hex(String(++n))}, ${hex("ip")}, now(), now() + interval '10 minutes',
+               ${a?.org ?? null}::uuid, ${a?.user ?? null}::uuid,
+               (select id from sessions where user_id = ${a?.user ?? null}::uuid), ${a ? "shop.myshopify.com" : null}`); // prettier-ignore
+    const signIn = (a: Account) =>
+      pgx.admin.execute(sql`insert into sessions (id, org_id, user_id, person_id, secret_hash, ip_hmac, created_at, expires_at)
+        values (gen_random_uuid(), ${a.org}::uuid, ${a.user}::uuid, ${a.person}::uuid, ${hex(`${a.org}:s`)}, ${hex("ip")}, now(), now() + interval '1 hour')`); // prettier-ignore
+    const [a, b] = [await account(), await account()];
+    await Promise.all([signIn(a), signIn(b)]);
+    let erased: Promise<unknown> = Promise.resolve();
+    await pgx.admin.transaction(async (tx) => {
+      await start(tx, a);
+      erased = erase(a);
+      erased.catch(() => undefined);
+      await new Promise((r) => setTimeout(r, 400));
+    });
+    await erased;
+    expect(await rows("oauth_flows", a)).toBe(0);
+    await expectDbError(start(pgx.admin, a), /content_erased/);
+    await start(pgx.admin, b);
+    expect(await rows("oauth_flows", b)).toBe(1);
+    await start(pgx.admin, null);
+  });
+
   it("a save of the settings without a destination is refused too", async () => {
     const a = await account();
     await erase(a);

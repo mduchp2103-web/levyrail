@@ -1,10 +1,12 @@
--- F16-4 (ADR-010 §2.8 point 2): five tables an erasure empties, or that lead to such a row, had no write guard.
+-- F16-4 (ADR-010 §2.8 point 2): six tables an erasure empties, or that lead to such a row, had no write guard.
 -- A request that was past its sign-in when the account was locked could still store, after the erasure, an
--- address to verify, a link code, notification destinations, the report branding or a Slack installation with
--- its token; a second erasure answers with the stored counts and removes nothing. Each takes no new row now
+-- address to verify, a link code, notification destinations, the report branding a Slack installation with
+-- its token, or a started connection, which then takes a sealed secret; a second erasure answers with the stored counts and removes nothing. Each takes no new row now
 -- (LRE01), as the other content of an erased org. The write waits for a running erasure at its first
 -- statement on these tables, before it holds a row the erasure needs. notification_settings stands for the
--- destinations: every save writes it first.
+-- destinations: every save writes it first. A sign-in flow has no org, so only a connect flow is guarded.
+-- (slack_complete_install holds its flow before it passes the gate: it and an erasure in the same instant can
+-- end each other, one of them with a deadlock error; nothing is stored then, and the erasure can be run again.)
 CREATE TRIGGER zz_erasure_guard BEFORE INSERT ON "chat_link_codes"
   FOR EACH ROW EXECUTE FUNCTION erasure_guard('refuse');
 --> statement-breakpoint
@@ -19,6 +21,9 @@ CREATE TRIGGER zz_erasure_guard BEFORE INSERT ON "report_branding"
 --> statement-breakpoint
 CREATE TRIGGER zz_erasure_guard BEFORE INSERT ON "slack_installations"
   FOR EACH ROW EXECUTE FUNCTION erasure_guard('refuse');
+--> statement-breakpoint
+CREATE TRIGGER zz_erasure_guard BEFORE INSERT ON "oauth_flows"
+  FOR EACH ROW WHEN (NEW.org_id IS NOT NULL) EXECUTE FUNCTION erasure_guard('refuse');
 --> statement-breakpoint
 -- The confirmation of a chat queues a mail to the person's own address (0102): it passes the gate first too, so
 -- the mail is not queued behind the erasure. Nothing else of it changes; grants stay (REPLACE).
