@@ -14,9 +14,22 @@ export const AUTH_ROLE_FUNCTIONS: readonly string[] = Object.freeze([
   "public.create_magic_link(text, text, text, interval, integer, bytea)",
   "public.oauth_begin_login(text, text, text, interval)",
   "public.oauth_complete_login(text, text, text, text, text, text, text, interval)",
+  "public.second_step_confirm_ticket(uuid, text, text, bytea, bigint, bytea[], text, text, text, interval)",
+  "public.second_step_finish(uuid, text, text, bigint, integer, text, text, interval)",
+  "public.second_step_setup_ticket(text, text, bytea, text)",
+  "public.second_step_try(text, text, text, text)",
+  "public.sign_in_first_step(text, text, text, interval, integer, numeric, text, text, text, text)",
   "public.sign_in_with_magic_link(text, text, text, interval, integer, numeric, text, text)",
   "public.switch_session_client(uuid, text, uuid, text, text)",
+  "public.two_step_begin(uuid, text, bytea, text, bigint, integer)",
+  "public.two_step_code_try(uuid, text, text)",
+  "public.two_step_confirm(uuid, text, text, bytea, bigint, bytea[], text)",
+  "public.two_step_disable(uuid, text, bigint, integer)",
+  "public.two_step_new_recovery_codes(uuid, text, bigint, integer, bytea[], text)",
+  "public.two_step_set_required(uuid, text, boolean, bigint, integer)",
+  "public.two_step_status(uuid, text)",
   "public.verify_sign_in_code(text, bytea, text, text, text, interval, integer, numeric, text)",
+  "public.verify_sign_in_code_first_step(text, bytea, text, text, text, interval, integer, numeric, text, text, text)",
 ]);
 
 /**
