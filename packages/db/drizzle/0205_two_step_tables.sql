@@ -85,8 +85,9 @@ CREATE INDEX "two_step_pending_expires_idx" ON "two_step_pending" USING btree ("
 --   out (they could not set one up without a session), and a hold keyed by the account would be
 --   passed by a client switch. The account rule is read with two_step_required; how a person
 --   without a second step is brought to set one up is the ADR's (C2).
--- * Not here yet (needs the ADR): tries per person across pending rows (the rate-limit table, as
---   the owner's code, ADR-005 §18; until then the API must not wire the hold), audit events,
+-- * Tries are counted per person too: five wrong tries in fifteen minutes across all of the
+--   person's pending rows end every pending sign-in of the person until the window passes.
+-- * Not here yet (needs the ADR): audit events,
 --   the erasure of these rows (erasure_apply), a fresh step to remove the app, and what a lost
 --   phone means.
 REVOKE ALL ON "person_totp" FROM PUBLIC;
@@ -382,6 +383,14 @@ BEGIN
    WHERE x.id = p_pending AND x.secret_hash = p_pending_secret_hash
    FOR UPDATE;
   IF NOT FOUND OR p.done_at IS NOT NULL OR p.expires_at <= t OR p.tries >= 5 THEN
+    RETURN NULL;
+  END IF;
+  -- Tries per person, not per pending row: five wrong tries in the last fifteen minutes across all
+  -- the person's pending rows (as the owner's code, ADR-005 §18), so a new first step does not
+  -- buy five more guesses. A right code is refused too while the count is full; nothing counts.
+  PERFORM pg_advisory_xact_lock(hashtextextended('two_step:' || p.person_id::text, 0));
+  IF (SELECT coalesce(sum(x.tries), 0) FROM public.two_step_pending x
+       WHERE x.person_id = p.person_id AND x.created_at > t - interval '15 minutes') >= 5 THEN
     RETURN NULL;
   END IF;
   IF NOT public.org_locked(p.org_id)

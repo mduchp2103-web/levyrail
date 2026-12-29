@@ -253,15 +253,23 @@ describePg("customers' second sign-in step: tables and functions (real Postgres)
     expect(row?.tries).toBe(2);
   });
 
-  it("five wrong tries end a pending sign-in, even before a right code", async () => {
+  it("five wrong tries in fifteen minutes end every pending sign-in of the person, even with a right code", async () => {
     const cookie = fresh();
     const p = (await hold((await signIn("ann@example.com")).sessionId, cookie)) ?? "";
     for (let i = 0; i < 5; i++) expect(await finish(p, cookie, null)).toBeNull();
     expect(await finish(p, cookie, 300)).toBeNull();
-    // The step was not spent: a new pending sign-in may still use it.
+    // Counted per person: a new first step buys no new tries while the window lasts.
     const cookie2 = fresh();
     const p2 = (await hold((await signIn("ann@example.com")).sessionId, cookie2)) ?? "";
-    expect(await finish(p2, cookie2, 300)).not.toBeNull();
+    expect(await finish(p2, cookie2, 300)).toBeNull();
+    // The window passes: the step was not spent, and a new pending sign-in may use it.
+    await queryRows(
+      pgx.admin,
+      sql`update two_step_pending set created_at = created_at - interval '16 minutes', expires_at = expires_at - interval '16 minutes' where person_id = ${ann().personId}::uuid`,
+    );
+    const cookie3 = fresh();
+    const p3 = (await hold((await signIn("ann@example.com")).sessionId, cookie3)) ?? "";
+    expect(await finish(p3, cookie3, 300)).not.toBeNull();
   });
 
   it("an expired pending sign-in makes no session", async () => {
