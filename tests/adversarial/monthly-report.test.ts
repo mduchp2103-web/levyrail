@@ -21,8 +21,8 @@ import { x402PaymentAdapter } from "../../packages/x402-payment/src/index.js";
 import { tokenKeys, useApiFixture } from "../critical/api-fixture.js";
 import { auditSessionSecret, personSession } from "./person-session-fixture.js";
 
-const network = "eip155:8453";
-const asset = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+const network = "eip155:84532";
+const asset = "0x036cbd53842c5426634e7929541ec2318f3dcf7e";
 const wallet = "0x1111111111111111111111111111111111111111";
 const payTo = "0x2222222222222222222222222222222222222222";
 
