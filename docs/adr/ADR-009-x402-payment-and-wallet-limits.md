@@ -153,6 +153,8 @@ inside the transaction of **the approval decision** and of **the token issue**, 
 - A trigger on `execution_tokens` is the last net: no token row is written for an `x402.payment`
   whose re-check does not pass, or that has no live hold (`wallet_hold_missing`).
 - The day and month totals are not compared again: this amount is already counted in them.
+- Lock order on every path: the budget of the hold, then the limit row (ADR-004a §2), so payments of
+  one wallet at the same time take turns and never end each other as a deadlock.
 
 Stated limit: once a token is issued the agent may pay; a limit lowered after that moment cannot
 recall it. The kill switch does not either, for the same reason. Token lifetimes are short
