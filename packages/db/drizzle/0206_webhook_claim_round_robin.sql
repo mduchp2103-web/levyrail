@@ -83,11 +83,12 @@ BEGIN
     locked := locked || cand;
   END LOOP;
   -- 0206 (R7-4): the locked orgs, the one served least recently first (never served first of
-  -- all): one index probe per org (the partial index below), before the scan.
+  -- all): one index probe per org (the partial index below, whose order DESC NULLS LAST is
+  -- spelled out here, or the planner sorts every claimed row of the org), before the scan.
   turn := ARRAY(SELECT l.org FROM unnest(locked) AS l(org)
                  ORDER BY (SELECT f.recorded_at FROM public.outbox_deliveries f
                             WHERE f.org_id = l.org AND f.status = 'claimed'
-                            ORDER BY f.recorded_at DESC LIMIT 1) ASC NULLS FIRST, l.org);
+                            ORDER BY f.recorded_at DESC NULLS LAST LIMIT 1) ASC NULLS FIRST, l.org);
   FOR cand IN
     SELECT x.id FROM (
       SELECT o.id, o.org_id, o.next_attempt_at,

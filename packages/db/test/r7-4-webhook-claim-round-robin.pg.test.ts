@@ -112,4 +112,31 @@ describePg("R7-4: one org's webhook backlog does not fill every claim (real Post
     expect(firstRound.size).toBe(22);
     expect(big).toHaveLength(21);
   });
+
+  it("the turn's lookup of an org's last claim is one probe of the partial index, with no sort (C14)", async () => {
+    const a = await org("PlanA", 1, at(0));
+    // The function's own subquery, as it is written in claim_due_deliveries_at.
+    const body = await queryRows<{ src: string }>(
+      pgx.admin,
+      sql`select prosrc as src from pg_proc where proname = 'claim_due_deliveries_at'`,
+    );
+    const m = /\(SELECT f\.recorded_at FROM public\.outbox_deliveries f[\s\S]*?LIMIT 1\)/.exec(
+      body[0]?.src ?? "",
+    );
+    expect(m).not.toBeNull();
+    const probe = (m?.[0] ?? "").slice(1, -1).replace("l.org", `'${a.id}'::uuid`);
+    const c = await pgx.adminPool.connect();
+    try {
+      await c.query("begin");
+      await c.query("set local enable_seqscan = off");
+      await c.query("set local enable_bitmapscan = off");
+      const r = await c.query<{ "QUERY PLAN": unknown }>(`explain (format json) ${probe}`);
+      const plan = JSON.stringify(r.rows[0]?.["QUERY PLAN"]);
+      expect(plan).toContain("outbox_deliveries_org_claimed_idx");
+      expect(plan).not.toContain('"Node Type":"Sort"');
+      await c.query("rollback");
+    } finally {
+      c.release();
+    }
+  });
 });
