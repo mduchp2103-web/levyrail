@@ -78,9 +78,10 @@ takes a code without them. **The code of a pending secret (`confirm`) is counted
 (`second_step_confirm:<person id>`, 5 in 15 minutes, no daily cap): it proves only that the app was set
 up and is no guess at the active secret, so a mailbox holder who spent the sign-in allowance cannot
 block a person who signed in with a recovery code from replacing the app. **Tries made inside a
-session** (`setup`, `disable`, `recovery-codes`) count in a bucket of that **session**
-(`second_step_session:<session id>`, 5 in 15 minutes), not in the person's sign-in buckets, so a stolen
-session cannot use up the person's daily allowance.
+session** (`setup`, `disable`, `recovery-codes`) count **per person** in a class of their own,
+`second_step_session:<person id>` (**5 in 15 minutes and 20 a day**), never per session (a client switch
+makes a new session and would give new tries). The sign-in allowance stays apart: the worst a stolen
+session can do is block these settings for the day, not the person's sign-in.
 
 - `POST /v1/auth/second-step/setup`: **with the step off it needs a fresh sign-in: the session's sign-in is at most
   10 minutes old (`signed_in_at`, §2.8, never `created_at`: a client switch makes a new session row and
@@ -152,8 +153,9 @@ session cannot use up the person's daily allowance.
    and an operator reset set `consumed_at` on every live ticket of the person**, so a ticket does not
    come back to life.
 5. `POST /v1/auth/second-step/verify` `{ticket, code}` takes **no session**; the ticket and its
-   cookie are the credential, and it counts in the **same per-address verify bucket** as the link's
-   verify (30 an hour, ADR-005 §2.5), so a sign-in with a second step uses two of them. It is **two
+   cookie are the credential, and it counts **per person and per ticket** (point 7). **It is not counted in the per-address verify bucket
+   (30 an hour) until C-2 (§7 step 6) makes that address the person's own**; after that it counts
+   there too, so a sign-in with a second step uses two of them. It is **two
    database calls**, because the secret is sealed and the code is compared by the API:
    - **(a)** one transaction takes `kind` (`app` or `recovery`), locks the ticket row, checks that it is
      live, has the cookie's hash and has the purpose `verify` (a dead, spent or foreign ticket is `400`
@@ -188,7 +190,8 @@ session cannot use up the person's daily allowance.
      code is `400 invalid_second_step` until the next day; the person uses a recovery code.
    - **5 tries per ticket**, then the ticket is dead (the sixth try on the same ticket is `400`; a sixth
      try on a second ticket is the `429` above). On a session route the ticket's count is replaced by
-     the session's (§2.3).
+     the person's `second_step_session` count (§2.3); call (a) counts the fifth try and call (b) still
+     accepts it.
    - A counter that cannot be written answers `503` and the code is not looked at (the count is made
      in call (a), before the code is compared).
 8. **The odds, with the real numbers.** Three steps are valid at a time, so one try hits with chance
@@ -197,7 +200,7 @@ session cannot use up the person's daily allowance.
    alone would allow 480 tries a day (0.14% a day). The window is fixed, so up to 40 tries can fall
    across midnight UTC. The person gets the mail of §2.3 when
    the cap is reached.
-9. **Recovery codes are limited per ticket (5 tries; on a session route per session) and by the
+9. **Recovery codes are limited per ticket (5 tries; on a session route per person, §2.3) and by the
    general limits, and never by the person's app-code buckets.** They are 60
    random bits each; ten live ones give at most 10 in 2⁶⁰ per try, and **a right recovery code is
    never refused because of other people's wrong app codes**. This is what keeps a person who holds
@@ -436,8 +439,8 @@ secret_hash, code…, required)`, `two_step_reset(person, operator)`, and the ch
 30. **A person who must have the step but has none** gets no session from the sign-in functions of the
     release before, and an old session cannot switch into a requiring client.
 31. With both app-code counters full, a recovery sign-in, `setup` and `confirm` still succeed
-    (`confirm` is counted apart); tries inside a session count in the session's bucket and do not
-    touch the person's.
+    (`confirm` is counted apart); tries inside a session count per person in their own class, **a client switch does not
+    reset them** (five wrong, a switch, a sixth is `429`), and the sign-in with a right code still works.
 32. A recovery code typed with dashes, spaces or lower case, and an app code typed `123 456`, are read
     right and counted as their own kind; `0`, `1` and `8` in a recovery code read as `O`, `I`, `B`.
 33. After a re-seal with only the new key loaded, a TOTP code and a recovery code both work.
@@ -468,6 +471,11 @@ secret_hash, code…, required)`, `two_step_reset(person, operator)`, and the ch
    then live.
 5. Deploy order: database, then API, then web; `require_two_step` stays off in every account until the
    screens are live.
+6. **C-2 (#2841, ADR-005 §13 item 7) is a step before any step is switched on in production:** until the
+   per-address count is the person's real address, no account requires the second step and no person
+   is invited to turn it on. Second-step verify is counted per person and per ticket only (§2.4 point 9).
+7. A second `setup` from elsewhere replaces the pending secret while the person is scanning; the page
+   then says "start again", not "wrong code" (page only).
 
 ## 8. Rejected
 
