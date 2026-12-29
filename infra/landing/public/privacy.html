@@ -106,20 +106,106 @@
             We keep it until you ask us to remove it, or until it is no longer needed for the
             launch. You can withdraw your consent at any time by writing to dev@levyrail.com.
           </li>
+          <li>
+            With your answer we also receive the address of the page you came from. Turnstile sees
+            your IP address for its check.
+          </li>
         </ul>
 
         <h2 id="kept">The product: what is kept, and for how long</h2>
+        <h3>Signing in</h3>
         <ul>
+          <li>
+            You can sign in with a one-time link or a six-digit code sent to your email address, or
+            with your Google or GitHub account. With Google or GitHub, we receive your email address
+            and account id from them. Levyrail never receives or stores a password.
+          </li>
+          <li>
+            A session lasts up to 8 hours. To protect sign-in, we keep a keyed hash of your IP
+            address with each session and sign-in attempt, not the address itself.
+          </li>
           <li>Sessions and the sign-in log are kept for 90 days.</li>
+        </ul>
+
+        <h3>Your workspace</h3>
+        <ul>
+          <li>
+            What your agents send us (the action, its text, its cost, the ids you choose and the
+            result they report) and what Levyrail reads to check a result (the evidence) are kept
+            with your receipts.
+          </li>
           <li>
             Receipts and the ledger are kept under the ledger rules: they are the record of what
-            happened, so they are not deleted by the calendar.
-          </li>
-          <li>
-            Sign-in uses your email address and a one-time link. Levyrail keeps the address and does
-            not store a password.
+            happened, so they are not deleted by the calendar. They are deleted or redacted when you
+            ask us to delete your account (below).
           </li>
         </ul>
+
+        <h3>People you bring in</h3>
+        <ul>
+          <li>
+            <strong>Your clients.</strong> If you ask a client to confirm a receipt, we send them
+            one email with a link and keep their address with that request. Today the address is
+            kept until your account is deleted; a client can also ask us to delete it by writing to
+            dev@levyrail.com.
+          </li>
+          <li>
+            <strong>Chat.</strong> If you connect Slack, Telegram, Discord or Microsoft Teams, we
+            keep the chat id and name of each person who links an account, and we send approval
+            requests and alerts to the channels you choose. A message holds the action&#x27;s
+            summary (at most 300 characters), not your full content.
+          </li>
+        </ul>
+
+        <h3 id="processors">Services that receive data from us</h3>
+        <p>Each receives only what its task needs.</p>
+        <ul>
+          <li>
+            <strong>Render</strong> (Frankfurt, Germany): hosts the app, the API and the database.
+          </li>
+          <li>
+            <strong>[MAINTAINER: the backup store and its region]</strong>: encrypted copies of the
+            database. Daily copies expire after 14 days, weekly copies after 8 weeks. A copy is
+            never edited, so data you delete leaves the backups only when the last copy holding it
+            expires.
+          </li>
+          <li>
+            <strong>Resend:</strong> sends our emails (sign-in, reports, client confirmations,
+            alerts). Resend keeps a log of sent emails for its own period.
+          </li>
+          <li>
+            <strong>Cloudflare:</strong> serves this website, runs Turnstile on our forms and counts
+            visits without cookies.
+          </li>
+          <li><strong>Google, GitHub:</strong> only if you sign in with them.</li>
+          <li>
+            <strong>Slack, Telegram, Discord, Microsoft Teams:</strong> only if you connect them.
+          </li>
+          <li>
+            <strong>Notion and other tools you connect:</strong> Levyrail reads from them with the
+            access you grant, to check a result.
+          </li>
+          <li>
+            <strong>The European Commission&#x27;s VIES service:</strong> only when your agent gives
+            a VAT number, to check that number.
+          </li>
+          <li>
+            <strong>Public networks:</strong> a fingerprint of each day&#x27;s signed receipts may
+            be written to a public blockchain, and a time stamp may be asked for that fingerprint.
+            Only the fingerprint leaves us, never the content of a receipt.
+          </li>
+        </ul>
+        <p>We do not sell your data, and no content of yours is sent to an AI model provider.</p>
+
+        <h2 id="reserve">Reserving a place for a paid plan</h2>
+        <p>
+          If you reserve a place, we keep your email address, the plan you chose and your number of
+          clients for up to 12 months, to ask you to confirm the address and then to write to you
+          once about that plan. Nothing is charged and nothing is promised. We store no IP address
+          with it. The form uses Cloudflare Turnstile, and emails go through Resend. You can ask us
+          to delete it at any time by writing to dev@levyrail.com; backups keep a deleted entry
+          until they expire, at most 8 weeks later.
+        </p>
 
         <h2 id="rights">Your rights and deleting your data</h2>
         <p>
@@ -127,6 +213,14 @@
           <a href="mailto:dev@levyrail.com">dev@levyrail.com</a> from the address concerned.
           Requests are handled by hand. You can also complain to the Polish data protection
           authority (UODO).
+        </p>
+        <p>
+          At launch, deletion is on request. We close the account and delete or redact its personal
+          data and content. Ids you or your agents chose (order, page or message ids), hashes, cost
+          amounts and a record of the request are kept, so receipts stay consistent. Backups are not
+          edited: deleted data leaves them when the last copy holding it expires, at most 8 weeks
+          later. Copies already sent to others (an email in a client&#x27;s inbox, a chat message)
+          are outside our reach.
         </p>
       </div>
     </main>
