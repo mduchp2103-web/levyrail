@@ -16,7 +16,7 @@ CREATE OR REPLACE FUNCTION erasure_tombstone(p_kind text, p_old jsonb, p_id text
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT CASE p_kind
     WHEN 'id' THEN to_jsonb('erased:' || p_id)
-    -- 0205: a person's key keeps its user:<user id>: prefix (42 characters), nothing else.
+    -- 0206: a person's key keeps its user:<user id>: prefix (42 characters), nothing else.
     WHEN 'key' THEN to_jsonb(CASE WHEN (p_old #>> '{}') ~ '^user:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:'
                                   THEN left(p_old #>> '{}', 42) ELSE '' END || 'erased:' || p_id)
     WHEN 'url' THEN to_jsonb('https://erased.invalid/' || p_id)
@@ -52,7 +52,7 @@ BEGIN
   END IF;
   row_json := to_jsonb(NEW);
   FOR i IN 1 .. TG_NARGS - 1 LOOP
-    -- 0205: an argument col=kind takes that tombstone of the row (erasure_tombstone), not the
+    -- 0206: an argument col=kind takes that tombstone of the row (erasure_tombstone), not the
     -- plain one, for a column whose value is unique or checked.
     col := split_part(TG_ARGV[i], '=', 1);
     kind := nullif(split_part(TG_ARGV[i], '=', 2), '');
@@ -103,7 +103,7 @@ BEGIN
     END IF;
     RETURN NEW;
   END IF;
-  -- 0205 (R6PD-2): the erasure of an erased org's key, and nothing else.
+  -- 0206 (R6PD-2): the erasure of an erased org's key, and nothing else.
   IF TG_OP = 'UPDATE' AND current_setting('levyrail.erasure', true) = 'on'
      AND EXISTS (SELECT 1 FROM public.org_content_erasures e WHERE e.org_id = OLD.org_id)
      AND (to_jsonb(NEW) - 'idempotency_key') = (to_jsonb(OLD) - 'idempotency_key')
@@ -125,7 +125,7 @@ $$;
 CREATE OR REPLACE FUNCTION guard_execution_tokens() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
-  -- 0205 (R6PD-2): the erasure of an erased org's key, and nothing else.
+  -- 0206 (R6PD-2): the erasure of an erased org's key, and nothing else.
   IF TG_OP = 'UPDATE' AND current_setting('levyrail.erasure', true) = 'on'
      AND EXISTS (SELECT 1 FROM public.org_content_erasures e WHERE e.org_id = OLD.org_id)
      AND (to_jsonb(NEW) - 'idempotency_key') = (to_jsonb(OLD) - 'idempotency_key')
@@ -210,7 +210,7 @@ BEGIN
      AND NEW.external IS NOT DISTINCT FROM (CASE WHEN OLD.external IS NULL THEN NULL ELSE '{"erased":true}'::jsonb END) THEN
     RETURN NEW;
   END IF;
-  -- 0205 (R6PD-2): the caller's key of an erased org becomes its tombstone, and nothing else.
+  -- 0206 (R6PD-2): the caller's key of an erased org becomes its tombstone, and nothing else.
   IF current_setting('levyrail.erasure', true) = 'on'
      AND EXISTS (SELECT 1 FROM public.org_content_erasures e WHERE e.org_id = OLD.org_id)
      AND OLD.idempotency_key IS NOT NULL
@@ -410,7 +410,7 @@ BEGIN
     VALUES (req, p_person, p_orgs, encode(sha256(convert_to(mail, 'UTF8')), 'hex'), p_by, p_reason, p_counts);
   INSERT INTO public.org_content_erasures (org_id, erased_at, erasure_request_id)
     SELECT x, at, req FROM unnest(p_orgs) AS x ORDER BY x;
-  -- 0205 (R6PD-2): the caller's keys in the tables with their own guards, before the catalog
+  -- 0206 (R6PD-2): the caller's keys in the tables with their own guards, before the catalog
   -- (it takes the stored keys that look like a tombstone first, workflows' too).
   FOR r IN SELECT t.tbl, sum(t.rows)::bigint AS rows
              FROM unnest(p_orgs) AS x, LATERAL public.erasure_redact_keys(x) AS t GROUP BY t.tbl ORDER BY t.tbl LOOP
