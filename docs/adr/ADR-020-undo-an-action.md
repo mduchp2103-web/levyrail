@@ -698,11 +698,12 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
    new signed schema. `levyrail.signed_receipt.v2` stays as it is.
 2. **The public receipt** (`PublicReceiptV1`, spec §6.6) gains one unsigned, optional field,
    `undone`:
-   - `null`, or `{ "at": <RFC 3339, OutRfc3339> }`: the `occurred_at` of the undo's event that
-     recorded its verification as `VERIFIED`;
+   - `null`, or `{ "at": <RFC 3339> }` (`OutRfc3339` in the contract): the `occurred_at` of the
+     undo's event that recorded its verification as `VERIFIED`;
    - generic: on the public receipt of every action type, `host_private` included; always `null`
-     on an undo's own public receipt; not part of the public evidence pack (spec §6.6i), which
-     carries only signed bodies;
+     on an undo's own public receipt; not part of the public evidence pack (spec §6.6i), which is
+     built from stored rows and stored signatures only, and whose `summary.pdf` does not mention
+     the undo;
    - read at request time, under the same rule as `undone_by` (§2.7): only an undo whose
      verification is `VERIFIED` (rule 6);
    - it names no undo id, no person, no reason and no target. It is a verification time, not an
