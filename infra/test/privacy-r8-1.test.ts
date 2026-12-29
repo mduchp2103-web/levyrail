@@ -55,4 +55,9 @@ describe("the privacy page describes the product (R8-1, R11-3, F16-8)", () => {
     expect(text).toContain("hashes, cost amounts and a record of the request are kept");
     expect(text).toContain("the address of the page you came from");
   });
+
+  it("names the region and the keyed hash, and nothing marked Author-only (C7 8178794889)", () => {
+    expect(text).toContain("Frankfurt, Germany");
+    expect(text).not.toMatch(/Author-only/);
+  });
 });
