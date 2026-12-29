@@ -81,6 +81,11 @@ describe("the owner page's login: configuration (ADR-005 §18)", () => {
     expect(c.ownerReadRuntimeRole).toBe("levyrail_owner_read_runtime");
     expect(c.ownerReadRuntimePassword).toBe(PASSWORD);
   });
+  it("the group itself is no login of another pool", () => {
+    expect(refusal({ LEVYRAIL_RUNTIME_ROLE: "levyrail_owner_read" })).toMatch(
+      /LEVYRAIL_RUNTIME_ROLE is not a valid role name/,
+    );
+  });
   it("refuses a bad name or password and one that another login has, and never prints a value", () => {
     const bad: [Record<string, string>, RegExp][] = [
       [{ [VARIABLE]: "canary-short" }, /OWNER_READ_RUNTIME_ROLE_PASSWORD must be 24 to 256/],
@@ -172,6 +177,11 @@ describe.skipIf(admin === undefined)("the owner page's login (real PostgreSQL)",
     ["the group may pass its right on", "grant execute on function public.owner_totals() to levyrail_owner_read with grant option", "revoke grant option for execute on function public.owner_totals() from levyrail_owner_read", /levyrail_owner_read holds a privilege with grant option/],
     ["the group may create objects", "grant create on schema public to levyrail_owner_read", "revoke create on schema public from levyrail_owner_read", /levyrail_owner_read can create objects in schema public/],
     ["the group may make temporary objects", `grant temporary on database ${dbName} to levyrail_owner_read`, `revoke temporary on database ${dbName} from levyrail_owner_read`, /levyrail_owner_read can create temporary objects/],
+    // The group is cluster-wide: this setting is for this database only, so no other test sees it.
+    ["the group is not the plain group", `alter role levyrail_owner_read in database ${dbName} set work_mem = '8MB'`, `alter role levyrail_owner_read in database ${dbName} reset work_mem`, /role levyrail_owner_read has role settings/],
+    ["a limit of the login is longer", `alter role ${login} set transaction_timeout = '61s'`, `alter role ${login} set transaction_timeout = '60s'`, /owner-read runtime role .* must have transaction_timeout=60s for all databases/],
+    ["a limit of the login is gone", `alter role ${login} reset idle_in_transaction_session_timeout`, `alter role ${login} set idle_in_transaction_session_timeout = '15s'`, /owner-read runtime role .* must have idle_in_transaction_session_timeout=15s for all databases/],
+    ["the group may read a large object", "select lo_create(720725); grant select on large object 720725 to levyrail_owner_read", "select lo_unlink(720725)", /levyrail_owner_read has privileges on large object 720725/],
     ["everyone may read the totals", "grant execute on function public.owner_totals() to public", "revoke execute on function public.owner_totals() from public", /PUBLIC can execute public\.owner_totals\(\)/],
   ]; // prettier-ignore
   it.each(broken)(
