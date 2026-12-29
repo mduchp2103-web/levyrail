@@ -25,12 +25,15 @@ import {
 import { auditSessionSecret, personSession } from "./person-session-fixture.js";
 
 describePg("public receipt revocation and account erasure", () => {
-  const fixture = useApiFixture({ persons: false });
+  const fixture = useApiFixture();
 
   it("withdraws a link immediately, rotates it, then erases only the selected tenant's public receipt", async () => {
     const f = fixture();
     await delegatedWorld(f);
-    const people = { A: await personSession(f.pg, f.A.org), B: await personSession(f.pg, f.B.org) };
+    const people = {
+      A: await personSession(f.pg, f.A.org, f.A.user),
+      B: await personSession(f.pg, f.B.org, f.B.user),
+    };
     const app = createApp({ db: f.pg.app, session: { sessionSecret: auditSessionSecret } });
     const target = "https://shop.example.com/fixture-private-object";
     const summary = "fixture-secret <audit@example.test>";
