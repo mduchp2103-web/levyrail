@@ -337,9 +337,12 @@ the version, and the click confirms that one.
     argument, returns a new outcome word and the current version (every refusal returns `NULL` for
     it today), and its TypeScript wrapper's list of refusals and its result type change. As a new
     signature it has its own `REVOKE ALL … FROM PUBLIC` and `GRANT EXECUTE` to the API role, as the
-    present one does (it is `SECURITY DEFINER`). The present form stays for as long as a running
-    API instance can still call it, so that a deploy never has a moment with no function for an
-    old instance; a later migration drops it.
+    present one does (it is `SECURITY DEFINER`). The new argument has **no `DEFAULT`**: with one, an
+    old instance's four-argument call would match both forms and could be refused as not unique.
+    The wrapper always passes it, `NULL` when the field is absent. The present form stays for as
+    long as a running API instance can still call it, and becomes a call of the new form with
+    `NULL`, so there are not two copies of the body; a later migration drops it. A test proves that
+    the four-argument call still works after the migration.
   - **The contract and the spec** (C3). The closed lists take the new code: `PROBLEMS`,
     `problem.json` and the strict `Problem` schema, with `current_receipt_version` allowed only on
     this code, as `required_role` is on its own; the spec's problem table (§6.6j) gets the row, and
@@ -347,9 +350,14 @@ the version, and the click confirms that one.
     the exact list of codes, so extending it is an edit of a merged test (rule 9) and needs its
     approval first.
   - **The route** (C2) passes the field through. **The dashboard** (C5 and C8) sends the version it
-    shows, and after the `409` reloads and sends nothing until a new click.
+    shows, and after the `409` reloads and sends nothing until a new click. With no signed version
+    on the screen it offers no confirm button, so it never omits the field.
+  - **The order of the roll-out:** the function, then the contract and the route, then the
+    dashboard, and the dashboard only once the API that accepts the field is live: the request is
+    strict today, so a dashboard that sends the field to an older API gets `400 validation_failed`
+    on every confirmation. A roll-back of the API needs the dashboard rolled back first.
 - Needs maintainer approval. Proposed text: the field stays optional in this version; it can be
-  made required only after a release in which every client that Levyrail itself ships sends it.
+  made required only after a release in which the dashboard sends it.
 
 **The client's address.** `confirmation_email`, one per client org, in a table of its own
 (`client_confirmation_emails`, amended 25/12/2026) with the code's HMAC. The app role cannot read
@@ -991,8 +999,9 @@ audience)`.
         `1` it confirms;
       - the order: an active agency confirmation of 2 and the receipt at 3, a request naming 2, is
         `409 already_confirmed`; a receipt that is not confirmable, with a stale version, is
-        `409 not_confirmable`; after nine recorded confirmations of version 3, a request naming 2
-        is `409 receipt_version_changed`, not `429`;
+        `409 not_confirmable`; after ten recorded confirmations of version 3, each withdrawn, a
+        request naming 2 is `409 receipt_version_changed` and one naming 3 is
+        `429 rate_limited`;
       - the roles: a `viewer` who names a stale version gets `403 insufficient_role`, and an
         `approver` with no row in the account org gets `403 not_agency_member`, not the `409`;
       - client org B's receipt named from a session of client org A, once with its right version
@@ -1002,8 +1011,9 @@ audience)`.
         nothing; the field together with `withdraws` is `400 validation_failed`;
       - an agency confirmation of version 2 is withdrawn once the receipt is at version 3, and the
         withdrawal is recorded;
-      - after nine recorded confirmations of a version, eleven refused calls leave the tenth
-        possible, and the call after the tenth is `429 rate_limited` (the refused count toward no
+      - after nine recorded confirmations of a version, each withdrawn, eleven calls naming
+        another version are `409 receipt_version_changed`; the tenth confirmation is then recorded,
+        and once it is withdrawn the next is `429 rate_limited` (the refused calls count toward no
         limit);
       - the dashboard, after a `409 receipt_version_changed`, reloads the receipt and sends no
         second `POST` until the person clicks again, and the version it sends is the one of the
