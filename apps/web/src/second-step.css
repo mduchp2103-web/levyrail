@@ -23,11 +23,13 @@
 }
 .second-step-key code {
   white-space: normal;
+  overflow-wrap: anywhere;
 }
 /* No numbers: the codes are used in any order, and the markers collided at 320 px (C12). */
 .second-step-code-list {
   display: grid;
-  grid-template-columns: repeat(2, max-content);
+  /* Two columns where they fit; one at 320 px, where two stuck out by 6 to 8 px (C14). */
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
   gap: var(--lr-space-2) var(--lr-space-4);
   margin: 0 0 var(--lr-space-4);
   padding: 0;

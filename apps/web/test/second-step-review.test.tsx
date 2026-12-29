@@ -95,7 +95,7 @@ describe.each(PEOPLE)("$name, the settings card", (p) => {
     open("Turn off");
     press("Code to turn two-step sign-in off", "123456", "Turn off two-step sign-in");
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "Too many requests for now. Try again in 10 min.",
+      "Too many tries. Wait 10 minutes, then try again.",
     );
   });
 

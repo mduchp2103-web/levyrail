@@ -54,7 +54,9 @@ const BASE32 = /^[A-Z2-7]+$/;
 export function readCode(raw: string): { kind: "app" | "recovery"; code: string } | null {
   const plain = raw.replace(/[\s-]/g, "");
   if (/^\d{6}$/.test(plain)) return { kind: "app", code: plain };
-  const upper = plain.toUpperCase();
+  // Base 32 has no 0, 1 or 8: in a recovery code they are the letters they look like (ADR-041
+  // §2.4 point 5).
+  const upper = plain.toUpperCase().replace(/0/g, "O").replace(/1/g, "I").replace(/8/g, "B");
   if (upper.length === 12 && BASE32.test(upper)) return { kind: "recovery", code: upper };
   return null;
 }

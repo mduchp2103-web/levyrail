@@ -73,8 +73,18 @@ export interface Refusal {
   readonly waitSeconds?: number;
 }
 
-export const WRONG_CODE =
-  "That code is not right. Check that your phone sets its time automatically, then try again.";
+export const WRONG_CODE = "That code is not right. Try again.";
+
+/** C9's line for a 429: whole minutes, rounded up; "1 minute" for one. */
+export function waitLine(seconds: number | undefined): string {
+  if (seconds === undefined || seconds <= 0)
+    return "Too many tries. Wait a few minutes, then try again.";
+  const n = Math.ceil(seconds / 60);
+  return `Too many tries. Wait ${n === 1 ? "1 minute" : `${String(n)} minutes`}, then try again.`;
+}
+
+/** Sessions too old to change the step (ADR-041 §2.3: only within minutes of a sign-in). */
+export const SIGN_IN_AGAIN = "Sign in again to turn this on.";
 
 /**
  * A failed call, in words. A wrong code is the person's to retry; a `429` says how long to wait;
@@ -89,10 +99,12 @@ function why(
   if (code === "invalid_second_step") return { text: WRONG_CODE };
   if (code === "second_step_required")
     return { text: "Your account requires two-step sign-in, so it cannot be turned off." };
-  const limited = rateLimitedLine(err);
-  if (limited !== null) {
+  if (code === "sign_in_again") return { text: SIGN_IN_AGAIN };
+  if (rateLimitedLine(err) !== null) {
     const s = err instanceof ApiProblem ? err.problem.retryAfterSeconds : undefined;
-    return s !== undefined && s > 0 ? { text: limited, waitSeconds: s } : { text: limited };
+    return s !== undefined && s > 0
+      ? { text: waitLine(s), waitSeconds: s }
+      : { text: waitLine(undefined) };
   }
   if (isDefiniteRefusal(err)) return { text: "That did not work. Nothing was changed. Try again." };
   return { text: lost };
@@ -196,8 +208,13 @@ function CodeForm({
 }
 
 /** The words when a ticket can no longer finish a sign-in. */
-export const TICKET_DEAD =
-  "This sign-in can no longer be finished: it is too old, had too many wrong codes, or a newer sign-in replaced it. Sign in again.";
+export const TICKET_DEAD = "This sign-in has expired. Sign in again.";
+
+/** A lost answer while signing in: it may have worked, so a retry could only say "not right". */
+export const SIGN_IN_LOST = "We could not tell if that worked. Sign in again.";
+
+/** A refused setup start: nothing is stored before `confirm` (C9 S3). */
+export const SETUP_FAILED = "Could not start the setup. Nothing was changed. Try again.";
 
 /** The question before leaving while recovery codes are on the page. */
 export const CODES_LEAVE_QUESTION =
@@ -240,6 +257,12 @@ export function codesText(codes: readonly string[]): string {
   return `Levyrail recovery codes. Each signs you in once.\n\n${codes.join("\n")}\n`;
 }
 
+const askBeforeLeaving = (question: string) => window.confirm(question);
+const saveCodes = (text: string) => {
+  saveFile(new Blob([text], { type: "text/plain" }), "levyrail-recovery-codes.txt");
+};
+const copyText = (text: string) => navigator.clipboard.writeText(text);
+
 /**
  * The ten recovery codes, shown once: they go away only when the person says they are kept, and
  * leaving the page before that asks first (as a new API key does). Copy and download keep them
@@ -248,11 +271,9 @@ export function codesText(codes: readonly string[]): string {
 export function RecoveryCodesOnce({
   codes,
   onKept,
-  confirmLeave = (question: string) => window.confirm(question),
-  save = (text: string) => {
-    saveFile(new Blob([text], { type: "text/plain" }), "levyrail-recovery-codes.txt");
-  },
-  copy = (text: string) => navigator.clipboard.writeText(text),
+  confirmLeave = askBeforeLeaving,
+  save = saveCodes,
+  copy = copyText,
 }: {
   codes: readonly string[];
   onKept: () => void;
@@ -262,8 +283,11 @@ export function RecoveryCodesOnce({
 }) {
   const title = useRef<HTMLHeadingElement>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  // Focus once, when the codes appear; never again at a parent's render.
   useEffect(() => {
     title.current?.focus();
+  }, []);
+  useEffect(() => {
     setLeaveCheck(() => confirmLeave(CODES_LEAVE_QUESTION));
     const onUnload = (e: BeforeUnloadEvent) => {
       e.preventDefault();
@@ -365,7 +389,19 @@ type Card =
 type OnAction = "phone" | "codes" | "off";
 
 /** The settings card: on or off, turn on with the QR, a new phone, new recovery codes, turn off. */
-export function SecondStepCard({ api }: { api: SecondStepApi }) {
+export function SecondStepCard({
+  api,
+  replaceWithoutCodeUntil,
+  now = Date.now,
+}: {
+  api: SecondStepApi;
+  /**
+   * The end (ms) of the 15 minutes after a recovery-code sign-in (ADR-041 §2.3), when a new phone
+   * needs no code; from the session once it says how it was made.
+   */
+  replaceWithoutCodeUntil?: number | undefined;
+  now?: () => number;
+}) {
   const [card, setCard] = useState<Card>({ kind: "loading" });
   const [open, setOpen] = useState<OnAction | null>(null);
   const [starting, setStarting] = useState(false);
@@ -389,6 +425,10 @@ export function SecondStepCard({ api }: { api: SecondStepApi }) {
     void read();
     // One read per api (`read` is new on every render and only reads).
   }, [api]);
+  // One action at a time: an answer for an action the person has since left does nothing.
+  const action = useRef(0);
+  const begin = () => ++action.current;
+  const current = (mine: number) => mine === action.current && !holding.current;
   const show = (next: Card) => {
     holding.current = next.kind === "setup" || next.kind === "codes";
     setOpen(null);
@@ -418,7 +458,7 @@ export function SecondStepCard({ api }: { api: SecondStepApi }) {
       },
       (err: unknown) => {
         setStarting(false);
-        setStartFailed(why(err, "Could not start the setup. Try again.").text);
+        setStartFailed(problemCode(err) === "sign_in_again" ? SIGN_IN_AGAIN : SETUP_FAILED);
       },
     );
   };
@@ -443,8 +483,8 @@ export function SecondStepCard({ api }: { api: SecondStepApi }) {
             <Badge>Off</Badge>
           </p>
           <p>
-            After you sign in, with the email link, a code, Google or GitHub, Levyrail also asks for
-            a code from an authenticator app on your phone.
+            After you sign in, with an email link or code, Google or GitHub, Levyrail also asks for
+            a six-digit code from an authenticator app on your phone.
           </p>
           <Button variant="primary" loading={starting} onClick={turnOn}>
             Turn on
@@ -462,7 +502,10 @@ export function SecondStepCard({ api }: { api: SecondStepApi }) {
               show({ kind: "codes", codes: recovery_codes });
               return null;
             } catch (err) {
-              return why(err);
+              return why(
+                err,
+                "We could not tell whether it was turned on. Reload the page, then make new recovery codes.",
+              );
             }
           }}
         />
@@ -512,30 +555,65 @@ export function SecondStepCard({ api }: { api: SecondStepApi }) {
               Turn off
             </Button>
           </div>
-          {open === "phone" && (
-            <CodeForm
-              label="Code from your current app"
-              action="Continue"
-              kinds="both"
-              onCode={async (code) => {
-                try {
-                  show({ kind: "setup", setup: await api.setup(code) });
-                  return null;
-                } catch (err) {
-                  return why(err);
-                }
-              }}
-            />
-          )}
+          {open === "phone" &&
+            replaceWithoutCodeUntil !== undefined &&
+            now() < replaceWithoutCodeUntil && (
+              <>
+                <p>
+                  You signed in with a recovery code: no code is needed to set up a new phone now.
+                </p>
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    const mine = begin();
+                    api.setup().then(
+                      (setup) => {
+                        if (current(mine)) show({ kind: "setup", setup });
+                      },
+                      (err: unknown) => {
+                        if (current(mine))
+                          setStartFailed(
+                            problemCode(err) === "sign_in_again" ? SIGN_IN_AGAIN : SETUP_FAILED,
+                          );
+                      },
+                    );
+                  }}
+                >
+                  Set up the new phone
+                </Button>
+                {startFailed !== null && <p role="alert">{startFailed}</p>}
+              </>
+            )}
+          {open === "phone" &&
+            !(replaceWithoutCodeUntil !== undefined && now() < replaceWithoutCodeUntil) && (
+              <CodeForm
+                label="Code from your current app"
+                action="Continue"
+                kinds="both"
+                onCode={async (code) => {
+                  const mine = begin();
+                  try {
+                    const setup = await api.setup(code);
+                    if (current(mine)) show({ kind: "setup", setup });
+                    return null;
+                  } catch (err) {
+                    return why(err);
+                  }
+                }}
+              />
+            )}
           {open === "codes" && (
             <CodeForm
               label="Code to make new recovery codes"
               action="Make new codes"
               kinds="both"
               onCode={async (code) => {
+                const mine = begin();
                 try {
                   const { recovery_codes } = await api.newRecoveryCodes(code);
-                  show({ kind: "codes", codes: recovery_codes });
+                  // New codes are shown even if the person moved on: the old set is void.
+                  if (mine === action.current || !holding.current)
+                    show({ kind: "codes", codes: recovery_codes });
                   return null;
                 } catch (err) {
                   // The new set may exist and the old one be void: say so, never "nothing changed".
@@ -553,6 +631,7 @@ export function SecondStepCard({ api }: { api: SecondStepApi }) {
               action="Turn off two-step sign-in"
               kinds="both"
               onCode={async (code) => {
+                begin();
                 try {
                   await api.disable(code);
                   show({ kind: "loading" });
@@ -579,7 +658,18 @@ export function SecondStepCard({ api }: { api: SecondStepApi }) {
  * The field opens on the app's six digits and switches to a recovery code. An answer that comes
  * after the person left the step signs nobody in.
  */
-export function SecondStepPrompt({
+export function SecondStepPrompt(props: {
+  api: SecondStepSignInApi;
+  ticket: string;
+  onSignedIn: () => void;
+  onRestart: () => void;
+  now?: () => number;
+}) {
+  // A new ticket on the same mount is a new sign-in: fresh life, and no late answer of the old.
+  return <PromptFor key={props.ticket} {...props} />;
+}
+
+function PromptFor({
   api,
   ticket,
   onSignedIn,
@@ -619,7 +709,7 @@ export function SecondStepPrompt({
                 return null;
               } catch (err) {
                 if (problemCode(err) === "invalid_second_step" && life.refused()) return null;
-                return why(err, "Could not reach Levyrail. Try again.");
+                return why(err, SIGN_IN_LOST);
               }
             }}
           />
@@ -642,7 +732,17 @@ type Enrol =
  * `second_step: "setup"` and a setup ticket (memory only, 15 minutes). The session exists only
  * once `confirm` succeeds; the person sees the recovery codes before going on.
  */
-export function SecondStepEnrol({
+export function SecondStepEnrol(props: {
+  api: SecondStepEnrolApi;
+  ticket: string;
+  onSignedIn: () => void;
+  onRestart: () => void;
+  now?: () => number;
+}) {
+  return <EnrolFor key={props.ticket} {...props} />;
+}
+
+function EnrolFor({
   api,
   ticket,
   onSignedIn,
@@ -658,9 +758,12 @@ export function SecondStepEnrol({
   const [step, setStep] = useState<Enrol>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
   const life = useTicketLife(15, now);
+  // The api in a ref: a new api object must not run `setup` again and replace codes on screen.
+  const apiRef = useRef(api);
+  apiRef.current = api;
   useEffect(() => {
     let live = true;
-    api.setup(ticket).then(
+    apiRef.current.setup(ticket).then(
       (setup) => {
         if (live) setStep({ kind: "scan", setup });
       },
@@ -668,13 +771,13 @@ export function SecondStepEnrol({
         if (!live) return;
         // Only the API's refusal of the ticket means it is dead; anything else may pass.
         if (problemCode(err) === "invalid_second_step") setStep({ kind: "dead" });
-        else setStep({ kind: "failed", why: why(err, "Could not reach Levyrail.").text });
+        else setStep({ kind: "failed", why: SETUP_FAILED });
       },
     );
     return () => {
       live = false;
     };
-  }, [api, ticket, attempt]);
+  }, [ticket, attempt]);
   const dead = step.kind === "dead" || (step.kind === "scan" && life.dead);
   return (
     <section className="v3-card second-step" aria-labelledby="second-step-enrol-title">
@@ -704,7 +807,7 @@ export function SecondStepEnrol({
                 return null;
               } catch (err) {
                 if (problemCode(err) === "invalid_second_step" && life.refused()) return null;
-                return why(err, "Could not reach Levyrail. Try again.");
+                return why(err, SIGN_IN_LOST);
               }
             }}
           />

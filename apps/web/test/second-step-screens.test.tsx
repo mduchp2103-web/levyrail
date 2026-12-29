@@ -67,7 +67,9 @@ describe("readCode", () => {
     ["aaaa-bbbb-cccc", { kind: "recovery", code: "AAAABBBBCCCC" }],
     ["AAAA BBBB CCCC", { kind: "recovery", code: "AAAABBBBCCCC" }],
     ["12345", null],
-    ["AAAABBBBCCC1", null],
+    ["AAAABBBBCCC1", { kind: "recovery", code: "AAAABBBBCCCI" }],
+    ["ab0d-efgh-2381", { kind: "recovery", code: "ABODEFGH23BI" }],
+    ["AAAABBBBCCC9", null],
     ["AAAABBBBCCCCD", null],
   ])("%j", (raw, want) => {
     expect(readCode(raw)).toEqual(want);
@@ -228,7 +230,7 @@ describe.each(PEOPLE)("$name's code step at sign-in", (p) => {
     fireEvent.change(field(), { target: { value: "333333" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "Too many requests for now. Try again shortly.",
+      "Too many tries. Wait a few minutes, then try again.",
     );
     expect(field()).toBeTruthy();
   });
