@@ -14,7 +14,10 @@ export type ConfirmationReceiptKind = "action" | "verification";
 export const CONFIRMATIONS_PER_VERSION_PER_DAY = 10;
 export const CONFIRMATIONS_PER_ORG_PER_DAY = 1000;
 
-/** Why an agency's confirmation or withdrawal was refused, in the order of ADR-034 §3.2. */
+/**
+ * Why an agency's confirmation or withdrawal was refused, in the order of ADR-034 §3.2. Before
+ * `rate_limited` comes {@link AgencyVersionChanged}, which has the current version with it.
+ */
 export const AGENCY_CONFIRMATION_REFUSALS = [
   "insufficient_role",
   "not_agency_member",
@@ -121,7 +124,10 @@ export async function confirmReceiptAsAgency(
   return r;
 }
 
-/** The same for the version the person saw: another version now is a refusal, never a row of it. */
+/**
+ * The same for the version the person saw: another version now is a refusal, never a row of it. The
+ * caller has checked that it is an integer from 1 to 2147483647; another number is an error here.
+ */
 export async function confirmSeenReceiptAsAgency(
   tx: Db,
   i: AgencyConfirmation & { readonly receiptVersion: number },

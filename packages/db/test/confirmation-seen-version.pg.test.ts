@@ -1,5 +1,6 @@
 // REAL POSTGRES, F4-8 (ADR-034 §3.2, proposed amendment): the agency's confirmation names the version
 // the person saw. Two agencies, each with a client org and its own site; both kinds of receipt.
+import { createHash, randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { confirmReceiptAsAgency, confirmSeenReceiptAsAgency, withOrg } from "../src/index.js";
@@ -108,6 +109,49 @@ describePg("the agency confirms the version it saw (real Postgres)", () => {
     } finally {
       c.release();
     }
+  });
+
+  it("a later version signed while the confirmation waits for the receipt: the refusal, not the later one", async () => {
+    const x = await w.action(A);
+    const before = await written();
+    const c = await pgx.adminPool.connect();
+    try {
+      await c.query("begin");
+      await c.query("select confirmation_lock($1)", [x]);
+      const waiting = seen(A, a, "action", x, 1);
+      await new Promise((r) => setTimeout(r, 300));
+      await w.signAction(A, x, 2);
+      await c.query("commit");
+      expect(await waiting).toEqual(changed(2));
+    } finally {
+      c.release();
+    }
+    expect(await written()).toEqual(before);
+  });
+
+  it("the same version signed again under another key is still the version seen, with the same hash", async () => {
+    const x = await w.action(A);
+    await w.signAction(A, x, 2);
+    const key = randomBytes(32);
+    const kid = `lr-202612-${createHash("sha256").update(key).digest("hex").slice(0, 8)}`;
+    await w.raw(sql`insert into receipt_signing_keys
+      select (jsonb_populate_record(k, jsonb_build_object('kid', ${kid}::text,
+                'public_key', ${`\\x${key.toString("hex")}`}::text))).*
+        from receipt_signing_keys k where k.kid = ${w.kid}`);
+    await w.raw(sql`insert into receipt_signatures
+      select (jsonb_populate_record(s, jsonb_build_object('id', gen_random_uuid(), 'kid', ${kid}::text,
+                'signed_at', now() + interval '1 second'))).*
+        from receipt_signatures s where s.action_id = ${x}::uuid and s.receipt_version = 2`);
+    const id = idOf(await seen(A, a, "action", x, 2));
+    expect(
+      await queryRows(
+        pgx.admin,
+        sql`select c.receipt_version as v, count(*)::int as signed, bool_and(s.payload_sha256 = c.receipt_payload_sha256) as same
+              from receipt_confirmations c
+              join receipt_signatures s on s.action_id = c.action_id and s.receipt_version = c.receipt_version
+             where c.id = ${id}::uuid group by 1`,
+      ),
+    ).toEqual([{ v: 2, signed: 2, same: true }]);
   });
 
   it("the order: a refusal that does not depend on the version comes first, the day's count after it", async () => {

@@ -16,15 +16,15 @@ DECLARE
   a public.receipt_confirmations%ROWTYPE;
   c public.receipt_confirmations%ROWTYPE;
 BEGIN
-  IF p_version IS NOT NULL AND (p_version < 1 OR p_withdraws IS NOT NULL) THEN
-    RAISE EXCEPTION 'a version is 1 or more, and never of a withdrawal' USING ERRCODE = '22023';
-  END IF;
   PERFORM public.confirmation_enter(o, p_receipt);
   PERFORM public.confirmation_agency_hold(o, p_user);
   who := public.confirmation_agency_person(o, p_user, 'approver');
   IF who <> 'ok' THEN
     RETURN QUERY SELECT who, NULL::uuid, NULL::integer, NULL::timestamptz, NULL::integer;
     RETURN;
+  END IF;
+  IF p_version IS NOT NULL AND (p_version < 1 OR p_withdraws IS NOT NULL) THEN
+    RAISE EXCEPTION 'a version is 1 or more, and never of a withdrawal' USING ERRCODE = '22023';
   END IF;
   SELECT * INTO r FROM public.confirmation_receipt(o, p_kind, p_receipt);
   IF NOT FOUND THEN
