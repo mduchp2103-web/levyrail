@@ -40,6 +40,27 @@ async function readBody(res: Response): Promise<string> {
 const tokenCount = (v: unknown) =>
   Number.isSafeInteger(v) && (v as number) >= 0 ? (v as number) : null;
 const zeroOrAbsent = (v: unknown) => v === undefined || v === null || v === 0;
+/** Zero or absent, or an object of nothing else (`cache_creation`, `server_tool_use`). */
+const nothingCounted = (v: unknown): boolean =>
+  zeroOrAbsent(v) ||
+  (typeof v === "object" && !Array.isArray(v) && Object.values(v).every(zeroOrAbsent));
+const absentOr = (value: string) => (v: unknown) => v === undefined || v === null || v === value;
+
+/**
+ * What each field of the provider's `usage` must be for the price table to cover it. A list of what is
+ * known: a field that is not here counts as a dimension nobody priced, unless it says nothing.
+ */
+const PRICED_USAGE: ReadonlyMap<string, (v: unknown) => boolean> = new Map([
+  ["input_tokens", () => true],
+  ["output_tokens", () => true],
+  // the provider: a breakdown of `output_tokens`, which stays the whole billed count
+  ["output_tokens_details", () => true],
+  ["service_tier", absentOr("standard")],
+  ["speed", absentOr("standard")],
+  ["inference_geo", absentOr("global")],
+]);
+const onlyPricedUsage = (usage: Record<string, unknown>): boolean =>
+  Object.entries(usage).every(([field, v]) => (PRICED_USAGE.get(field) ?? nothingCounted)(v));
 
 /**
  * Anthropic provider through the official SDK (LEV-004a; independent review of 2e67323):
@@ -125,20 +146,10 @@ export class AnthropicProvider implements ModelProvider {
       if (!Array.isArray(data.content) || inputTokens === null || outputTokens === null)
         return { kind: "unknown", requestId, reason: "response_unusable" };
       // Any billed dimension the price table does not price → never a lower metered value.
-      const tools = u.server_tool_use as Record<string, unknown> | null | undefined;
-      if (
-        !zeroOrAbsent(u.cache_creation_input_tokens) ||
-        !zeroOrAbsent(u.cache_read_input_tokens) ||
-        (tools !== undefined &&
-          tools !== null &&
-          Object.values(tools).some((v) => !zeroOrAbsent(v))) ||
-        (u.service_tier !== undefined &&
-          u.service_tier !== null &&
-          u.service_tier !== "standard") ||
-        (u.speed !== undefined && u.speed !== null && u.speed !== "standard") ||
-        (u.inference_geo !== undefined && u.inference_geo !== null && u.inference_geo !== "global")
-      )
-        return { kind: "unknown", requestId, reason: "unpriced_usage" };
+      if (!onlyPricedUsage(u)) return { kind: "unknown", requestId, reason: "unpriced_usage" };
+      // Usage is recorded once per provider request id (rule 7): with none, nothing can be metered.
+      if (requestId === null || requestId === "")
+        return { kind: "unknown", requestId: null, reason: "no_request_id" };
       const text = data.content
         .flatMap((b) => (b.type === "text" && typeof b.text === "string" ? [b.text] : []))
         .join("");
