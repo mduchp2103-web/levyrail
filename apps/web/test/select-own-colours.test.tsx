@@ -39,7 +39,7 @@ describe("a select's open list and arrow are ours", () => {
     expect(body).toMatch(/background-image:[^;]*currentColor[^;]*currentColor[^;]*;/);
     expect(body).toMatch(/background-repeat:\s*no-repeat\s*;/);
     expect(body).toMatch(/padding-inline-end:\s*36px\s*;/);
-    // An image, not a url(): nothing new for the CSP (style-src 'self', img-src).
+    // Gradients, no image file: nothing new for the CSP.
     expect(body).not.toMatch(/url\(/);
   });
 
