@@ -1,28 +1,31 @@
-// REAL POSTGRES: the tables and functions of customers' second sign-in step (coordinator 29/12
-// item 4; draft, ADR proposal by C2 not yet accepted). Two accounts, two people.
+// REAL POSTGRES: the tables and functions of customers' second sign-in step (ADR-041, proposed,
+// not accepted; coordinator 29/12 item 4). Two accounts, two people. The attack cases of the
+// branch's reviews (no session before the second step, counted before compared, the step bound to
+// the database clock, recovery never refused by app tries) are here, red against 88a9112f.
 import { createHash, randomBytes } from "node:crypto";
 import { type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { type Db, type SignedIn, createMagicLink, signInWithMagicLink } from "../src/index.js";
+import { type Db, createMagicLink, signInWithMagicLink } from "../src/index.js";
 import * as schema from "../src/schema.js";
 import { type FreshPostgres, describePg, freshPostgres, queryRows } from "./pg.js";
 
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 const fresh = () => hash(randomBytes(16).toString("hex"));
-const sealed = () => randomBytes(36);
-const nonce = () => randomBytes(12);
-const KEK = "kek-0123456789abcdef";
-const tenCodes = () => Array.from({ length: 10 }, fresh);
+const sealed = () => randomBytes(60);
+const KEY = "connector-v1";
+const tenCodes = () => Array.from({ length: 10 }, () => randomBytes(44));
+const pgBytes = (b: Buffer[]) => `{${b.map((x) => `"\\\\x${x.toString("hex")}"`).join(",")}}`;
 
 describePg("customers' second sign-in step: tables and functions (real Postgres)", () => {
   let pgx: FreshPostgres;
   let auth: Db;
   let authPool: pg.Pool;
-  const who = {} as Record<"ann" | "bob", SignedIn>;
+  let n = 0;
 
   const asAuth = <T extends Record<string, unknown>>(q: SQL) => queryRows<T>(auth, q);
+  const one = async <T extends Record<string, unknown>>(q: SQL) => (await asAuth<T>(q))[0];
   const sqlstate = async (p: Promise<unknown>): Promise<string> => {
     try {
       await p;
@@ -35,34 +38,25 @@ describePg("customers' second sign-in step: tables and functions (real Postgres)
     }
     return "ok";
   };
-  const begin = async (s: SignedIn) =>
-    (
-      await asAuth<{ id: string }>(
-        sql`select two_step_begin(${s.sessionId}::uuid, ${sealed()}, ${nonce()}, ${KEK}) as id`,
-      )
-    )[0]?.id ?? "";
-  const confirm = async (s: SignedIn, totp: string, step: number, codes = tenCodes()) =>
-    (
-      await asAuth<{ ok: boolean }>(
-        sql`select two_step_confirm(${s.sessionId}::uuid, ${totp}::uuid, ${step}::bigint, ${`{${codes.join(",")}}`}::text[]) as ok`,
-      )
-    )[0]?.ok;
-  const claim = async (person: string, totp: string, step: number) =>
-    (
-      await asAuth<{ ok: boolean }>(
-        sql`select two_step_claim(${person}::uuid, ${totp}::uuid, ${step}::bigint) as ok`,
-      )
-    )[0]?.ok;
-  const recover = async (person: string, code: string) =>
-    (
-      await asAuth<{ ok: boolean }>(
-        sql`select two_step_use_recovery(${person}::uuid, ${code}) as ok`,
-      )
-    )[0]?.ok;
+  const dbStep = async () =>
+    Number(
+      (
+        await one<{ s: string }>(
+          sql`select floor(extract(epoch from clock_timestamp()) / 30)::bigint::text as s`,
+        )
+      )?.s,
+    );
 
-  const signIn = async (email: string, sessionSecretHash = fresh()) => {
+  type First = {
+    session_id: string | null;
+    org_id: string;
+    user_id: string;
+    person_id: string;
+    second_step: string | null;
+    ticket_id: string | null;
+  };
+  const link = async (email: string) => {
     const tokenHash = fresh();
-    // The test signs one address in many times: drop its earlier links (the hourly throttle).
     await queryRows(pgx.admin, sql`delete from magic_link_tokens where email = ${email}`);
     await createMagicLink(auth, {
       email,
@@ -71,287 +65,287 @@ describePg("customers' second sign-in step: tables and functions (real Postgres)
       ttlSeconds: 900,
       maxLive: 3,
     });
-    const s = await signInWithMagicLink(auth, {
-      tokenHash,
-      sessionSecretHash,
+    return tokenHash;
+  };
+  /** The first step of this release: a session, or a ticket (with its hash and cookie hash). */
+  const first = async (email: string) => {
+    const tokenHash = await link(email);
+    const ticket = fresh();
+    const browser = fresh();
+    const secret = fresh();
+    const r = await one<First>(
+      sql`select * from sign_in_first_step(${tokenHash}, ${secret}, ${hash("ip")}, interval '1 hour',
+            1000, 5000000, 'USD', null, ${ticket}, ${browser})`,
+    );
+    if (r === undefined) throw new Error("no first step");
+    return { ...r, ticket, browser, secret };
+  };
+  /** The release before: the old signature. */
+  const oldSignIn = async (email: string) =>
+    signInWithMagicLink(auth, {
+      tokenHash: await link(email),
+      sessionSecretHash: fresh(),
       ipHmac: hash("ip"),
       sessionTtlSeconds: 3600,
       signupsPerIpDay: 1000,
       budgetLimitMicros: 5_000_000n,
       budgetCurrency: "USD",
     });
-    if (s === null) throw new Error("no sign-in");
-    return s;
+  const live = async (id: string) =>
+    (
+      await queryRows<{ l: boolean }>(
+        pgx.admin,
+        sql`select revoked_at is null and expires_at > now() as l from sessions where id = ${id}::uuid`,
+      )
+    )[0]?.l;
+  const begin = (
+    sid: string,
+    secret: string,
+    step: number | null = null,
+    rec: number | null = null,
+  ) =>
+    asAuth(
+      sql`select two_step_begin(${sid}::uuid, ${secret}, ${sealed()}, ${KEY}, ${step}::bigint, ${rec}::int)`,
+    );
+  const confirm = async (sid: string, secret: string, step: number) =>
+    (
+      await one<{ ok: boolean }>(
+        sql`select two_step_confirm(${sid}::uuid, ${secret}, ${step}::bigint, ${pgBytes(tenCodes())}::bytea[], ${KEY}) as ok`,
+      )
+    )?.ok;
+  const tryT = (t: { ticket: string; browser: string }, kind = "app", purpose = "verify") =>
+    one<{ status: string; ticket_id: string | null; db_step: string | null }>(
+      sql`select * from second_step_try(${t.ticket}, ${t.browser}, ${purpose}, ${kind})`,
+    );
+  const finish = async (
+    t: { ticket_id: string | null; ticket: string; browser: string },
+    step: number | null,
+    rec: number | null = null,
+  ) =>
+    (await one<{ session_id: string; second_step_via: string }>(
+      sql`select * from second_step_finish(${t.ticket_id}::uuid, ${t.ticket}, ${t.browser}, ${step}::bigint,
+            ${rec}::int, ${fresh()}, ${hash("ip")}, interval '1 hour')`,
+    )) ?? null;
+
+  /** A person with the step on, and their first session (made before it was on). */
+  const enrolled = async () => {
+    const email = `p${++n}-${randomBytes(3).toString("hex")}@example.com`;
+    const s = await first(email);
+    if (s.session_id === null) throw new Error("held at sign-up");
+    await begin(s.session_id, s.secret);
+    expect(await confirm(s.session_id, s.secret, await dbStep())).toBe(true);
+    return { email, s };
   };
 
   beforeAll(async () => {
     pgx = await freshPostgres();
-    authPool = new pg.Pool({ ...pgx.adminPool.options, max: 3 });
+    authPool = new pg.Pool({ ...pgx.adminPool.options, max: 6 });
     authPool.on("connect", (client) => {
       void client.query("set role levyrail_auth");
     });
     auth = drizzle(authPool, { schema });
-    for (const name of ["ann", "bob"] as const) who[name] = await signIn(`${name}@example.com`);
   });
   afterAll(async () => {
     await authPool.end();
     await pgx.close();
   });
 
-  it("no runtime role reads or writes the tables directly", async () => {
-    for (const table of [
-      "person_totp",
-      "person_recovery_codes",
-      "org_two_step_policy",
-      "two_step_pending",
-    ]) {
-      expect(await sqlstate(asAuth(sql`select 1 from ${sql.identifier(table)}`))).toBe("42501");
-      expect(await sqlstate(queryRows(pgx.app, sql`select 1 from ${sql.identifier(table)}`))).toBe(
-        "42501",
-      );
+  it("no runtime role reads the three tables", async () => {
+    for (const table of ["person_second_steps", "person_recovery_codes", "second_step_tickets"]) {
+      for (const db of [auth, pgx.app, pgx.worker]) {
+        expect(await sqlstate(queryRows(db, sql`select 1 from ${sql.identifier(table)}`))).toBe(
+          "42501",
+        );
+      }
     }
-  });
-
-  it("set-up is bound to the session's person: another person's session cannot confirm it", async () => {
-    const annRow = await begin(who.ann);
-    expect(await confirm(who.bob, annRow, 100)).toBe(false);
-    expect(await confirm(who.ann, annRow, 100)).toBe(true);
-    // Confirmed once only; a second set-up is refused while it lives.
-    expect(await confirm(who.ann, annRow, 101)).toBe(false);
-    expect(await sqlstate(begin(who.ann))).toBe("23505");
-    // Exactly ten distinct recovery codes.
-    const rows = await asAuth(sql`select * from two_step_secret(${who.ann.personId}::uuid)`);
-    expect(rows).toHaveLength(1);
-    const bobRow = await begin(who.bob);
-    expect(await sqlstate(confirm(who.bob, bobRow, 5, tenCodes().slice(0, 9)))).toBe("22023");
-    const dup = tenCodes();
-    dup[9] = dup[0] ?? "";
-    expect(await sqlstate(confirm(who.bob, bobRow, 5, dup))).toBe("22023");
-  });
-
-  it("a time step is claimed once, only forward, only by its own person", async () => {
-    const [row] = await asAuth<{ totp_id: string; last_step: string }>(
-      sql`select totp_id, last_step::text from two_step_secret(${who.ann.personId}::uuid)`,
-    );
-    const annTotp = row?.totp_id ?? "";
-    expect(row?.last_step).toBe("100");
-    expect(await claim(who.ann.personId, annTotp, 100)).toBe(false); // the confirming code
-    expect(await claim(who.bob.personId, annTotp, 102)).toBe(false); // another person
-    expect(await claim(who.ann.personId, annTotp, 102)).toBe(true);
-    expect(await claim(who.ann.personId, annTotp, 102)).toBe(false); // replay
-    expect(await claim(who.ann.personId, annTotp, 101)).toBe(false); // older
-    expect(await claim(who.ann.personId, annTotp, 0)).toBe(false);
-    // Bob's row is not confirmed yet: nothing to claim.
-    const [bob] = await asAuth<{ totp_id: string }>(
-      sql`select totp_id from two_step_secret(${who.bob.personId}::uuid, true)`,
-    );
-    expect(await claim(who.bob.personId, bob?.totp_id ?? "", 9)).toBe(false);
-  });
-
-  it("a recovery code works once, for its own person, while its row lives", async () => {
-    const bobRow = await begin(who.bob); // replaces Bob's unconfirmed row
-    const codes = tenCodes();
-    expect(await confirm(who.bob, bobRow, 7, codes)).toBe(true);
-    const code = codes[0] ?? "";
-    expect(await recover(who.ann.personId, code)).toBe(false);
-    expect(await recover(who.bob.personId, code)).toBe(true);
-    expect(await recover(who.bob.personId, code)).toBe(false);
-    // Removed with the row: the other codes die.
     expect(
-      (
-        await asAuth<{ ok: boolean }>(sql`select two_step_remove(${who.bob.sessionId}::uuid) as ok`)
-      )[0]?.ok,
-    ).toBe(true);
-    expect(await recover(who.bob.personId, codes[1] ?? "")).toBe(false);
-    expect(
-      await asAuth(sql`select * from two_step_secret(${who.bob.personId}::uuid)`),
-    ).toHaveLength(0);
-  });
-
-  it("only an owner with a second step of their own requires it, for their own account only", async () => {
-    // Bob has no live second step now: he cannot require it.
-    expect(
-      await sqlstate(asAuth(sql`select two_step_set_required(${who.bob.sessionId}::uuid, true)`)),
-    ).toBe("23514");
-    await asAuth(sql`select two_step_set_required(${who.ann.sessionId}::uuid, true)`);
-    const required = async (org: string) =>
-      (await asAuth<{ r: boolean }>(sql`select two_step_required(${org}::uuid) as r`))[0]?.r;
-    expect(await required(who.ann.orgId)).toBe(true);
-    expect(await required(who.bob.orgId)).toBe(false);
-    // While her account requires it, Ann cannot remove her second step.
-    expect(await sqlstate(asAuth(sql`select two_step_remove(${who.ann.sessionId}::uuid)`))).toBe(
-      "42501",
-    );
-    await asAuth(sql`select two_step_set_required(${who.ann.sessionId}::uuid, false)`);
-    expect(await required(who.ann.orgId)).toBe(false);
-  });
-
-  it("a revoked session does nothing", async () => {
-    await queryRows(
-      pgx.admin,
-      sql`update sessions set revoked_at = now() where id = ${who.bob.sessionId}::uuid`,
-    );
-    expect(await sqlstate(begin(who.bob))).toBe("42501");
-    expect(
-      await sqlstate(asAuth(sql`select two_step_set_required(${who.bob.sessionId}::uuid, false)`)),
+      await sqlstate(asAuth(sql`select two_step_claim(gen_random_uuid(), 1, null, now())`)),
     ).toBe("42501");
   });
 
-  const hold = async (session: string, secret: string) =>
-    (
-      await asAuth<{ id: string | null }>(
-        sql`select two_step_hold(${session}::uuid, ${hash(secret)}) as id`,
-      )
-    )[0]?.id ?? null;
-  const finish = async (
-    pending: string,
-    secret: string,
-    step: number | null,
-    recovery: string | null = null,
-  ) =>
-    (
-      await asAuth<{ id: string | null }>(
-        sql`select two_step_finish(${pending}::uuid, ${hash(secret)}, ${step}::bigint, ${recovery}::text, ${fresh()}, ${hash("ip")}, interval '1 hour') as id`,
-      )
-    )[0]?.id ?? null;
-  const live = async (session: string) =>
-    (
-      await queryRows<{ live: boolean }>(
-        pgx.admin,
-        sql`select revoked_at is null as live from sessions where id = ${session}::uuid`,
-      )
-    )[0]?.live;
-  const ann = () => who.ann;
-
-  it("a first step for a person with a second step makes no session: only a right code does, once", async () => {
-    const first = await signIn("ann@example.com");
-    const cookie = fresh();
-    const pending = await hold(first.sessionId, cookie);
-    expect(pending).not.toBeNull();
-    expect(await live(first.sessionId)).toBe(false);
-    const p = pending ?? "";
-    // The pending row names its person only with its own cookie.
-    const person = async (c: string) =>
-      (
-        await asAuth<{ p: string | null }>(
-          sql`select two_step_pending_person(${p}::uuid, ${hash(c)}) as p`,
-        )
-      )[0]?.p ?? null;
-    expect(await person(fresh())).toBeNull();
-    expect(await person(cookie)).toBe(ann().personId);
-    expect(await finish(p, fresh(), 200)).toBeNull(); // wrong cookie: nothing, not counted
-    expect(await finish(p, cookie, null)).toBeNull(); // a wrong code, counted
-    expect(await finish(p, cookie, 102)).toBeNull(); // an old step, counted
-    const session = await finish(p, cookie, 200);
-    expect(session).not.toBeNull();
-    expect(await live(session ?? "")).toBe(true);
-    expect(await finish(p, cookie, 201)).toBeNull(); // used once
-    const [row] = await queryRows<{ tries: number }>(
+  it("a person with the step on gets a ticket and no session, no signed_in, no last sign-in; the release before gets nothing", async () => {
+    const { email, s } = await enrolled();
+    const [before] = await queryRows<{ k: number; at: string | null }>(
       pgx.admin,
-      sql`select tries from two_step_pending where id = ${p}::uuid`,
+      sql`select (select count(*)::int from auth_events where user_id = ${s.user_id}::uuid and kind = 'signed_in') as k,
+                 (select last_sign_in_at::text from people where id = ${s.person_id}::uuid) as at`,
     );
-    expect(row?.tries).toBe(2);
-  });
-
-  it("five wrong tries in fifteen minutes end every pending sign-in of the person, even with a right code", async () => {
-    const cookie = fresh();
-    const p = (await hold((await signIn("ann@example.com")).sessionId, cookie)) ?? "";
-    for (let i = 0; i < 5; i++) expect(await finish(p, cookie, null)).toBeNull();
-    expect(await finish(p, cookie, 300)).toBeNull();
-    // Counted per person: a new first step buys no new tries while the window lasts.
-    const cookie2 = fresh();
-    const p2 = (await hold((await signIn("ann@example.com")).sessionId, cookie2)) ?? "";
-    expect(await finish(p2, cookie2, 300)).toBeNull();
-    // The window passes: the step was not spent, and a new pending sign-in may use it.
-    await queryRows(
+    const f = await first(email);
+    expect(f.session_id).toBeNull();
+    expect(f.second_step).toBe("required");
+    expect(f.ticket_id).not.toBeNull();
+    expect(await oldSignIn(email)).toBeNull();
+    const [after] = await queryRows<{ k: number; at: string | null; s: number }>(
       pgx.admin,
-      sql`update two_step_pending set created_at = created_at - interval '16 minutes', expires_at = expires_at - interval '16 minutes' where person_id = ${ann().personId}::uuid`,
+      sql`select (select count(*)::int from auth_events where user_id = ${s.user_id}::uuid and kind = 'signed_in') as k,
+                 (select last_sign_in_at::text from people where id = ${s.person_id}::uuid) as at,
+                 (select count(*)::int from sessions where person_id = ${s.person_id}::uuid) as s`,
     );
-    const cookie3 = fresh();
-    const p3 = (await hold((await signIn("ann@example.com")).sessionId, cookie3)) ?? "";
-    expect(await finish(p3, cookie3, 300)).not.toBeNull();
+    expect(after).toEqual({ ...before, s: 1 });
   });
 
-  it("an expired pending sign-in makes no session", async () => {
-    const cookie = fresh();
-    const p = (await hold((await signIn("ann@example.com")).sessionId, cookie)) ?? "";
-    await queryRows(
-      pgx.admin,
-      sql`update two_step_pending set created_at = now() - interval '20 minutes', expires_at = now() - interval '11 minutes' where id = ${p}::uuid`,
-    );
-    expect(await finish(p, cookie, 400)).toBeNull();
+  it("a right step on the ticket makes one session with its second step; the ticket and the step work once", async () => {
+    const { email } = await enrolled();
+    const f = await first(email);
+    const a = await tryT(f);
+    expect(a?.status).toBe("ok");
+    const step = Number(a?.db_step) + 1;
+    const [x, y] = await Promise.all([finish(f, step), finish(f, step)]);
+    expect([x, y].filter((r) => r !== null)).toHaveLength(1);
+    const made = x ?? y;
+    expect(made?.second_step_via).toBe("app");
+    expect(await live(made?.session_id ?? "")).toBe(true);
+    // The same step on a new ticket: refused.
+    const g = await first(email);
+    await tryT(g);
+    expect(await finish(g, step)).toBeNull();
+    // Another browser's cookie: refused.
+    const h = await first(email);
+    expect((await tryT({ ...h, browser: fresh() }))?.status).toBe("invalid");
+    expect(await finish({ ...h, browser: fresh() }, Number(a?.db_step))).toBeNull();
   });
 
-  it("a recovery code finishes only its own person's sign-in; a person with no second step is not held", async () => {
-    // Bob: no second step, account does not require it: his session stands.
-    const bob = await signIn("bob@example.com");
-    expect(await hold(bob.sessionId, fresh())).toBeNull();
-    expect(await live(bob.sessionId)).toBe(true);
-    // Bob sets one up; his code does not finish Ann's sign-in, and finishes his own.
-    const row = await begin(bob);
-    const codes = tenCodes();
-    expect(await confirm(bob, row, 50, codes)).toBe(true);
-    const annCookie = fresh();
-    const annPending = (await hold((await signIn("ann@example.com")).sessionId, annCookie)) ?? "";
-    expect(await finish(annPending, annCookie, null, codes[0] ?? "")).toBeNull();
-    const bobCookie = fresh();
-    const bobPending = (await hold((await signIn("bob@example.com")).sessionId, bobCookie)) ?? "";
-    expect(await sqlstate(finish(bobPending, bobCookie, 51, codes[0] ?? ""))).toBe("22023");
-    expect(await finish(bobPending, bobCookie, null, codes[0] ?? "")).not.toBeNull();
-  });
-
-  it("only the auth role executes the functions", async () => {
-    for (const fn of [
-      "two_step_begin(uuid,bytea,bytea,text)",
-      "two_step_finish(uuid,text,bigint,text,text,text,interval)",
-      "two_step_claim(uuid,uuid,bigint)",
-      "two_step_secret(uuid,boolean)",
-      "two_step_session(uuid)",
-    ]) {
-      for (const role of ["levyrail_app", "levyrail_worker", "public"]) {
-        const [row] = await queryRows<{ ok: boolean }>(
-          pgx.admin,
-          sql`select has_function_privilege(${role}, ${fn}, 'execute') as ok`,
-        );
-        expect(row?.ok, `${role} ${fn}`).toBe(false);
-      }
+  it("a step far from the database clock is refused and last_step does not move", async () => {
+    const { email, s } = await enrolled();
+    for (const step of [9_000_000_000, (await dbStep()) + 2880, (await dbStep()) - 2]) {
+      const f = await first(email);
+      await tryT(f);
+      expect(await finish(f, step)).toBeNull();
     }
+    const [r] = await queryRows<{ l: string }>(
+      pgx.admin,
+      sql`select last_step::text as l from person_second_steps where person_id = ${s.person_id}::uuid`,
+    );
+    expect(Number(r?.l)).toBeLessThanOrEqual((await dbStep()) + 1);
   });
 
-  it("an account's rule never holds a person who has no second step (no lock-out)", async () => {
-    const carol = await signIn("carol@example.com");
+  it("every try counts before the compare: five app tries in 15 minutes, the sixth refused even right; a recovery code still signs in", async () => {
+    const { email } = await enrolled();
+    // One first step at a time: each drops the address's earlier links.
+    const tickets = [];
+    for (let i = 0; i < 4; i++) tickets.push(await first(email));
+    const statuses = await Promise.all(tickets.flatMap((t) => [tryT(t), tryT(t)]));
+    expect(statuses.filter((r) => r?.status === "ok")).toHaveLength(5);
+    expect(statuses.filter((r) => r?.status === "throttled")).toHaveLength(3);
+    const r = await first(email);
+    const a = await tryT(r, "recovery");
+    expect(a?.status).toBe("ok");
+    const made = await finish({ ...r, ticket_id: a?.ticket_id ?? null }, null, 3);
+    expect(made?.second_step_via).toBe("recovery");
+    // A recovery code is used once.
+    const r2 = await first(email);
+    const a2 = await tryT(r2, "recovery");
+    expect(await finish({ ...r2, ticket_id: a2?.ticket_id ?? null }, null, 3)).toBeNull();
+  });
+
+  it("five tries end a ticket, recovery tries included", async () => {
+    const { email } = await enrolled();
+    const f = await first(email);
+    for (let i = 0; i < 5; i++) expect((await tryT(f, "recovery"))?.status).toBe("ok");
+    expect((await tryT(f, "recovery"))?.status).toBe("invalid");
+  });
+
+  it("confirm revokes every other session of the person; the confirming one stays", async () => {
+    const email = `c${++n}@example.com`;
+    const s1 = await first(email);
+    const s2 = await first(email);
+    await begin(s2.session_id ?? "", s2.secret);
+    expect(await confirm(s2.session_id ?? "", s2.secret, await dbStep())).toBe(true);
+    expect(await live(s1.session_id ?? "")).toBe(false);
+    expect(await live(s2.session_id ?? "")).toBe(true);
+    const [e] = await queryRows<{ k: string[] }>(
+      pgx.admin,
+      sql`select array_agg(kind order by kind) as k from auth_events where user_id = ${s2.user_id}::uuid and kind in ('two_step_enabled', 'sessions_revoked')`,
+    );
+    expect(e?.k).toEqual(["sessions_revoked", "two_step_enabled"]);
+  });
+
+  it("setup with the step off needs a session at most 10 minutes old; with it on, a code", async () => {
+    const email = `o${++n}@example.com`;
+    const s = await first(email);
+    // An old session (the guard allows only a revocation; replica role skips it here).
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`update sessions set created_at = created_at - interval '11 minutes' where id = ${s.session_id}::uuid`,
+      );
+    });
+    expect(await sqlstate(begin(s.session_id ?? "", s.secret))).toBe("LRS10");
+    const { s: on } = await enrolled();
+    expect(await sqlstate(begin(on.session_id ?? "", on.secret))).toBe("LRS12");
+    const [r] = await queryRows<{ a: boolean }>(
+      pgx.admin,
+      sql`select secret_sealed is not null as a from person_second_steps where person_id = ${on.person_id}::uuid`,
+    );
+    expect(r?.a).toBe(true);
+  });
+
+  it("disable takes a code it claims itself: a session alone removes nothing", async () => {
+    const { s } = await enrolled();
+    const off = (step: number | null) =>
+      one<{ ok: boolean }>(
+        sql`select two_step_disable(${s.session_id}::uuid, ${s.secret}, ${step}::bigint, null) as ok`,
+      );
+    expect((await off(null))?.ok).toBe(false);
+    expect((await off(9_000_000_000))?.ok).toBe(false);
+    const d = await dbStep();
+    expect((await off(d + 1))?.ok).toBe(true);
+    const [r] = await queryRows<{ k: number }>(
+      pgx.admin,
+      sql`select count(*)::int as k from person_second_steps where person_id = ${s.person_id}::uuid`,
+    );
+    expect(r?.k).toBe(0);
+  });
+
+  it("the account rule: set by its holder with a code; a member with no step gets a setup ticket; another account is not touched", async () => {
+    const { s: holder } = await enrolled();
+    const [acct] = await queryRows<{ id: string }>(
+      pgx.admin,
+      sql`select parent_org_id as id from organizations where id = ${holder.org_id}::uuid`,
+    );
+    const setReq = (step: number | null) =>
+      one<{ ok: boolean }>(
+        sql`select two_step_set_required(${holder.session_id}::uuid, ${holder.secret}, ${acct?.id}::uuid, true, ${step}::bigint, null) as ok`,
+      );
+    expect((await setReq(null))?.ok).toBe(false);
+    expect((await setReq((await dbStep()) + 1))?.ok).toBe(true);
+    // A member of the account's client with no step.
+    const memberEmail = `m${++n}@example.com`;
+    const m = await first(memberEmail);
     await queryRows(
       pgx.admin,
-      sql`insert into org_two_step_policy (org_id, required, set_by_user_id, set_at)
-          values (${carol.orgId}::uuid, true, ${carol.userId}::uuid, now())`,
+      sql`insert into users (id, org_id, display_name, person_id) values (gen_random_uuid(), ${holder.org_id}::uuid, 'M', ${m.person_id}::uuid)`,
     );
-    const again = await signIn("carol@example.com");
-    expect(await hold(again.sessionId, fresh())).toBeNull();
-    expect(await live(again.sessionId)).toBe(true);
-    const [r] = await asAuth<{ r: boolean }>(
-      sql`select two_step_required(${carol.orgId}::uuid) as r`,
+    const again = await first(memberEmail);
+    expect(again.session_id).toBeNull();
+    expect(again.second_step).toBe("setup");
+    // The verify route refuses a setup ticket.
+    expect((await tryT(again))?.status).toBe("invalid");
+    // A person of another account signs in as before.
+    const other = await first(`x${++n}@example.com`);
+    expect(other.session_id).not.toBeNull();
+    // A disable while the account requires it is refused.
+    const off = await one<{ ok: boolean }>(
+      sql`select two_step_disable(${holder.session_id}::uuid, ${holder.secret}, ${(await dbStep()) + 1}::bigint, null) as ok`,
     );
-    expect(r?.r).toBe(true);
+    expect(off?.ok).toBe(false);
   });
 
-  it("a session made by a finished pending sign-in can still be deleted (housekeeping, erasure)", async () => {
-    const cookie = fresh();
-    const p = (await hold((await signIn("ann@example.com")).sessionId, cookie)) ?? "";
-    const session = (await finish(p, cookie, 500)) ?? "";
-    expect(session).not.toBe("");
-    await queryRows(pgx.admin, sql`delete from sessions where id = ${session}::uuid`);
-    const [row] = await queryRows<{ n: number }>(
+  it("a person of A never confirms, disables or reads the step of a person of B", async () => {
+    const { s: a } = await enrolled();
+    const { s: b } = await enrolled();
+    const st = await one<{ enabled: boolean }>(
+      sql`select * from two_step_status(${a.session_id}::uuid, ${b.secret})`,
+    );
+    expect(st).toBeUndefined();
+    const off = await one<{ ok: boolean }>(
+      sql`select two_step_disable(${a.session_id}::uuid, ${b.secret}, ${(await dbStep()) + 1}::bigint, null) as ok`,
+    );
+    expect(off?.ok).toBe(false);
+    const [r] = await queryRows<{ k: number }>(
       pgx.admin,
-      sql`select count(*)::int as n from two_step_pending where id = ${p}::uuid`,
+      sql`select count(*)::int as k from person_second_steps where person_id in (${a.person_id}::uuid, ${b.person_id}::uuid) and secret_sealed is not null`,
     );
-    expect(row?.n).toBe(0);
-  });
-
-  it("a set-up begun again never removes a confirmed second step", async () => {
-    // Ann's row is confirmed: begin is refused and her row stays.
-    expect(await sqlstate(begin(ann()))).toBe("23505");
-    expect(await asAuth(sql`select * from two_step_secret(${ann().personId}::uuid)`)).toHaveLength(
-      1,
-    );
+    expect(r?.k).toBe(2);
   });
 });

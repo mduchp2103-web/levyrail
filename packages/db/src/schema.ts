@@ -120,11 +120,18 @@ export const organizations = pgTable(
     // ADR-017 §2.5: the person who holds an account (kind `platform`); null on a client org, and on an
     // account whose holder is not known. Set only by the table owner (guard trigger).
     holderPersonId: uuid("holder_person_id").references((): AnyPgColumn => people.id),
+    // ADR-041 §2.7 (proposed): the account requires a second step of every member of its clients.
+    // Set only by `two_step_set_required`, on an account (kind `platform`).
+    requireTwoStep: boolean("require_two_step").notNull().default(false),
   },
   (t) => [
     check(
       "organizations_holder_of_account",
       sql`${t.holderPersonId} IS NULL OR ${t.kind} = 'platform'`,
+    ),
+    check(
+      "organizations_two_step_on_account",
+      sql`${t.requireTwoStep} = false OR ${t.kind} = 'platform'`,
     ),
   ],
 );
@@ -1712,8 +1719,6 @@ export const users = pgTable(
     role: text("role").notNull().default("owner"),
   },
   (t) => [
-    // Target of same-account references (org_two_step_policy).
-    unique("users_id_org_id_key").on(t.id, t.orgId),
     unique("users_person_id_org_id_key").on(t.personId, t.orgId),
     oneOf("users", t.role, "role", MEMBER_ROLES),
   ],
@@ -1886,9 +1891,16 @@ export const sessions = pgTable(
     createdAt: tstz("created_at").notNull(),
     expiresAt: tstz("expires_at").notNull(),
     revokedAt: tstz("revoked_at"),
+    // ADR-041 §2.8 (proposed): the second step that made the session; null when none was passed.
+    secondStepAt: tstz("second_step_at"),
+    secondStepVia: text("second_step_via"),
   },
   (t) => [
     hexSha256Check("sessions", t.secretHash, "secret_hash"),
+    check(
+      "sessions_second_step",
+      sql`(${t.secondStepAt} IS NULL) = (${t.secondStepVia} IS NULL) AND (${t.secondStepVia} IS NULL OR ${t.secondStepVia} IN ('app', 'recovery'))`,
+    ),
     hexSha256Check("sessions", t.ipHmac, "ip_hmac"),
     // Absolute lifetime, no sliding renewal: at most 8 hours (ADR-005 §2.3).
     check(
@@ -1917,6 +1929,15 @@ export const AUTH_EVENT_KINDS = [
   // A person linked by an operator to an existing client org (packages/db/src/ops/link-person.ts):
   // a user created outside sign-up, never an account of its own.
   "user_linked",
+  // ADR-041 §3 (proposed): a person's second step, written once per org the person has a user in.
+  "two_step_enabled",
+  "two_step_disabled",
+  "two_step_replaced",
+  "two_step_reset",
+  "recovery_codes_replaced",
+  "recovery_code_used",
+  "two_step_required_set",
+  "sessions_revoked",
 ] as const;
 
 /**
@@ -6251,136 +6272,112 @@ export const orgSiteSlowness = pgTable(
 );
 
 /**
- * A person's authenticator-app second step (TOTP, RFC 6238), for customers' sign-in (coordinator
- * 29/12 item 4; ADR proposal by C2, not yet accepted). One live row per person at most. The secret
- * is sealed by the API with the PII key (AES-256-GCM, the person's id as associated data); the
- * database never sees it in clear. `last_step` is the newest accepted time step: a step at or
- * below it is refused, so a code is used once. No runtime role has a grant; the functions of the
- * migration are the only way in.
+ * ADR-041 §3 (proposed, not accepted): a person's authenticator-app second step. One row per
+ * person; the active secret and a pending one (while a new app is set up) in separate columns.
+ * Each is sealed by the API (nonce, ciphertext and tag in one value; the person id bound in), never
+ * stored in clear. `last_step` is the newest accepted 30-second step: a step at or below it is
+ * refused. RLS on, no policy, no grant: only the auth role's SECURITY DEFINER functions touch it.
  */
-export const personTotp = pgTable(
-  "person_totp",
+export const personSecondSteps = pgTable(
+  "person_second_steps",
   {
-    id: pk(),
     personId: uuid("person_id")
-      .notNull()
+      .primaryKey()
       .references(() => people.id),
-    secretSealed: bytea("secret_sealed").notNull(),
-    secretNonce: bytea("secret_nonce").notNull(),
-    kekId: text("kek_id").notNull(),
-    createdAt: createdAt(),
-    confirmedAt: tstz("confirmed_at"),
-    removedAt: tstz("removed_at"),
-    lastStep: bigint("last_step", { mode: "bigint" }),
+    secretSealed: bytea("secret_sealed"),
+    secretKeyId: text("secret_key_id"),
+    enabledAt: tstz("enabled_at"),
+    lastStep: bigint("last_step", { mode: "bigint" })
+      .notNull()
+      .default(sql`0`),
+    pendingSealed: bytea("pending_sealed"),
+    pendingKeyId: text("pending_key_id"),
+    pendingAt: tstz("pending_at"),
   },
   (t) => [
-    unique("person_totp_id_person_key").on(t.id, t.personId),
-    uniqueIndex("person_totp_one_live")
-      .on(t.personId)
-      .where(sql`${t.removedAt} IS NULL`),
-    // 20 to 64 secret bytes plus the 16-byte tag; a 12-byte nonce.
     check(
-      "person_totp_sealed",
-      sql`octet_length(${t.secretSealed}) BETWEEN 36 AND 80 AND octet_length(${t.secretNonce}) = 12`,
+      "person_second_steps_active",
+      sql`(${t.secretSealed} IS NULL) = (${t.secretKeyId} IS NULL) AND (${t.secretSealed} IS NULL) = (${t.enabledAt} IS NULL) AND (${t.secretSealed} IS NULL OR octet_length(${t.secretSealed}) BETWEEN 40 AND 200)`,
     ),
-    check("person_totp_kek_id", sql`${t.kekId} ~ '^kek-[0-9a-f]{16}$'`),
     check(
-      "person_totp_times",
-      sql`(${t.confirmedAt} IS NULL OR ${t.confirmedAt} >= ${t.createdAt}) AND (${t.removedAt} IS NULL OR ${t.removedAt} >= ${t.createdAt}) AND ((${t.confirmedAt} IS NULL) = (${t.lastStep} IS NULL))`,
+      "person_second_steps_pending",
+      sql`(${t.pendingSealed} IS NULL) = (${t.pendingKeyId} IS NULL) AND (${t.pendingSealed} IS NULL) = (${t.pendingAt} IS NULL) AND (${t.pendingSealed} IS NULL OR octet_length(${t.pendingSealed}) BETWEEN 40 AND 200)`,
     ),
-    check("person_totp_last_step", sql`${t.lastStep} IS NULL OR ${t.lastStep} > 0`),
+    check(
+      "person_second_steps_key_ids",
+      sql`(${t.secretKeyId} IS NULL OR ${t.secretKeyId} ~ '^[a-z0-9_-]{1,32}$') AND (${t.pendingKeyId} IS NULL OR ${t.pendingKeyId} ~ '^[a-z0-9_-]{1,32}$')`,
+    ),
+    check("person_second_steps_last_step", sql`${t.lastStep} >= 0`),
   ],
 );
 
-/**
- * Recovery codes of one TOTP row, shown once and stored only as SHA-256 hashes (hex). A code is
- * used once; it belongs to the same person as its row (composite reference).
- */
+/** ADR-041 §2.5 (proposed): ten recovery codes of a person, sealed as the secret is; used once. */
 export const personRecoveryCodes = pgTable(
   "person_recovery_codes",
   {
-    id: pk(),
-    totpId: uuid("totp_id").notNull(),
-    personId: uuid("person_id").notNull(),
-    codeHash: text("code_hash").notNull().unique(),
-    createdAt: createdAt(),
+    personId: uuid("person_id")
+      .notNull()
+      .references(() => personSecondSteps.personId, { onDelete: "cascade" }),
+    n: smallint("n").notNull(),
+    codeSealed: bytea("code_sealed").notNull(),
+    keyId: text("key_id").notNull(),
+    createdAt: tstz("created_at").notNull(),
     usedAt: tstz("used_at"),
   },
   (t) => [
-    foreignKey({
-      columns: [t.totpId, t.personId],
-      foreignColumns: [personTotp.id, personTotp.personId],
-      name: "person_recovery_codes_totp_same_person",
-    }),
-    hexSha256Check("person_recovery_codes", t.codeHash, "code_hash"),
+    primaryKey({ columns: [t.personId, t.n] }),
+    check("person_recovery_codes_n", sql`${t.n} BETWEEN 1 AND 10`),
+    check(
+      "person_recovery_codes_sealed",
+      sql`octet_length(${t.codeSealed}) BETWEEN 30 AND 200 AND ${t.keyId} ~ '^[a-z0-9_-]{1,32}$'`,
+    ),
     check("person_recovery_codes_used", sql`${t.usedAt} IS NULL OR ${t.usedAt} >= ${t.createdAt}`),
-    index("person_recovery_codes_totp_idx").on(t.totpId),
   ],
 );
 
 /**
- * An account's rule that every person of it signs in with the second step. Set only by an owner of
- * the account who has a confirmed second step of their own (so the owner cannot lock themselves
- * out). One row per account; no row means not required.
+ * ADR-041 §2.4 (proposed): the ticket between the first and the second step. No session exists
+ * before it is consumed. Only SHA-256 hashes of the ticket and of its browser cookie are stored.
  */
-export const orgTwoStepPolicy = pgTable(
-  "org_two_step_policy",
-  {
-    orgId: uuid("org_id")
-      .primaryKey()
-      .references(() => organizations.id),
-    required: boolean("required").notNull(),
-    setByUserId: uuid("set_by_user_id").notNull(),
-    setAt: tstz("set_at").notNull(),
-  },
-  (t) => [
-    foreignKey({
-      columns: [t.setByUserId, t.orgId],
-      foreignColumns: [users.id, users.orgId],
-      name: "org_two_step_policy_setter_same_org",
-    }),
-  ],
-);
-
-/**
- * A sign-in that passed its first step (link, code or Google) for a person who has a live second
- * step: no session yet. The first step's session is revoked in the same
- * transaction; a session is made only by `two_step_finish` with a right code or a recovery code.
- * Ten minutes, five tries, used once. The cookie's secret is stored only as a SHA-256 hash.
- */
-export const twoStepPending = pgTable(
-  "two_step_pending",
+export const secondStepTickets = pgTable(
+  "second_step_tickets",
   {
     id: pk(),
-    orgId: uuid("org_id")
-      .notNull()
-      .references(() => organizations.id),
-    userId: uuid("user_id").notNull(),
+    ticketHash: text("ticket_hash").notNull().unique(),
+    browserHash: text("browser_hash").notNull(),
     personId: uuid("person_id")
       .notNull()
       .references(() => people.id),
-    secretHash: text("secret_hash").notNull(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    purpose: text("purpose").notNull(),
+    pendingProvider: text("pending_provider"),
+    pendingSubject: text("pending_subject"),
     createdAt: tstz("created_at").notNull(),
     expiresAt: tstz("expires_at").notNull(),
     tries: smallint("tries").notNull().default(0),
-    doneAt: tstz("done_at"),
-    // Cascade: the housekeeping and the erasure delete ended sessions; the pending row goes too.
-    sessionId: uuid("session_id").references(() => sessions.id, { onDelete: "cascade" }),
+    consumedAt: tstz("consumed_at"),
   },
   (t) => [
     foreignKey({
-      columns: [t.userId, t.orgId],
-      foreignColumns: [users.id, users.orgId],
-      name: "two_step_pending_user_same_org",
+      columns: [t.personId, t.orgId],
+      foreignColumns: [users.personId, users.orgId],
+      name: "second_step_tickets_user_of_org",
     }),
-    hexSha256Check("two_step_pending", t.secretHash, "secret_hash"),
+    hexSha256Check("second_step_tickets", t.ticketHash, "ticket_hash"),
+    hexSha256Check("second_step_tickets", t.browserHash, "browser_hash"),
+    check("second_step_tickets_purpose", sql`${t.purpose} IN ('verify', 'setup')`),
     check(
-      "two_step_pending_times",
-      sql`${t.expiresAt} > ${t.createdAt} AND ${t.expiresAt} <= ${t.createdAt} + interval '10 minutes' AND (${t.doneAt} IS NULL OR ${t.doneAt} >= ${t.createdAt})`,
+      "second_step_tickets_identity",
+      sql`(${t.pendingProvider} IS NULL) = (${t.pendingSubject} IS NULL)`,
     ),
-    check("two_step_pending_tries", sql`${t.tries} BETWEEN 0 AND 5`),
-    check("two_step_pending_done", sql`(${t.doneAt} IS NULL) = (${t.sessionId} IS NULL)`),
-    index("two_step_pending_person_idx").on(t.personId),
-    index("two_step_pending_expires_idx").on(t.expiresAt),
+    check(
+      "second_step_tickets_times",
+      sql`${t.expiresAt} > ${t.createdAt} AND ${t.expiresAt} <= ${t.createdAt} + interval '15 minutes' AND (${t.consumedAt} IS NULL OR ${t.consumedAt} >= ${t.createdAt})`,
+    ),
+    check("second_step_tickets_tries", sql`${t.tries} BETWEEN 0 AND 5`),
+    index("second_step_tickets_person_idx").on(t.personId),
+    index("second_step_tickets_created_idx").on(t.createdAt),
   ],
 );
