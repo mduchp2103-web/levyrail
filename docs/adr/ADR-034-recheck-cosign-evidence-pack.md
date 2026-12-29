@@ -1134,10 +1134,12 @@ charged yet; (2) a follow-up amendment; (3) no public re-checks in this version;
    - **`channel` becomes a stored column** of `receipt_confirmations` (C1 gives the number, C15
      writes the migration). Today it is derived from `as` in `confirmation_payload_core` and in the
      list route, so changing the derivation would change the bytes of rows signed before, and of
-     every re-signing after a key's revocation (ADR-018a §2.7). The column is added with a DDL
-     default that gives every existing row its value today (`session` for the agency,
-     `email_link` for the client), with no `UPDATE` (hard rule 3). The builder, the list, the
-     public list and the pack read the column, never `as`.
+     every re-signing after a key's revocation (ADR-018a §2.7). The column is added as a generated
+     column computed from `as` (the rule `confirmation_payload_core` uses today: `session` for the
+     agency, `email_link` for the client), then made an ordinary column (`DROP EXPRESSION`); every
+     existing row gets the value it is signed with, with no `UPDATE` (hard rule 3). A
+     `BEFORE INSERT` trigger fills new rows. The builder, the list, the public list and the pack
+     read the column, never `as`.
    - Rows written after the switch: a client confirmation or withdrawal gets
      `agency_registered_email`; the agency's stays `session`. A row pending signature at the
      switch keeps the value it was written with.
