@@ -2468,12 +2468,13 @@ Not in the OpenAPI document until live. The bodies are in
   `{ "second_step", "ticket" }` (32 bytes, base64url, 43 characters) in place of a session, with the
   browser cookie `__Host-levyrail_second_step`. No ticket is ever in a URL.
 - `POST /v1/auth/second-step/verify` `{ "ticket", "code" }`: no session. The answer is §6.2's
-  session answer. Every refusal of a well-formed code or ticket is the one
+  session answer. Every refusal of a code or a ticket is the one
   `400 invalid_second_step`.
-- **A code** is taken as typed (1 to 32 characters) and read once, by `readSecondStepCode`: spaces
-  and dashes dropped, letters upper-cased; six ASCII digits are an app code; twelve characters, with
-  `0`, `1` and `8` read as `O`, `I` and `B`, that are then base 32 are a recovery code. Any other
-  text is counted as a try of an app code and refused with `400 invalid_second_step`.
+- **A code** is taken as typed (1 to 32 characters) and read once, by `readSecondStepCode`: ASCII
+  spaces and hyphens dropped, `a` to `z` upper-cased, no other character changed; six ASCII digits
+  are an app code; twelve characters, with `0`, `1` and `8` read as `O`, `I` and `B`, that are then
+  base 32 are a recovery code. Any other text is counted as a try of an app code and refused with
+  `400 invalid_second_step`.
 - `POST /v1/auth/second-step/setup` `{}`, `{ "code" }` (a step already on) or `{ "ticket" }` (a
   setup ticket): `{ "secret", "otpauth_url" }`, once. The address is `otpauth://totp/…` with the
   same `secret` once and, if named, `algorithm=SHA1`, `digits=6`, `period=30`. The page draws the

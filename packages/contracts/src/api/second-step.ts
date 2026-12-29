@@ -46,7 +46,9 @@ export function readSecondStepCode(typed: string): {
   code: string;
   well_formed: boolean;
 } {
-  const t = typed.replace(/[\s-]/g, "").toUpperCase();
+  // ASCII only: the ASCII space and hyphen-minus are dropped, a to z upper-cased; any other
+  // character (NBSP, an en dash, `ß`, `ı`) stays, so the text reads as no code.
+  const t = typed.replace(/[ -]/g, "").replace(/[a-z]/g, (c) => c.toUpperCase());
   if (/^[0-9]{6}$/.test(t)) return { kind: "app", code: t, well_formed: true };
   if (t.length === 12) {
     const r = t.replace(/0/g, "O").replace(/1/g, "I").replace(/8/g, "B");
@@ -117,7 +119,11 @@ export const SecondStepSetupResponse = z
     (r) => {
       const q = r.otpauth_url.indexOf("?");
       if (q <= 0) return false;
-      const params = new URLSearchParams(r.otpauth_url.slice(q + 1));
+      if (r.otpauth_url.includes("#")) return false;
+      // keys compared in lower case, so `Digits=8` or a second `SECRET=` cannot pass
+      const params = new URLSearchParams();
+      for (const [k, v] of new URLSearchParams(r.otpauth_url.slice(q + 1)))
+        params.append(k.toLowerCase(), v);
       const secrets = params.getAll("secret");
       // the app must make the codes the server takes (§2.2): SHA-1, 6 digits, 30 seconds
       const fixed: [string, string][] = [

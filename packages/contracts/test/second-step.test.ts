@@ -44,6 +44,7 @@ describe("SecondStepCode and readSecondStepCode (ADR-041 §2.4 item 5, §2.5)", 
     expect(SecondStepCode.safeParse("").success).toBe(false);
     expect(SecondStepCode.safeParse(123456).success).toBe(false);
     expect(SecondStepCode.safeParse("1".repeat(33)).success).toBe(false);
+    expect(SecondStepCode.safeParse("1".repeat(32)).success).toBe(true);
   });
   it.each([
     ["012345", "app", "012345", true],
@@ -59,6 +60,17 @@ describe("SecondStepCode and readSecondStepCode (ADR-041 §2.4 item 5, §2.5)", 
     ["١٢٣٤٥٦", "app", "١٢٣٤٥٦", false],
     ["ABCD-EFGH-2349", "app", "ABCDEFGH2349", false],
     ["ABCD-EFGH-234", "app", "ABCDEFGH234", false],
+    ["ABCDEFGH23ß", "app", "ABCDEFGH23ß", false],
+    ["abcdefgh234ı", "app", "ABCDEFGH234ı", false],
+    ["abcdefgh23ﬁ", "app", "ABCDEFGH23ﬁ", false],
+    ["\ufeff123456", "app", "\ufeff123456", false],
+    ["123\u00a0456", "app", "123\u00a0456", false],
+    ["123–456", "app", "123–456", false],
+    ["---", "app", "", false],
+    ["000000000000", "recovery", "OOOOOOOOOOOO", true],
+    ["123456123456", "recovery", "I23456I23456", true],
+    ["999999999999", "app", "999999999999", false],
+    ["ABCD-EFGH-108", "app", "ABCDEFGH108", false],
   ])("reads %s as %s %s (well formed: %s)", (typed, kind, code, ok) => {
     expect(readSecondStepCode(typed)).toEqual({ kind, code, well_formed: ok });
   });
@@ -304,14 +316,21 @@ describe("the review's gaps (fable, 29/12)", () => {
 describe("C7's attack (claude/c7-two-step-contract-attack, C7-A1): the app makes the codes §2.2 takes", () => {
   const url = (q: string) =>
     `otpauth://totp/Levyrail:p%40example.com?secret=${SECRET}&issuer=Levyrail${q}`;
-  it.each(["&digits=8", "&period=60", "&algorithm=SHA256", "&digits=6&digits=8"])(
-    "refuses %s",
-    (q) => {
-      expect(
-        SecondStepSetupResponse.safeParse({ secret: SECRET, otpauth_url: url(q) }).success,
-      ).toBe(false);
-    },
-  );
+  it.each([
+    "&digits=8",
+    "&period=60",
+    "&algorithm=SHA256",
+    "&digits=6&digits=8",
+    "&Digits=8",
+    "&ALGORITHM=SHA256",
+    "&SECRET=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "&digits=6#x",
+    "&algorithm=sha1",
+  ])("refuses %s", (q) => {
+    expect(SecondStepSetupResponse.safeParse({ secret: SECRET, otpauth_url: url(q) }).success).toBe(
+      false,
+    );
+  });
   it("takes the defaults said out loud", () => {
     const q = "&algorithm=SHA1&digits=6&period=30";
     expect(SecondStepSetupResponse.safeParse({ secret: SECRET, otpauth_url: url(q) }).success).toBe(
