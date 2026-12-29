@@ -59,8 +59,10 @@ means, how many tries, what an account may require, and what is **not** claimed.
   that confirms stays), so a session an intruder made before the person turned it on does not survive
   (§2.6).
 - **What is not asked, and stated:** API keys, and approvals decided from Telegram and Slack
-  (ADR-028 and the chat connectors), take no second step; an approval from a chat is the chat's own
-  identity.
+  (`docs/debut/f2-chat-approval-spec.md` and ADR-013), take no second step; an approval from a chat is
+  the chat's own identity. **A chat account linked by an intruder before the step was on also
+  survives turning it on**: after `confirm` the page lists the person's live chat links and human keys
+  and offers to revoke them.
 - **API keys are not sessions.** A key is made from a session (ADR-005 §2.9). A **human key** carries
   `approvals:decide`, `policies:write` and `kill_switch:write`, and **no change of the second step
   revokes a key**. A key made by an intruder before the person turned the step on therefore survives
@@ -71,11 +73,18 @@ means, how many tries, what an account may require, and what is **not** claimed.
 
 Routes, none in the first OpenAPI document until live. **Credential:** the ordinary session with the
 CSRF header (ADR-005 §2.3), except where a point says a ticket. Every route that takes a **code**
-(app code or recovery code) uses **the same limits and the same step claim as §2.4**; there is no
-route that takes a code without them.
+(app code or recovery code) uses **the limits and the step claim of §2.4**; there is no route that
+takes a code without them. **The code of a pending secret (`confirm`) is counted apart**
+(`second_step_confirm:<person id>`, 5 in 15 minutes, no daily cap): it proves only that the app was set
+up and is no guess at the active secret, so a mailbox holder who spent the sign-in allowance cannot
+block a person who signed in with a recovery code from replacing the app. **Tries made inside a
+session** (`setup`, `disable`, `recovery-codes`) count in a bucket of that **session**
+(`second_step_session:<session id>`, 5 in 15 minutes), not in the person's sign-in buckets, so a stolen
+session cannot use up the person's daily allowance.
 
-- `POST /v1/auth/second-step/setup`: **with the step off it needs a fresh sign-in: the session is at most
-  10 minutes old** (checked in the database function `two_step_begin`, not only in the route; an older
+- `POST /v1/auth/second-step/setup`: **with the step off it needs a fresh sign-in: the session's sign-in is at most
+  10 minutes old (`signed_in_at`, §2.8, never `created_at`: a client switch makes a new session row and
+  would make an old session look fresh)** (checked in the database function `two_step_begin`, not only in the route; an older
   session gets `403 sign_in_again` and signs in again). It makes a **pending** secret (160 random bits, base 32), stored
   **apart from the active one** (§3), and answers it and the `otpauth://` address once. **The QR is
   drawn in the page itself** from that address; no outside service sees it. **When a second step is
@@ -94,12 +103,18 @@ route that takes a code without them.
 - `POST /v1/auth/second-step/recovery-codes` `{code}`: a new set; **every older code is void**.
 - `GET /v1/auth/second-step` answers `{enabled, recovery_codes_left}` and nothing of any secret.
 - **A person who signed in with a recovery code** (`sessions.second_step_via = 'recovery'`) may, for
-  **15 minutes** from that session's creation, call `setup` and `confirm` **without** a current code, so
+  **15 minutes** from that session's `signed_in_at` (§2.8; a client switch copies it and does not renew
+  it), call `setup` and `confirm` **without** a current code, so
   a lost phone is replaced by a new app and a new set in one visit. The code was already counted at the
   sign-in. After 15 minutes the session needs a code as any other.
 - **The person is told by mail** (the account's own address, text without a code or a secret) when the
   step is turned on, turned off, replaced, given a new set of recovery codes, when a recovery code
-  was used, or when the daily cap of §2.4 point 7 is reached. The mail is the only warning a person gets that someone enrolled in their place (§2.7).
+  was used, or when the daily cap of §2.4 point 7 is reached. **A mail warns only while the mailbox is still the person's** (§2.7); the same events are shown to the
+  person and to the holder in the dashboard (§2.7). **The mail has no link that turns anything off.**
+  Each mail is a row written in the transaction of the change and sent by a worker job; it holds the
+  person id and the kind of mail, no address, no code. The `otpauth://` issuer and label come from the
+  environment (`Levyrail (staging)` there, plain `Levyrail` on production), so two entries in one app
+  are told apart.
 
 ### 2.4 The sign-in with a second step
 
@@ -109,60 +124,91 @@ route that takes a code without them.
    it makes the browser-bound token and the web page posts it to `magic-link/verify`). The token, its
    browser binding, the account lock and the sign-up throttle work as today.
 2. **Not enabled, not required:** a session, as today.
-3. **Enabled: the database decides, not the route.** The session is inserted by `sign_in_with_magic_link`
-   (and `verify_sign_in_code`, which calls it). For a person who has the step on, these functions
-   **return "second step needed" with the person and insert nothing**: no session, no linked provider
-   identity, no `signed_in` event. **So no route, and no older release of the API, can make a session for
-   such a person.** The route then creates a **ticket** and answers
-   `200 {"second_step": "required", "ticket": "<32 random bytes, base64url>"}` in the **body**. **No
-   ticket is ever in a URL, a fragment or a redirect**, so none can be planted in another person's
-   browser. The ticket is **bound to the browser** that made it: with the answer the route sets the
-   cookie `__Host-levyrail_second_step` (32 random bytes; `HttpOnly`, `Secure`, `SameSite=Strict`,
-   `Path=/`, **as long as the ticket: 5 minutes, 15 for a `setup` ticket**) and the row stores only its
-   SHA-256; the second-step call must carry both.
-   Only the SHA-256 of the ticket is stored too. The page keeps the ticket in memory only. **A web page of an older release that does not know the
-   answer shows an error and does not loop** (test, §5).
+3. **The database decides, not the route.** The session is inserted by `sign_in_with_magic_link` (and
+   `verify_sign_in_code`, which calls it). **These functions insert a session only for a person who
+   has no active step and is in no account that requires one.** Otherwise they insert **no session, no
+   linked provider identity and no `signed_in` event**, and return the outcome `verify` (step on) or
+   `setup` (required, none on). The requirement is read in the same function, under the person's lock
+   (§2.6). So no route, and no older release of the API, can make a session for such a person.
+   **The ticket is made in the same transaction that consumes the token** (a failure between two
+   commits would burn a link): the route makes the ticket and the cookie secret **before** the call and
+   passes **their two hashes**; the function inserts the ticket row (person, organization, purpose,
+   pending identity) itself and returns only the outcome. **No function makes a ticket from a person
+   id the API names.** The older release calls the old signature, which passes no hashes: it gets **no
+   row**, a clean `400 invalid_token`, and no session. The route answers
+   `200 {"second_step": "required", "ticket": "<32 random bytes, base64url>"}` (or `"setup"`) in the
+   **body**. **No ticket is ever in a URL, a fragment or a redirect**, so none can be planted in another
+   person's browser. The ticket is **bound to the browser** that made it: with the answer the route
+   sets the cookie `__Host-levyrail_second_step` (32 random bytes; `HttpOnly`, `Secure`,
+   `SameSite=Strict`, `Path=/`, **as long as the ticket: 5 minutes, 15 for a `setup` ticket**) and the
+   row stores only its SHA-256; the second-step call must carry both. Only the SHA-256 of the ticket is
+   stored too. The page keeps the ticket in memory only (a reload starts again, and the page says so).
+   **A web page of an older release that does not know the answer shows an error and does not loop**
+   (test, §5). Two tabs share one cookie name: the step page tells an older tab "replaced by a newer
+   sign-in in another tab" and stops it (page only).
 4. The ticket row has the person, the organization of the first step, `purpose` (`verify` or
    `setup`, §2.7), the **pending identity** of an OAuth login (provider and subject, ADR-011 §2.3),
-   `created_at`, `expires_at` (**5 minutes**), a try count and `consumed_at`.
+   `created_at`, `expires_at` (**5 minutes; 15 for `setup`**), a try count and `consumed_at`. **`confirm`, `disable`
+   and an operator reset set `consumed_at` on every live ticket of the person**, so a ticket does not
+   come back to life.
 5. `POST /v1/auth/second-step/verify` `{ticket, code}` takes **no session**; the ticket and its
    cookie are the credential, and it counts in the **same per-address verify bucket** as the link's
    verify (30 an hour, ADR-005 §2.5), so a sign-in with a second step uses two of them. It is **two
    database calls**, because the secret is sealed and the code is compared by the API:
-   - **(a)** one transaction locks the ticket row, checks that it is live, has the cookie's hash and has
-     the purpose `verify`, **counts the try and commits** (every try counts, right or wrong), and
-     returns the sealed secret, the ticket id and the database time;
+   - **(a)** one transaction takes `kind` (`app` or `recovery`), locks the ticket row, checks that it is
+     live, has the cookie's hash and has the purpose `verify` (a dead, spent or foreign ticket is `400`
+     and counts for no person), then, **for `app` only**, makes the 15-minute count (`429`) and the daily
+     count (`400`), then the ticket's own count; it **counts the try and commits** (every try counts,
+     right or wrong), **writes the buckets itself and returns the refusal instead of raising, so the
+     count commits** (the auth role may not execute `rate_limit_hit`), and returns the sealed secret,
+     the ticket id and the database time;
    - the API opens the secret, compares the code in constant time against the previous, current and
-     next step (and, for a 12-character code, the recovery codes by their HMAC);
+     next step (and, for a 12-character code, the recovery codes, **each opened and compared in constant time, all
+     unused ones always compared**). **The kind of code is decided after the text is normalised**: spaces and
+     dashes are dropped and letters upper-cased (`123 456` and `yvok-ysry-apb4` are read as typed), and
+     in a 12-character code `0`, `1` and `8` read as `O`, `I` and `B` (base 32 has none of them); any
+     other shape is `400` and counts as `app`;
    - **(b)** only on a match, one transaction consumes the ticket if it is still live, claims the time
      step (`UPDATE … SET last_step = $step WHERE last_step < $step`; `last_step` is never null, §3),
      re-checks that the account is not locked and the person is not deleted, links the pending
-     identity, makes the session, writes `signed_in`, and answers `200` with the cookies as the first
-     step does today. A lost race (an used step, a consumed ticket) is the answer of point 6.
+     identity, makes the session with `signed_in_at` set to **the first step's time**, writes
+     `signed_in`, and answers `200` with the cookies as the first step does today. **An identity
+     conflict (`LRS03`) rolls back everything and answers `400 invalid_second_step`.** `confirm` with a
+     `setup` ticket does in one transaction all that this call does. A lost race (an used step, a consumed ticket) is the answer of point 6.
 6. **Wrong code, wrong or missing ticket, a missing or wrong cookie, an expired or used ticket, a
    used time step, and a ticket of a person whose step was turned off in between all answer the same
    `400 invalid_second_step`** with the same body and headers. The time is not claimed to be the same.
 7. **The limits, per person and not per ticket** (so a new first step never gives new tries):
-   - **5 tries in 15 minutes** (bucket `second_step:<person id>`, a fixed window, ADR-005 §2.5; a sixth
-     is `429` with `Retry-After`, **even with the right code**, until the window ends). A fixed window
+   - **5 app-code tries in 15 minutes** (bucket `second_step:<person id>`, a fixed window, ADR-005 §2.5;
+     a sixth is `429` with `Retry-After`, **even with the right code**, until the window ends). **A
+     recovery code never counts here** (point 9). A fixed window
      lets up to 10 tries fall across a boundary; stated, as in ADR-005 §18.
    - **20 app-code tries a day** (a second counter of the same bucket class; **every** try counts, right
      or wrong, because the count is made in call (a) before the code is compared): when spent, every app
      code is `400 invalid_second_step` until the next day; the person uses a recovery code.
-   - **5 tries per ticket**, then the ticket is dead.
+   - **5 tries per ticket**, then the ticket is dead (the sixth try on the same ticket is `400`; a sixth
+     try on a second ticket is the `429` above). On a session route the ticket's count is replaced by
+     the session's (§2.3).
    - A counter that cannot be written answers `503` and the code is not looked at (the count is made
      in call (a), before the code is compared).
 8. **The odds, with the real numbers.** Three steps are valid at a time, so one try hits with chance
    3 in 1,000,000. With the daily cap, 20 tries a day give at most 6 in 100,000 a day (about 2% a year of
-   continuous attack on one chosen person), and the 5-in-15-minutes limit makes the cap the binding
-   one (480 tries a day would otherwise be 0.14% a day). The person gets the mail of §2.3 when
+   continuous attack on one chosen person), and the daily cap is what binds: the 15-minute limit
+   alone would allow 480 tries a day (0.14% a day). The window is fixed, so up to 40 tries can fall
+   across midnight UTC. The person gets the mail of §2.3 when
    the cap is reached.
-9. **Recovery codes are limited per ticket only (5 tries) and by the general limits.** They are 60
+9. **Recovery codes are limited per ticket (5 tries; on a session route per session) and by the
+   general limits, and never by the person's app-code buckets.** They are 60
    random bits each; ten live ones give at most 10 in 2⁶⁰ per try, and **a right recovery code is
    never refused because of other people's wrong app codes**. This is what keeps a person who holds
    the phone's recovery codes from being locked out by someone who only holds the mailbox. The cost is
-   stated: a mailbox holder can spend the person's app-code allowance of the day; the person then
-   signs in with a recovery code, or tomorrow with the app.
+   stated: a mailbox holder can spend the person's app-code allowance every day; the person then needs
+   a recovery code at each sign-in and gets a new set by replacing the app in that visit (§2.3, the
+   pending code is counted apart), until the mailbox is recovered. **Counting the verify calls in the
+   per-address bucket (30 an hour) depends on C-2** (ADR-005 §13 item 6 / #2841: today every web user
+   shares one address): second-step verify is counted **per person and per ticket only**, and no
+   requirement or step is switched on in production before the per-address count is the person's real
+   address.
 10. The step is computed from **the database clock** (ADR-005 §2.1: `expires_at > now()` is the
     existing way every time in the sign-in is decided), and **the database accepts only its own current
     step, one before and one after**, so a wrong clock or a bug in the API cannot push `last_step` into
@@ -178,16 +224,21 @@ route that takes a code without them.
   same key, bound to the person id and the code's number), and compared after opening. A bare hash of
   2⁶⁰ values could be searched offline from a copy of the table, and a keyed hash whose key is the
   session secret would **void every recovery code, without a word, the day that secret is changed after
-  an incident**; a sealed code is re-sealed by the key rotation of ADR-040 and does not depend on the
-  session secret. The cost is the same as the secret's: a leak of the database **and** the key gives
+  an incident**; a sealed code does not depend on the
+  session secret, and **this ADR amends ADR-040 §1, §2.6 and its final count** (they name four tables
+  and do not know these): `person_second_steps` (active and pending secret) and `person_recovery_codes`
+  are re-sealed with the others, each sealed value has `ciphertext`, `nonce` and `key_id`, and **no
+  rotation may reach its step 4 (removal of the old key) before that code exists**, or every person
+  with the step on would get `503`. The cost is the same as the secret's: a leak of the database **and** the key gives
   the codes away. `used_at` marks a spent one.
-- A recovery code goes in the same field as the app code (6 digits against 12 characters).
+- A recovery code goes in the same field as the app code (6 digits against 12 characters; the text is
+  normalised first, §2.4 point 5).
 - **A recovery code that signs in does not turn the step off.** The session it makes has
   `second_step_via = 'recovery'` (§2.3, 15 minutes of replacing the app), and the mail of §2.3 goes out.
 - **A lost phone with no recovery code** has no self-service way: the mailbox is exactly what the step
   does not trust. The way is an **operator reset** (a database function run by a person, after the
-  checks the maintainer names in the runbook): it turns the step off, **empties the sealed secret and the codes, revokes every session of the
-  person and lists and revokes their human keys**, writes the events (§3) and sends the mail. If the
+  checks the maintainer names in the runbook): it turns the step off, **empties the sealed secret and the codes, revokes every session, every human
+  key, every chat identity and every unused chat link code of the person, in every organization**, writes the events (§3) and sends the mail. If the
   account **requires** the step (§2.7) the person is sent through `setup` at their next first step.
   The checks are the maintainer's to decide (§6, question 1).
 
@@ -196,8 +247,11 @@ route that takes a code without them.
 Turning on (the `confirm`), turning off, a new set and an operator reset **revoke every other
 session of the person**; for an operator reset, which has no session, **all** of them. The session
 that confirms or asks stays. All of these, and every creation of a session and every client switch
-(ADR-005 §12 item 3), run under **one lock on the person's row** in `people`, and **read the person's state after the lock
-is taken**, so a switch that races a revocation cannot leave a live session behind, and a sign-in
+(ADR-005 §12 item 3), run under **one lock on the person's row**: `SELECT … FROM people … FOR NO KEY UPDATE`, taken
+**before** any session, ticket or second-step row and before any `organizations` row (the switch reads the
+session's person without a lock, locks the person, then locks and re-checks the session, so it cannot
+deadlock against `confirm`; times after a wait are `clock_timestamp()`), and **read the person's state
+after the lock is taken**, so a switch that races a revocation cannot leave a live session behind, and a sign-in
 that races a `confirm` sees the step on.
 
 ### 2.7 What an account may require
@@ -223,8 +277,13 @@ that races a `confirm` sees the step on.
   enrol their own app in the person's place, and the person is then locked out (§2.5 has the operator
   reset). **The requirement therefore protects nobody until each member has enrolled**, and the mail of
   §2.3 and the holder's list above are the only warnings. This is stated, and the reset runbook names the case.
-- **The switch of ADR-005 §12 does not ask again** (the person passed the step in this session), and
-  the session made by a switch copies `second_step_at` and `second_step_via` from the one it replaces.
+- **The switch of ADR-005 §12 into a client of an account that requires the step is refused with `403
+sign_in_again` when the session's `second_step_at` is null**, and nothing is written (a session made
+  before the requirement, or before the person was linked to such a client, never passed a step). A
+  session that did pass it switches without asking again, and the session made by a switch **copies**
+  `signed_in_at`, `second_step_at` and `second_step_via` from the one it replaces. **Every way that
+  makes a session** (also an invitation, if ADR-017a is accepted) goes through the check of §2.4
+  point 3.
 - A person with users in two accounts, one requiring it and one not, has it once and is asked at every
   sign-in as soon as it is on.
 - **Turning the requirement on revokes nothing.** Sessions that exist last their 8 hours (ADR-005
@@ -232,12 +291,16 @@ that races a `confirm` sees the step on.
 
 ### 2.8 What a session records
 
-`sessions` gets two nullable columns: **`second_step_at`**, the time of the second step that made the
+`sessions` gets three nullable columns: **`signed_in_at`**, the database time of the sign-in that began
+the session (a switch copies it and never sets it to now; null, for a session made before this ADR,
+counts as too old for `setup`), and **`second_step_at`**, the time of the second step that made the
 session (null when the person had none, and for every session made before this ADR), and
 **`second_step_via`**, `'app'` or `'recovery'`. `GET /v1/session` answers `second_step: true | false`
 and nothing else of them. Nothing else in the API changes its answer by these values in this release;
 they exist so a later route can ask for a recent second step. They record that a step was passed, not
-that the person is who they say.
+that the person is who they say. The session that ran `confirm` is **replaced** by a new one with
+`second_step_at` set (the table allows no update of a session but its revocation, so `GET /v1/session`
+never says `false` right after turning it on).
 
 ## 3. Data (C1)
 
@@ -251,7 +314,9 @@ new table**:
   and has the rotation plan of ADR-040 (draft; its two-key loader and re-seal command are what the
   rotation of these rows needs), under a purpose label of its own, with the **person id bound into the
   ciphertext**, so a row copied to another person does not open (a TOTP secret cannot be hashed: a code
-  is computed from it). `LEVYRAIL_PII_KEK` is **not** used: it is not set on production. **If the key is
+  is computed from it). `LEVYRAIL_PII_KEK` is **not** used (the operator's word on 29/12/2026 is that it is not set on
+  production; the repository cannot show it, since `render.yaml` declares both with `sync: false`; the
+  deploy checklist checks that `LEVYRAIL_CONNECTOR_SECRET_KEY` is set on `levyrail-api`). **If the key is
   missing, or a row does not open, the answer is `503` for that person and never a session; everyone
   else signs in as before** (test, §5). A row with a pending secret older than 15 minutes has it
   cleared by the hourly housekeeping.
@@ -267,8 +332,12 @@ null default false`, settable only on a `platform` organization.
   runtime role** (as `people` and the other global tables are); every read and write is a `SECURITY
 DEFINER` function of the auth role that takes the person id from the first step's result, the session
   or the ticket, **never from a request body** (hard rule 2). `organizations.require_two_step` has the
-  ordinary RLS of `organizations`; the function that sets it checks that the caller holds **that**
-  account. A test proves the runtime role cannot read the three tables.
+  ordinary RLS of `organizations`, **and a trigger as `guard_organizations_holder` (0167) lets only the
+  table owner change the column** (the runtime role has `UPDATE` on `organizations`, so a function
+  alone would not be the only writer; a test proves the runtime role cannot). The function that sets it
+  takes the account as **the parent of the session's organization** and checks that the caller is its
+  `holder_person_id`; an account with no holder cannot set the rule until the operator names one
+  (`set_account_holder`), and **an operator can lift the rule** (the runbook names this). A test proves the runtime role cannot read the three tables.
 - **Same-tenant parent check.** A ticket's `(person_id, org_id)` must be a `users` row
   (composite foreign key to `users (person_id, org_id)`).
 - **Events (hard rule 3).** `auth_events.org_id` is not null and `kind` is a closed list
@@ -276,11 +345,22 @@ DEFINER` function of the auth role that takes the person id from the first step'
   migration adds the kinds `two_step_enabled`, `two_step_disabled`, `two_step_replaced`,
   `two_step_reset`, `recovery_codes_replaced`, `recovery_code_used`, `two_step_required_set` and
   `sessions_revoked`, with their check. **A person-level event is written once for each organization in
-  which the person has a user** (the organization of the session for a change made in a session), in
-  the same transaction as the change; an operator reset, which has no session, writes one for each. An
+  which the person has a user, always, with that organization's `user_id`** (the new kinds join
+  `auth_events_kind_refs`), in the same transaction as the change, for a change made in a session and
+  for an operator reset alike. The kind `second_step_cap_reached` (the daily cap of §2.4 point 7) is
+  written once per person, organization and day. An
   event carries no secret, no code and no address.
-- **Erasure.** `erase_account` (ADR-005 §2.8) deletes the person's rows of the three tables, and a
-  test proves it.
+- **Erasure.** The deletes are in `erasure_apply` (which `erase_account` calls, 0200): tickets and
+  codes before their parents, then the step row; a test proves it.
+- **The database functions** are written again from §2 and §3; the draft of 29/12 on
+  `claude/c1-two-step-tables` predates this text and does not implement it (its hold runs after the
+  session is made, `remove` and `set_required` take no code, the rule is keyed by the client, recovery
+  codes are bare hashes counted with the app code). They are: `two_step_begin(session, secret_hash,
+sealed…)`, `two_step_confirm(session, secret_hash, code…)`, `two_step_disable(session, secret_hash,
+code…)`, `two_step_new_codes(…)`, `two_step_verify_a(ticket_hash, browser_hash, kind)`,
+  `two_step_verify_b(ticket_hash, browser_hash, step or recovery n)`, `two_step_set_required(session,
+secret_hash, code…, required)`, `two_step_reset(person, operator)`, and the changed sign-in functions
+  of §2.4 point 3. Each session function takes the session **id and the hash of its secret**.
 - **Two-tenant tests:** a person with users in two organizations has one step; a person of organization
   A never reads, confirms, disables or resets that of a person of B; a requirement set by A's holder
   does not touch B's members.
@@ -290,8 +370,7 @@ DEFINER` function of the auth role that takes the person id from the first step'
 - **Rule 1:** no money. **Rule 2:** §3. **Rule 3:** §3 (state, event and session in one transaction).
 - **Rule 6:** `second_step_at` and `second_step_via` are stored facts of a passed step, not a claim of
   identity. **Rule 8:** this text first; no merge before the maintainer accepts it.
-- **Rule 16:** secrets only through the sealing key of ADR-040 and the session secret's derivation;
-  nothing assumes one organization.
+- **Rule 16:** secrets only through the sealing key of ADR-040; nothing assumes one organization.
 
 ## 5. Acceptance tests (two people, two organizations, a person in both)
 
@@ -350,6 +429,25 @@ DEFINER` function of the auth role that takes the person id from the first step'
 27. Changing `LEVYRAIL_SESSION_SECRET` voids no recovery code.
 28. `confirm` takes the person's row lock: a sign-in racing a `confirm` on two connections either sees
     the step on and is held, or finishes before it and is revoked by it.
+
+29. **A client switch does not make an old session fresh:** a session whose sign-in is older than 10
+    minutes that switches to its own client is still `403 sign_in_again` at `setup`, and a recovery
+    session older than 15 minutes that switches still needs a code.
+30. **A person who must have the step but has none** gets no session from the sign-in functions of the
+    release before, and an old session cannot switch into a requiring client.
+31. With both app-code counters full, a recovery sign-in, `setup` and `confirm` still succeed
+    (`confirm` is counted apart); tries inside a session count in the session's bucket and do not
+    touch the person's.
+32. A recovery code typed with dashes, spaces or lower case, and an app code typed `123 456`, are read
+    right and counted as their own kind; `0`, `1` and `8` in a recovery code read as `O`, `I`, `B`.
+33. After a re-seal with only the new key loaded, a TOTP code and a recovery code both work.
+34. A sign-in that fails after the token is consumed leaves the link usable again (the ticket is made in
+    the same transaction); the release before gets `400 invalid_token` and no session.
+35. A switch and a `confirm` run together on two connections and neither ends in a deadlock error.
+36. The runtime role cannot change `organizations.require_two_step`; an account with no holder cannot
+    set it; an operator can lift it.
+37. An operator reset revokes the person's chat identities and unused link codes as well as keys.
+38. An identity conflict at call (b) answers `400 invalid_second_step` and leaves nothing behind.
 
 ## 6. Open questions for the maintainer
 
