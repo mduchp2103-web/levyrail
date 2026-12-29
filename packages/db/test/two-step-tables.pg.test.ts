@@ -60,6 +60,30 @@ describePg("customers' second sign-in step: tables and functions (real Postgres)
       )
     )[0]?.ok;
 
+  const signIn = async (email: string, sessionSecretHash = fresh()) => {
+    const tokenHash = fresh();
+    // The test signs one address in many times: drop its earlier links (the hourly throttle).
+    await queryRows(pgx.admin, sql`delete from magic_link_tokens where email = ${email}`);
+    await createMagicLink(auth, {
+      email,
+      tokenHash,
+      ipHmac: hash("ip"),
+      ttlSeconds: 900,
+      maxLive: 3,
+    });
+    const s = await signInWithMagicLink(auth, {
+      tokenHash,
+      sessionSecretHash,
+      ipHmac: hash("ip"),
+      sessionTtlSeconds: 3600,
+      signupsPerIpDay: 1000,
+      budgetLimitMicros: 5_000_000n,
+      budgetCurrency: "USD",
+    });
+    if (s === null) throw new Error("no sign-in");
+    return s;
+  };
+
   beforeAll(async () => {
     pgx = await freshPostgres();
     authPool = new pg.Pool({ ...pgx.adminPool.options, max: 3 });
@@ -67,27 +91,7 @@ describePg("customers' second sign-in step: tables and functions (real Postgres)
       void client.query("set role levyrail_auth");
     });
     auth = drizzle(authPool, { schema });
-    for (const name of ["ann", "bob"] as const) {
-      const tokenHash = fresh();
-      await createMagicLink(auth, {
-        email: `${name}@example.com`,
-        tokenHash,
-        ipHmac: hash("ip"),
-        ttlSeconds: 900,
-        maxLive: 3,
-      });
-      const s = await signInWithMagicLink(auth, {
-        tokenHash,
-        sessionSecretHash: fresh(),
-        ipHmac: hash("ip"),
-        sessionTtlSeconds: 3600,
-        signupsPerIpDay: 1000,
-        budgetLimitMicros: 5_000_000n,
-        budgetCurrency: "USD",
-      });
-      if (s === null) throw new Error("no sign-in");
-      who[name] = s;
-    }
+    for (const name of ["ann", "bob"] as const) who[name] = await signIn(`${name}@example.com`);
   });
   afterAll(async () => {
     await authPool.end();
@@ -186,5 +190,100 @@ describePg("customers' second sign-in step: tables and functions (real Postgres)
     expect(
       await sqlstate(asAuth(sql`select two_step_set_required(${who.bob.sessionId}::uuid, false)`)),
     ).toBe("42501");
+  });
+
+  const hold = async (session: string, secret: string) =>
+    (
+      await asAuth<{ id: string | null }>(
+        sql`select two_step_hold(${session}::uuid, ${hash(secret)}) as id`,
+      )
+    )[0]?.id ?? null;
+  const finish = async (
+    pending: string,
+    secret: string,
+    step: number | null,
+    recovery: string | null = null,
+  ) =>
+    (
+      await asAuth<{ id: string | null }>(
+        sql`select two_step_finish(${pending}::uuid, ${hash(secret)}, ${step}::bigint, ${recovery}::text, ${fresh()}, ${hash("ip")}, interval '1 hour') as id`,
+      )
+    )[0]?.id ?? null;
+  const live = async (session: string) =>
+    (
+      await queryRows<{ live: boolean }>(
+        pgx.admin,
+        sql`select revoked_at is null as live from sessions where id = ${session}::uuid`,
+      )
+    )[0]?.live;
+  const ann = () => who.ann;
+
+  it("a first step for a person with a second step makes no session: only a right code does, once", async () => {
+    const first = await signIn("ann@example.com");
+    const cookie = fresh();
+    const pending = await hold(first.sessionId, cookie);
+    expect(pending).not.toBeNull();
+    expect(await live(first.sessionId)).toBe(false);
+    const p = pending ?? "";
+    // The pending row names its person only with its own cookie.
+    const person = async (c: string) =>
+      (
+        await asAuth<{ p: string | null }>(
+          sql`select two_step_pending_person(${p}::uuid, ${hash(c)}) as p`,
+        )
+      )[0]?.p ?? null;
+    expect(await person(fresh())).toBeNull();
+    expect(await person(cookie)).toBe(ann().personId);
+    expect(await finish(p, fresh(), 200)).toBeNull(); // wrong cookie: nothing, not counted
+    expect(await finish(p, cookie, null)).toBeNull(); // a wrong code, counted
+    expect(await finish(p, cookie, 102)).toBeNull(); // an old step, counted
+    const session = await finish(p, cookie, 200);
+    expect(session).not.toBeNull();
+    expect(await live(session ?? "")).toBe(true);
+    expect(await finish(p, cookie, 201)).toBeNull(); // used once
+    const [row] = await queryRows<{ tries: number }>(
+      pgx.admin,
+      sql`select tries from two_step_pending where id = ${p}::uuid`,
+    );
+    expect(row?.tries).toBe(2);
+  });
+
+  it("five wrong tries end a pending sign-in, even before a right code", async () => {
+    const cookie = fresh();
+    const p = (await hold((await signIn("ann@example.com")).sessionId, cookie)) ?? "";
+    for (let i = 0; i < 5; i++) expect(await finish(p, cookie, null)).toBeNull();
+    expect(await finish(p, cookie, 300)).toBeNull();
+    // The step was not spent: a new pending sign-in may still use it.
+    const cookie2 = fresh();
+    const p2 = (await hold((await signIn("ann@example.com")).sessionId, cookie2)) ?? "";
+    expect(await finish(p2, cookie2, 300)).not.toBeNull();
+  });
+
+  it("an expired pending sign-in makes no session", async () => {
+    const cookie = fresh();
+    const p = (await hold((await signIn("ann@example.com")).sessionId, cookie)) ?? "";
+    await queryRows(
+      pgx.admin,
+      sql`update two_step_pending set created_at = now() - interval '20 minutes', expires_at = now() - interval '11 minutes' where id = ${p}::uuid`,
+    );
+    expect(await finish(p, cookie, 400)).toBeNull();
+  });
+
+  it("a recovery code finishes only its own person's sign-in; a person with no second step is not held", async () => {
+    // Bob: no second step, account does not require it: his session stands.
+    const bob = await signIn("bob@example.com");
+    expect(await hold(bob.sessionId, fresh())).toBeNull();
+    expect(await live(bob.sessionId)).toBe(true);
+    // Bob sets one up; his code does not finish Ann's sign-in, and finishes his own.
+    const row = await begin(bob);
+    const codes = tenCodes();
+    expect(await confirm(bob, row, 50, codes)).toBe(true);
+    const annCookie = fresh();
+    const annPending = (await hold((await signIn("ann@example.com")).sessionId, annCookie)) ?? "";
+    expect(await finish(annPending, annCookie, null, codes[0] ?? "")).toBeNull();
+    const bobCookie = fresh();
+    const bobPending = (await hold((await signIn("bob@example.com")).sessionId, bobCookie)) ?? "";
+    expect(await sqlstate(finish(bobPending, bobCookie, 51, codes[0] ?? ""))).toBe("22023");
+    expect(await finish(bobPending, bobCookie, null, codes[0] ?? "")).not.toBeNull();
   });
 });

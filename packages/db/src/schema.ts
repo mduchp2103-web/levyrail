@@ -6341,3 +6341,45 @@ export const orgTwoStepPolicy = pgTable(
     }),
   ],
 );
+
+/**
+ * A sign-in that passed its first step (link, code or Google) for a person who has a second step,
+ * or whose account requires it: no session yet. The first step's session is revoked in the same
+ * transaction; a session is made only by `two_step_finish` with a right code or a recovery code.
+ * Ten minutes, five tries, used once. The cookie's secret is stored only as a SHA-256 hash.
+ */
+export const twoStepPending = pgTable(
+  "two_step_pending",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    userId: uuid("user_id").notNull(),
+    personId: uuid("person_id")
+      .notNull()
+      .references(() => people.id),
+    secretHash: text("secret_hash").notNull(),
+    createdAt: tstz("created_at").notNull(),
+    expiresAt: tstz("expires_at").notNull(),
+    tries: smallint("tries").notNull().default(0),
+    doneAt: tstz("done_at"),
+    sessionId: uuid("session_id").references(() => sessions.id),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.userId, t.orgId],
+      foreignColumns: [users.id, users.orgId],
+      name: "two_step_pending_user_same_org",
+    }),
+    hexSha256Check("two_step_pending", t.secretHash, "secret_hash"),
+    check(
+      "two_step_pending_times",
+      sql`${t.expiresAt} > ${t.createdAt} AND ${t.expiresAt} <= ${t.createdAt} + interval '10 minutes' AND (${t.doneAt} IS NULL OR ${t.doneAt} >= ${t.createdAt})`,
+    ),
+    check("two_step_pending_tries", sql`${t.tries} BETWEEN 0 AND 5`),
+    check("two_step_pending_done", sql`(${t.doneAt} IS NULL) = (${t.sessionId} IS NULL)`),
+    index("two_step_pending_person_idx").on(t.personId),
+    index("two_step_pending_expires_idx").on(t.expiresAt),
+  ],
+);

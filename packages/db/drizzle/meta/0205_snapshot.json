@@ -1,5 +1,5 @@
 {
-  "id": "1ece7761-444a-4999-a8e2-c87eaf37c4b9",
+  "id": "9608293f-2737-4fdf-b80a-daec8d646014",
   "prevId": "00c5c715-bcd2-4b68-8b54-afa664894e89",
   "version": "7",
   "dialect": "postgresql",
@@ -17721,6 +17721,183 @@
         "transactions_asset_id_caip19": {
           "name": "transactions_asset_id_caip19",
           "value": "\"transactions\".\"asset_id\" ~ '^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}/[-a-z0-9]{3,8}:[-.%a-zA-Z0-9]{1,128}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.two_step_pending": {
+      "name": "two_step_pending",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "person_id": {
+          "name": "person_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "secret_hash": {
+          "name": "secret_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tries": {
+          "name": "tries",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "done_at": {
+          "name": "done_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "two_step_pending_person_idx": {
+          "name": "two_step_pending_person_idx",
+          "columns": [
+            {
+              "expression": "person_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "two_step_pending_expires_idx": {
+          "name": "two_step_pending_expires_idx",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "two_step_pending_org_id_organizations_id_fk": {
+          "name": "two_step_pending_org_id_organizations_id_fk",
+          "tableFrom": "two_step_pending",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "two_step_pending_person_id_people_id_fk": {
+          "name": "two_step_pending_person_id_people_id_fk",
+          "tableFrom": "two_step_pending",
+          "tableTo": "people",
+          "columnsFrom": [
+            "person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "two_step_pending_session_id_sessions_id_fk": {
+          "name": "two_step_pending_session_id_sessions_id_fk",
+          "tableFrom": "two_step_pending",
+          "tableTo": "sessions",
+          "columnsFrom": [
+            "session_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "two_step_pending_user_same_org": {
+          "name": "two_step_pending_user_same_org",
+          "tableFrom": "two_step_pending",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id",
+            "org_id"
+          ],
+          "columnsTo": [
+            "id",
+            "org_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "two_step_pending_secret_hash_sha256": {
+          "name": "two_step_pending_secret_hash_sha256",
+          "value": "\"two_step_pending\".\"secret_hash\" ~ '^[0-9a-f]{64}$'"
+        },
+        "two_step_pending_times": {
+          "name": "two_step_pending_times",
+          "value": "\"two_step_pending\".\"expires_at\" > \"two_step_pending\".\"created_at\" AND \"two_step_pending\".\"expires_at\" <= \"two_step_pending\".\"created_at\" + interval '10 minutes' AND (\"two_step_pending\".\"done_at\" IS NULL OR \"two_step_pending\".\"done_at\" >= \"two_step_pending\".\"created_at\")"
+        },
+        "two_step_pending_tries": {
+          "name": "two_step_pending_tries",
+          "value": "\"two_step_pending\".\"tries\" BETWEEN 0 AND 5"
+        },
+        "two_step_pending_done": {
+          "name": "two_step_pending_done",
+          "value": "(\"two_step_pending\".\"done_at\" IS NULL) = (\"two_step_pending\".\"session_id\" IS NULL)"
         }
       },
       "isRLSEnabled": false

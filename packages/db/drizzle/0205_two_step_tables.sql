@@ -35,12 +35,35 @@ CREATE TABLE "person_totp" (
 	CONSTRAINT "person_totp_last_step" CHECK ("person_totp"."last_step" IS NULL OR "person_totp"."last_step" > 0)
 );
 --> statement-breakpoint
+CREATE TABLE "two_step_pending" (
+	"id" uuid PRIMARY KEY NOT NULL,
+	"org_id" uuid NOT NULL,
+	"user_id" uuid NOT NULL,
+	"person_id" uuid NOT NULL,
+	"secret_hash" text NOT NULL,
+	"created_at" timestamp with time zone NOT NULL,
+	"expires_at" timestamp with time zone NOT NULL,
+	"tries" smallint DEFAULT 0 NOT NULL,
+	"done_at" timestamp with time zone,
+	"session_id" uuid,
+	CONSTRAINT "two_step_pending_secret_hash_sha256" CHECK ("two_step_pending"."secret_hash" ~ '^[0-9a-f]{64}$'),
+	CONSTRAINT "two_step_pending_times" CHECK ("two_step_pending"."expires_at" > "two_step_pending"."created_at" AND "two_step_pending"."expires_at" <= "two_step_pending"."created_at" + interval '10 minutes' AND ("two_step_pending"."done_at" IS NULL OR "two_step_pending"."done_at" >= "two_step_pending"."created_at")),
+	CONSTRAINT "two_step_pending_tries" CHECK ("two_step_pending"."tries" BETWEEN 0 AND 5),
+	CONSTRAINT "two_step_pending_done" CHECK (("two_step_pending"."done_at" IS NULL) = ("two_step_pending"."session_id" IS NULL))
+);
+--> statement-breakpoint
 ALTER TABLE "org_two_step_policy" ADD CONSTRAINT "org_two_step_policy_org_id_organizations_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "org_two_step_policy" ADD CONSTRAINT "org_two_step_policy_setter_same_org" FOREIGN KEY ("set_by_user_id","org_id") REFERENCES "public"."users"("id","org_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "person_recovery_codes" ADD CONSTRAINT "person_recovery_codes_totp_same_person" FOREIGN KEY ("totp_id","person_id") REFERENCES "public"."person_totp"("id","person_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "person_totp" ADD CONSTRAINT "person_totp_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "two_step_pending" ADD CONSTRAINT "two_step_pending_org_id_organizations_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "two_step_pending" ADD CONSTRAINT "two_step_pending_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "two_step_pending" ADD CONSTRAINT "two_step_pending_session_id_sessions_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."sessions"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "two_step_pending" ADD CONSTRAINT "two_step_pending_user_same_org" FOREIGN KEY ("user_id","org_id") REFERENCES "public"."users"("id","org_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "person_recovery_codes_totp_idx" ON "person_recovery_codes" USING btree ("totp_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "person_totp_one_live" ON "person_totp" USING btree ("person_id") WHERE "person_totp"."removed_at" IS NULL;--> statement-breakpoint
+CREATE INDEX "two_step_pending_person_idx" ON "two_step_pending" USING btree ("person_id");--> statement-breakpoint
+CREATE INDEX "two_step_pending_expires_idx" ON "two_step_pending" USING btree ("expires_at");--> statement-breakpoint
 --> statement-breakpoint
 -- Customers' second sign-in step (coordinator 29/12 item 4). Above: what drizzle generated from
 -- schema.ts. Below: privileges, row-level security and functions. A draft on a branch: the ADR
@@ -54,14 +77,22 @@ CREATE UNIQUE INDEX "person_totp_one_live" ON "person_totp" USING btree ("person
 --   or below the row's last_step is refused, so a code works once, also across two API instances.
 -- * Recovery codes: the API makes them and shows them once; here only their SHA-256 hashes, each
 --   used once, only while its TOTP row is live.
--- * Not here yet (needs the ADR): the pending sign-in between the first and the second step (a new
---   session only after the second step), the count of tries per person (the rate-limit table, as
---   the owner's code, ADR-005 §18), and what a lost phone means.
+-- * The pending sign-in: right after a first step, in its transaction, the API calls
+--   two_step_hold. When the person has a live second step (or the account requires one), the new
+--   session is revoked and a pending row is made; only two_step_finish makes the session. Five
+--   tries per pending row; a try with no step and no recovery hash is a wrong code, counted.
+-- * Not here yet (needs the ADR): tries per person across pending rows (the rate-limit table, as
+--   the owner's code, ADR-005 §18), setting up the app while the account requires it and the
+--   person has none, and what a lost phone means.
 REVOKE ALL ON "person_totp" FROM PUBLIC;
 --> statement-breakpoint
 REVOKE ALL ON "person_recovery_codes" FROM PUBLIC;
 --> statement-breakpoint
 REVOKE ALL ON "org_two_step_policy" FROM PUBLIC;
+--> statement-breakpoint
+REVOKE ALL ON "two_step_pending" FROM PUBLIC;
+--> statement-breakpoint
+ALTER TABLE "two_step_pending" ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
 ALTER TABLE "person_totp" ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
@@ -270,3 +301,108 @@ $$;
 REVOKE ALL ON FUNCTION two_step_required(uuid) FROM PUBLIC;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION two_step_required(uuid) TO levyrail_auth;
+
+--> statement-breakpoint
+-- Right after a first step: hold the new session when its person has a live second step, or its
+-- account requires one. The session is revoked and a pending row made (ten minutes); its id is
+-- returned. Null: no second step is needed and the session stands.
+CREATE FUNCTION two_step_hold(p_session uuid, p_pending_secret_hash text)
+RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  who record;
+  t timestamptz := clock_timestamp();
+  new_id uuid;
+BEGIN
+  IF p_pending_secret_hash IS NULL OR p_pending_secret_hash !~ '^[0-9a-f]{64}$' THEN
+    RAISE EXCEPTION 'two_step_hold: invalid argument' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  SELECT * INTO who FROM public.two_step_session(p_session);
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'two_step: no live session' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.person_totp x
+                  WHERE x.person_id = who.person_id AND x.removed_at IS NULL AND x.confirmed_at IS NOT NULL)
+     AND NOT public.two_step_required(who.org_id) THEN
+    RETURN NULL;
+  END IF;
+  UPDATE public.sessions SET revoked_at = t WHERE id = p_session AND revoked_at IS NULL;
+  INSERT INTO public.two_step_pending (id, org_id, user_id, person_id, secret_hash, created_at, expires_at)
+  VALUES (gen_random_uuid(), who.org_id, who.user_id, who.person_id, p_pending_secret_hash, t,
+          t + interval '10 minutes')
+  RETURNING id INTO new_id;
+  RETURN new_id;
+END
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION two_step_hold(uuid, text) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION two_step_hold(uuid, text) TO levyrail_auth;
+--> statement-breakpoint
+-- The person of a live pending sign-in (right cookie, not done, not expired, tries left), for the
+-- API to read the sealed secret with two_step_secret; no row otherwise.
+CREATE FUNCTION two_step_pending_person(p_pending uuid, p_pending_secret_hash text)
+RETURNS uuid
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT p.person_id FROM public.two_step_pending p
+   WHERE p.id = p_pending AND p.secret_hash = p_pending_secret_hash AND p.done_at IS NULL
+     AND p.expires_at > clock_timestamp() AND p.tries < 5
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION two_step_pending_person(uuid, text) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION two_step_pending_person(uuid, text) TO levyrail_auth;
+--> statement-breakpoint
+-- Finish a pending sign-in with the time step of a right code (checked by the API) or the hash of
+-- a recovery code, never both. A step and a hash both null is a wrong code: the try is counted.
+-- Returns the new session's id, or null (wrong, used, expired, out of tries, locked account,
+-- deleted person); every null but an unknown or ended pending row counts one try.
+CREATE FUNCTION two_step_finish(p_pending uuid, p_pending_secret_hash text, p_step bigint,
+  p_recovery_hash text, p_session_secret_hash text, p_ip_hmac text, p_session_ttl interval)
+RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  p record;
+  t timestamptz := clock_timestamp();
+  ok boolean := false;
+  new_session uuid;
+BEGIN
+  IF p_step IS NOT NULL AND p_recovery_hash IS NOT NULL THEN
+    RAISE EXCEPTION 'two_step_finish: a code or a recovery code, not both'
+      USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  IF p_session_ttl IS NULL OR p_session_ttl <= interval '0' OR p_session_ttl > interval '8 hours' THEN
+    RAISE EXCEPTION 'two_step_finish: invalid argument' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  SELECT * INTO p FROM public.two_step_pending x
+   WHERE x.id = p_pending AND x.secret_hash = p_pending_secret_hash
+   FOR UPDATE;
+  IF NOT FOUND OR p.done_at IS NOT NULL OR p.expires_at <= t OR p.tries >= 5 THEN
+    RETURN NULL;
+  END IF;
+  IF NOT public.org_locked(p.org_id)
+     AND NOT EXISTS (SELECT 1 FROM public.people x WHERE x.id = p.person_id AND x.deleted_at IS NOT NULL) THEN
+    IF p_step IS NOT NULL THEN
+      ok := public.two_step_claim(p.person_id,
+              (SELECT x.id FROM public.person_totp x
+                WHERE x.person_id = p.person_id AND x.removed_at IS NULL AND x.confirmed_at IS NOT NULL),
+              p_step);
+    ELSIF p_recovery_hash IS NOT NULL THEN
+      ok := public.two_step_use_recovery(p.person_id, p_recovery_hash);
+    END IF;
+  END IF;
+  IF NOT coalesce(ok, false) THEN
+    UPDATE public.two_step_pending SET tries = tries + 1 WHERE id = p.id;
+    RETURN NULL;
+  END IF;
+  new_session := gen_random_uuid();
+  INSERT INTO public.sessions (id, org_id, user_id, person_id, secret_hash, ip_hmac, created_at, expires_at)
+    VALUES (new_session, p.org_id, p.user_id, p.person_id, p_session_secret_hash, p_ip_hmac, t, t + p_session_ttl);
+  UPDATE public.two_step_pending SET done_at = t, session_id = new_session WHERE id = p.id;
+  RETURN new_session;
+END
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION two_step_finish(uuid, text, bigint, text, text, text, interval) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION two_step_finish(uuid, text, bigint, text, text, text, interval) TO levyrail_auth;
