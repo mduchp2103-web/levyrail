@@ -32,6 +32,7 @@ import {
 import { csrfToken, newSessionSecret } from "./session-cookie.js";
 import { sqlState } from "../sql-state.js";
 import { requestClientIp } from "./request-address.js";
+import { type Held, linkFirstStep, ticketResponse } from "./second-step/ticket.js";
 import type { ClientAddressSource } from "./client-address.js";
 
 /** What the verify route needs (ADR-005 §2.1–§2.3, §2.5, ADR-005a). */
@@ -64,6 +65,12 @@ export interface VerifyDeps {
   readonly signupsOpen?: boolean;
   /** `LEVYRAIL_FREE_BUDGET_MICROS`, a bigint. */
   readonly freeBudgetMicros: bigint;
+  /**
+   * ADR-041 §2.4 (proposed): the first step answers a ticket for a person held for a second step.
+   * Absent → the sign-in functions of before, which give such a person nothing (`400`), never a
+   * session.
+   */
+  readonly secondStep?: boolean;
   /** Budget for one counter write, ms (default 2 000). */
   readonly hitTimeoutMs?: number;
   readonly logger?: { error(message: string, error?: unknown): void };
@@ -288,11 +295,11 @@ export function registerMagicLinkVerify(app: Hono, deps: VerifyDeps): void {
     // cookie it set goes in as its hash, or nothing. A real magic link ignores it.
     const binding = oauthCookie(c.req.header("Cookie"));
     const { secret, secretHash } = newSessionSecret();
-    let signedIn: Awaited<ReturnType<typeof signInWithMagicLink>>;
+    let signedIn: SignedIn | Held | null;
     try {
       signedIn = await deps.authDb.transaction(
         (tx) =>
-          signInWithMagicLink(tx, {
+          (deps.secondStep === true ? linkFirstStep : signInWithMagicLink)(tx, {
             tokenHash: hash,
             sessionSecretHash: secretHash,
             ipHmac: ipSubjectHash(deps.ipHashKey, ip),
@@ -313,6 +320,9 @@ export function registerMagicLinkVerify(app: Hono, deps: VerifyDeps): void {
       });
     }
     if (signedIn === null) return invalidToken();
+    // No session was made (ADR-041 §2.4 point 3). The provider's binding has done its work.
+    if ("secondStep" in signedIn)
+      return ticketResponse(signedIn, binding === undefined ? undefined : OAUTH_COOKIE_CLEAR);
 
     return newSessionResponse(deps, signedIn, secret, secretHash, binding, "magic link verify");
   });

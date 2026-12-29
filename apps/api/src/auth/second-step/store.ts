@@ -61,6 +61,21 @@ export interface SecondStepStore {
 }
 
 export const TRY_WINDOW_SECONDS = 900;
+/** The seconds left in the fixed 15-minute window, on the database clock. */
+export const WINDOW_LEFT = sql`(${TRY_WINDOW_SECONDS}::int - mod(floor(extract(epoch from clock_timestamp()))::bigint, ${TRY_WINDOW_SECONDS}::int))::int`;
+
+/** The unused recovery codes as both try functions answer them: three arrays in one order. */
+export interface RecoveryRow {
+  readonly recovery_n: number[] | null;
+  readonly recovery_sealed: Buffer[] | null;
+  readonly recovery_key_id: string[] | null;
+}
+export const recoveryOf = (r: RecoveryRow): (Sealed & { readonly n: number })[] =>
+  (r.recovery_n ?? []).map((n, i) => ({
+    n,
+    bytes: r.recovery_sealed?.[i] ?? Buffer.alloc(0),
+    keyId: r.recovery_key_id?.[i] ?? "",
+  }));
 
 export function dbSecondStepStore(authDb: Db): SecondStepStore {
   const one = async <T>(query: SQL): Promise<T | undefined> => {
@@ -84,19 +99,18 @@ export function dbSecondStepStore(authDb: Db): SecondStepStore {
         : { enabled: r.enabled, recoveryCodesLeft: r.recovery_codes_left };
     },
     tryCode: async (s, kind) => {
-      const r = await one<{
-        status: string;
-        db_step: string | null;
-        secret_sealed: Buffer | null;
-        secret_key_id: string | null;
-        pending_sealed: Buffer | null;
-        pending_key_id: string | null;
-        recovery_n: number[] | null;
-        recovery_sealed: Buffer[] | null;
-        recovery_key_id: string[] | null;
-        window_left: number;
-      }>(
-        sql`select t.*, (${TRY_WINDOW_SECONDS}::int - mod(floor(extract(epoch from clock_timestamp()))::bigint, ${TRY_WINDOW_SECONDS}::int))::int as window_left
+      const r = await one<
+        {
+          status: string;
+          db_step: string | null;
+          secret_sealed: Buffer | null;
+          secret_key_id: string | null;
+          pending_sealed: Buffer | null;
+          pending_key_id: string | null;
+          window_left: number;
+        } & RecoveryRow
+      >(
+        sql`select t.*, ${WINDOW_LEFT} as window_left
               from two_step_code_try(${who(s)}, ${kind}) t`,
       );
       if (r === undefined) throw new Error("two_step_code_try returned no row");
@@ -108,11 +122,7 @@ export function dbSecondStepStore(authDb: Db): SecondStepStore {
         kind: "ok",
         dbStep: Number(r.db_step),
         sealed: bytes === null || keyId === null ? null : { bytes, keyId },
-        recovery: (r.recovery_n ?? []).map((n, i) => ({
-          n,
-          bytes: r.recovery_sealed?.[i] ?? Buffer.alloc(0),
-          keyId: r.recovery_key_id?.[i] ?? "",
-        })),
+        recovery: recoveryOf(r),
       };
     },
     begin: async (s, pending, claim) => {

@@ -262,9 +262,11 @@ export interface ApiDeps {
    */
   readonly clients?: ClientsStore;
   /**
-   * A customer's second step at sign-in (ADR-041, proposed): the routes of a signed-in person. Absent
-   * → they are not registered. `main.ts` does not pass it yet: a person who turned the step on could
-   * not sign in again before the ticket half of the sign-in exists (§2.4).
+   * A customer's second step at sign-in (ADR-041, proposed): the routes of a signed-in person
+   * and, with its `tickets`, the half between the two steps (§2.4). Absent → no route is registered and
+   * the first step answers as before. `main.ts` does not pass it yet: the routes are not in the
+   * OpenAPI document, and the functions of migration 0206 do not name a ticket's person, whose id
+   * opens every sealed value (§3).
    */
   readonly secondStep?: SecondStepDeps;
   /** `LEVYRAIL_FREE_MAX_CLIENTS` (ADR-005 §12 item 10): client orgs per account; default 3. */

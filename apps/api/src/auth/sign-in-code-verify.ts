@@ -2,7 +2,7 @@
 // typed on the page that asked for it. The tenant is never in the request (hard rule 2): the address
 // finds the person and the person's org comes from the account.
 import { z } from "zod";
-import { verifySignInCode } from "@levyrail/db";
+import { type SignedIn, verifySignInCode } from "@levyrail/db";
 import type { Context, Hono } from "hono";
 import { readBounded } from "../routes/actions.js";
 import { keyedHash, normalizeEmail } from "./identity.js";
@@ -29,6 +29,7 @@ import { newSessionSecret } from "./session-cookie.js";
 import { SESSION_TTL_SECONDS } from "./session.js";
 import type { SignInCodeCounter } from "../signin-code-counter.js";
 import { requestClientIp } from "./request-address.js";
+import { type Held, codeFirstStep, ticketResponse } from "./second-step/ticket.js";
 
 /** The body: exactly an address and a code, nothing else (a tenant or a user in it is refused). */
 const SignInCodeVerifyRequest = z.strictObject({ email: z.string(), code: z.string() });
@@ -114,13 +115,13 @@ export function registerSignInCodeVerify(
     if (!hit.allowed) return tooMany(hit, new Date(), HOUR);
 
     const { secret, secretHash } = newSessionSecret();
-    let signedIn: Awaited<ReturnType<typeof verifySignInCode>>;
+    let signedIn: SignedIn | Held | null;
     try {
       // READ COMMITTED, and a refusal is a returned `null`, not an error: the wrong-code count the
       // function wrote commits with the transaction.
       signedIn = await deps.authDb.transaction(
         (tx) =>
-          verifySignInCode(tx, {
+          (deps.secondStep === true ? codeFirstStep : verifySignInCode)(tx, {
             email,
             codeHmac: signInCodeHmac(deps.sessionSecret, email, code),
             addressHmac: keyedHash(deps.ipHashKey, "email", email),
@@ -145,6 +146,8 @@ export function registerSignInCodeVerify(
       counter.record();
       return invalidCode();
     }
+    // No session was made (ADR-041 §2.4 point 3).
+    if ("secondStep" in signedIn) return ticketResponse(signedIn);
     return newSessionResponse(
       deps,
       signedIn,

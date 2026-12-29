@@ -31,6 +31,13 @@ export function sealSecondStep(
   return Buffer.concat([nonce, c.update(plain, "utf8"), c.final(), c.getAuthTag()]);
 }
 
+/** The ten recovery codes, each sealed with its number (1 to 10). */
+export const sealedCodes = (
+  key: ConnectorKey,
+  personId: string,
+  codes: readonly string[],
+): Buffer[] => codes.map((code, i) => sealSecondStep(key, personId, { recoveryN: i + 1 }, code));
+
 /** The plain text, or null: another key id, person, number or purpose, or changed bytes. Never throws. */
 export function openSecondStep(
   key: ConnectorKey,

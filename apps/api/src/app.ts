@@ -265,6 +265,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
           signupsPerIpDay: verify.signupsPerIpDay,
           ...(verify.signupsOpen === undefined ? {} : { signupsOpen: verify.signupsOpen }),
           freeBudgetMicros: verify.freeBudgetMicros,
+          ...(deps.secondStep?.tickets === undefined ? {} : { secondStep: true }),
           ...(deps.auth.hitTimeoutMs === undefined ? {} : { hitTimeoutMs: deps.auth.hitTimeoutMs }),
           ...(deps.auth.logger === undefined ? {} : { logger: deps.auth.logger }),
           ...(deps.auth.socketAddress === undefined
@@ -445,7 +446,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
           }),
     });
 
-  // A customer's second step, the signed-in half (ADR-041, proposed): only when it is wired.
+  // A customer's second step (ADR-041, proposed): only when it is wired.
   if (deps.secondStep !== undefined) registerSecondStepRoutes(app, deps, deps.secondStep);
 
   app.notFound((c) => problemResponse(c, "not_found"));
