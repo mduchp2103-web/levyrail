@@ -401,7 +401,7 @@ describePg("an owner settles a held cost and clears a block (ADR-004d, real Post
     expect(await blocks("B")).toEqual([]);
     // The migration's own statement, read from its file.
     const file = readFileSync(
-      new URL("../drizzle/0205_owner_settles.sql", import.meta.url),
+      new URL("../drizzle/0206_owner_settles.sql", import.meta.url),
       "utf8",
     );
     const seed = file
