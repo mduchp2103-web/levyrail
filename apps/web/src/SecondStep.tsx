@@ -10,6 +10,7 @@ import {
   type SecondStepSignInApi,
   type SecondStepStatus,
 } from "./second-step.js";
+import { LoadFailed, Loading } from "./PageState.js";
 import { Button } from "./ui/Button.js";
 import "./second-step.css";
 
@@ -208,9 +209,16 @@ export function SecondStepCard({ api }: { api: SecondStepApi }) {
   return (
     <section className="v3-card second-step" aria-labelledby="second-step-title">
       <h2 id="second-step-title">Two-step sign-in</h2>
-      {card.kind === "loading" && <p>Loading…</p>}
+      {card.kind === "loading" && <Loading />}
       {card.kind === "failed" && (
-        <p role="alert">Could not read whether two-step sign-in is on. Reload the page.</p>
+        <LoadFailed
+          onRetry={() => {
+            setCard({ kind: "loading" });
+            void read();
+          }}
+        >
+          Could not read whether two-step sign-in is on.
+        </LoadFailed>
       )}
       {card.kind === "ready" && !card.status.enabled && (
         <>
@@ -364,7 +372,7 @@ export function SecondStepEnrol({
   return (
     <section className="v3-card second-step" aria-labelledby="second-step-enrol-title">
       <h1 id="second-step-enrol-title">Set up two-step sign-in</h1>
-      {step.kind === "loading" && <p>Loading…</p>}
+      {step.kind === "loading" && <Loading />}
       {step.kind === "expired" && (
         <p role="alert">This sign-in has expired. Go back and sign in again.</p>
       )}
