@@ -90,7 +90,6 @@ signup and client functions accept 0) runs only such actions today.
 10. **What the customer sees.** A second zero proposal at a full budget gets `409 budget_exceeded`,
     as a proposal that does not fit; a second zero token gets `409 action_not_executable` with
     `detail: "budget_full"`.
-    `409` as one that does not fit.
     - A free action stuck in `PENDING` (no report, R5-1) holds the place until the operator settles
       it (ADR-004b §3, `operator_settle_unknown`). There is no customer route today. An owner route
       is ADR-004d's question (draft #2750); the limit itself is changed by the operator.
