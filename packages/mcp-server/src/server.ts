@@ -184,10 +184,19 @@ const PUBLIC_CHECK_CODES = new Set([
   "switched_off",
 ]);
 const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
+/**
+ * The public page of a check: https, written exactly as `URL` writes it (no space or line break to
+ * carry text to the model), no user, password, query or fragment, and its path ends with a valid
+ * `public_id`. So no secret and no instruction can ride in it.
+ */
 const httpsUrl = (v: string): boolean => {
   if (v.length > 2048 || !v.startsWith("https://")) return false;
   try {
-    return new URL(v).protocol === "https:";
+    const u = new URL(v);
+    if (u.href !== v || u.protocol !== "https:") return false;
+    if (u.username !== "" || u.password !== "" || u.search !== "" || u.hash !== "") return false;
+    const last = u.pathname.split("/").pop() ?? "";
+    return /^[A-Za-z0-9_-]{21}[AQgw]$/.test(last);
   } catch {
     return false;
   }
@@ -225,10 +234,13 @@ const publicCheckInput = z
       .describe("For a new check: the public https page to read, with no query or fragment."),
     contains: z
       .string()
-      .min(20)
-      .max(500)
+      .min(1)
+      .max(2000)
       .optional()
-      .describe("For a new check: the text the page must show, 20 to 500 characters, as text."),
+      .describe(
+        "For a new check: the text the page must show, as text; 20 to 500 characters once " +
+          "white space is folded (the API counts them).",
+      ),
     public_id: z
       .string()
       .regex(PUBLIC_ID)
@@ -805,7 +817,8 @@ export function createServer(client: LevyrailClient, options: ServerOptions): Mc
           "your user: a VERIFIED check gets a public page that stays public for 90 days, and " +
           "neither of you can withdraw it. Each call with url and contains makes a new counted " +
           "check, even for the same page and text: to read a check still reading, call it again " +
-          "with its public_id alone. When the outcome is unknown, do not ask again at once.",
+          "with its public_id alone. When the outcome is unknown, do not ask again at once. It is " +
+          "off unless LEVYRAIL_MCP_PUBLIC_CHECK=on, and the API's switch stays off until F14-1.",
         inputSchema: publicCheckInput,
         annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
       },
@@ -829,7 +842,9 @@ export function createServer(client: LevyrailClient, options: ServerOptions): Mc
           return say(PUBLIC_CHECK_UNKNOWN);
         }
         if (got.status === 404) return say(PUBLIC_CHECK_OFF);
-        if (got.status >= 500) return say(PUBLIC_CHECK_UNKNOWN);
+        // a timeout, a conflict or "too early" may come after the check was made
+        if (got.status >= 500 || [408, 409, 425].includes(got.status))
+          return say(PUBLIC_CHECK_UNKNOWN);
         if (!ok(got.status)) return failed(got);
         const created = pick(got.reply);
         if (created === null) return say(PUBLIC_CHECK_UNKNOWN);

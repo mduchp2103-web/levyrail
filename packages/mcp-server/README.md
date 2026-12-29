@@ -29,7 +29,8 @@ it takes the caller's `Authorization: Bearer` key; see the contract above):
   makes a new counted check, even for the same page and text; a check still `reading` after the
   tool's reads is read later by calling it with its `public_id` alone, which asks for no new check.
   When a create's outcome is unknown (no answer, a `5xx`, or an answer of the wrong form), the tool
-  says so and never sends it again (hard rule 5): do not ask again at once.
+  says so and never sends it again (hard rule 5): do not ask again at once. The API's own switch
+  stays off until F14-1 (the trusted forwarder) is fixed.
 
 One call of the API takes at most 35 s (two attempts of 15 s, one wait of at most 5 s). `report_result`
 makes two, and starts the second only within 20 s: 55 s at most. Both are under the 60 s an MCP client
