@@ -4,7 +4,8 @@
   (levyrail-ops #4, 7835113051). Wave 2, undo. Amendment A1 (§8) was accepted on 18/12/2026
   (levyrail-ops #4, 7843798518). Amendments A2 (§9) and A3 (§10) were accepted on 18/12/2026
   (levyrail-ops #4, 7854460735). Amendment A4 (§11, the Webflow reverse) was accepted on 21/12/2026
-  (levyrail-ops #4, 7912616913). Amendment A6 (§13, the public view of an undo) is proposed.
+  (levyrail-ops #4, 7912616913). Amendment A6 (§13, the public view of an undo) was accepted on
+  29/12/2026 (levyrail-ops #6, 8178195422, item 5).
 - Date: 2026-12-13
 - Ticket: wave 2 · hard rules 2, 3, 4, 5, 6, 7 and 16
 - Agreed so far, on issue #278:
@@ -670,9 +671,10 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
   the undo's execution token" is not proved for Webflow. A2's "as Webflow's `lastUpdated` in §3.2"
   now points to this section.
 
-## 13. Amendment A6 (proposed 28/12/2026): what the public view says about an undo
+## 13. Amendment A6 (accepted 29/12/2026): what the public view says about an undo
 
-- Status: **Proposed** on 28/12/2026; needs maintainer approval. Raised by the audit findings
+- Status: **Accepted** on 29/12/2026 (levyrail-ops #6, 8178195422, item 5: the public page shows
+  the undo's date beside the unchanged receipt), proposed on 28/12/2026. Raised by the audit findings
   R4-4 (= F14-19) and F14-16; C16 sent both to the contract first (levyrail-ops #5, 8160537424).
   Numbered A6 because a draft A5 (§12, why a payload was refused) is still open. Nothing here
   changes a signed body, a signed schema or a state of the database: the public receipt gains one
@@ -688,7 +690,7 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
     cannot tell from a receipt alone that an ALLOW on it would be wrong, and the view has no words
     for the matched rules that were kept but did not apply.
 
-**Decision proposed.**
+**Decision.**
 
 1. **The signed receipt is unchanged** (§2.7). No new `receipt_version`, no new signed field, no
    new signed schema. `levyrail.signed_receipt.v2` stays as it is.
@@ -715,10 +717,10 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
    - Until then, the receipt view and its plain text read `undoes` from the action's status and
      say "An undo always needs a person's approval" where an ALLOW would otherwise be shown as the
      reason.
-6. **Not decided here:** whether an undone receipt is taken off the public link. The proposal is
-   no: the history stays checkable, and item 4 says what changed.
+6. **An undone receipt stays on its public link:** the history stays checkable, and item 4 says
+   what changed (the decision of 29/12 shows the date beside the receipt, not instead of it).
 
-**Owners.** The contract, spec and OpenAPI: C3, after this is accepted (rule 8). The projection
+**Owners.** The contract, spec and OpenAPI: C3, now that this is accepted (rule 8). The projection
 and `undone` read: C1. The page `/r` and the publish dialog: C8. Each part gets a red-first test
 with two orgs: org B's public receipt is unchanged when org A's action is undone.
 
