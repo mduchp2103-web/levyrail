@@ -1930,6 +1930,7 @@ export interface components {
             agent_name: string;
             /** @constant */
             sandbox?: true;
+            trial?: boolean;
         } | {
             /** @constant */
             kind: "human";
@@ -2942,6 +2943,7 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             revoked_at: null;
+            expires_at?: string | null;
             /** @constant */
             kind: "agent";
             agent_name: string;
@@ -2955,6 +2957,7 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             revoked_at: null;
+            expires_at?: string | null;
             /** @constant */
             kind: "human";
             user: {
@@ -3290,6 +3293,7 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             revoked_at: string | null;
+            expires_at?: string | null;
             /** @constant */
             kind: "agent";
             agent_name: string;
@@ -3302,6 +3306,7 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             revoked_at: string | null;
+            expires_at?: string | null;
             /** @constant */
             kind: "human";
             user: {
