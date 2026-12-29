@@ -6,7 +6,8 @@
 //    missing one is 401: nothing is read, written or logged.
 // 2. The provider's own fields: the account is `message.from.id`, the destination the private
 //    chat `message.chat.id`. Only `/start <code>` in a private chat with that same account links,
-//    and `/unlink` there releases every link of that account (always answered in the same words);
+//    and `/unlink` there releases every link of that account (always answered in the same words;
+//    one sent more than 5 minutes ago is ignored: a late redelivery must not end a newer link);
 //    a group, a channel, a bot or any other message writes nothing.
 //
 // A press (`callback_query`) is decided as in §4: the button's data names the prompt only; whose
@@ -50,6 +51,8 @@ const MAX_CODE = 64;
 const MAX_LABEL = 64;
 /** `/start`, optionally `@bot`, then the code, which may hold spaces (one line); read from trimmed text. */
 const START = /^\/start(?:@[A-Za-z0-9_]{1,64})?(?:\s+(\S.*))?$/;
+/** An `/unlink` sent longer ago than this is a late redelivery. */
+const UNLINK_MAX_AGE_S = 5 * 60;
 /** `/unlink`, optionally `@bot`; words after it are not read. */
 const UNLINK = /^\/unlink(?:@[A-Za-z0-9_]{1,64})?(?:\s|$)/;
 
@@ -177,6 +180,13 @@ export function registerTelegramWebhook(
     )
       return nothing(c);
     if (UNLINK.test(text.trim())) {
+      // `date` is Telegram's time of sending, in seconds; it stays the same when redelivered.
+      const sent = message["date"];
+      if (
+        typeof sent !== "number" ||
+        !(sent >= (deps.now?.() ?? new Date()).getTime() / 1000 - UNLINK_MAX_AGE_S)
+      )
+        return nothing(c);
       await releaseChatIdentity(deps.db, { provider: "telegram", externalId: String(fromId) });
       return reply(c, fromId, TELEGRAM_TEXT.unlinked);
     }

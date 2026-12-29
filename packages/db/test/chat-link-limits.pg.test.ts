@@ -1,4 +1,4 @@
-// REAL POSTGRES: migration 0205 (f2 spec §2 step 3): wrong link codes are counted per provider, at
+// REAL POSTGRES: migration 0206 (f2 spec §2 step 3): wrong link codes are counted per provider, at
 // most 20,000 an hour, so wrong codes on one provider never pause linking on the other. Two tenants.
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
@@ -18,7 +18,7 @@ type K = "A" | "B";
 type Provider = "telegram" | "slack";
 const TEAM = { A: "T0LIMITA", B: "T0LIMITB" } as const;
 
-describePg("the hourly count of wrong link codes is per provider (0205, real Postgres)", () => {
+describePg("the hourly count of wrong link codes is per provider (0206, real Postgres)", () => {
   let pgx: FreshPostgres;
   let app: Db;
   const ten = {} as Record<K, Tenant>;
@@ -128,6 +128,54 @@ describePg("the hourly count of wrong link codes is per provider (0205, real Pos
       expect(await redeem(full, good)).toBe("pending");
     },
   );
+
+  it("a code of a provider that is not known is invalid, counted apart, never an error", async () => {
+    const ask = () =>
+      redeemChatLinkCode(app, {
+        provider: "other" as "telegram",
+        externalId: "1",
+        destination: "1",
+        destinationLabel: "someone",
+        codeHmac: hex(`none:${String(++n)}`),
+      });
+    for (let i = 0; i < 5; i++) expect(await ask()).toBe("invalid");
+    expect(await ask()).toBe("throttled");
+    expect(await totals()).toEqual([{ scope: "global", wrong: 5 }]);
+  });
+
+  it("each wrong code deletes up to ten counts older than a day, and none younger", async () => {
+    const add = (from: number, to: number, hours: number) =>
+      pgx.admin.execute(
+        sql`insert into chat_link_throttle (scope, hour, wrong)
+            select encode(sha256(convert_to(i::text, 'UTF8')), 'hex'),
+                   date_trunc('hour', now()) - make_interval(hours => ${hours}), 1
+              from generate_series(${from}::int, ${to}::int) i`,
+      );
+    const count = async (old: boolean) =>
+      Number(
+        (
+          await queryRows<{ n: string }>(
+            pgx.admin,
+            sql`select count(*) as n from chat_link_throttle
+                 where (hour < date_trunc('hour', now()) - interval '1 day') = ${old}`,
+          )
+        )[0]?.n,
+      );
+    await add(1, 25, 30);
+    await add(26, 30, 23);
+    expect(await redeem("telegram", await code("A", "telegram"))).toBe("pending");
+    expect(await count(true)).toBe(25); // a good code deletes nothing
+    for (const left of [15, 5, 0, 0]) {
+      expect(await redeem("telegram")).toBe("invalid");
+      expect(await count(true)).toBe(left);
+    }
+    expect(await count(false)).toBe(5 + 4 + 1); // the young ones, four accounts, the provider
+    // Many at once: no call waits for or fails on another's rows.
+    await add(1, 60, 30);
+    const all = await Promise.all(Array.from({ length: 8 }, () => redeem("slack")));
+    expect(all).toEqual(Array.from({ length: 8 }, () => "invalid"));
+    expect(await count(true)).toBeLessThan(60);
+  });
 
   it("only a known provider has a count, and no runtime role writes it", async () => {
     const insert = (scope: string) =>

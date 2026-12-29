@@ -2,10 +2,15 @@
 -- kept per provider, at most 20,000 instead of 200 for all providers together, so that a few dozen
 -- accounts cannot pause linking for everyone, and wrong codes on one provider never pause the other.
 -- The count per account stays at 5. A code has 50 bits, so guessing stays out of reach at this rate.
--- The scope `global` stays allowed for the rows written before; nothing reads or writes it any more.
+-- The scope `global` stays for the rows written before and for a provider that is not known: its codes
+-- are `invalid`, counted there, as before.
+-- A count has no reader once its hour is over, and nothing deleted it: now each wrong code, which adds
+-- at most two rows, first deletes up to ten that are more than a day old, so the table keeps to about a
+-- day of counts and one call does a bounded amount of work (chat_link_throttle_hour_idx).
 -- Otherwise the function is 0088's, unchanged; so are the grants (REPLACE).
 ALTER TABLE "chat_link_throttle" DROP CONSTRAINT "chat_link_throttle_shape";--> statement-breakpoint
 ALTER TABLE "chat_link_throttle" ADD CONSTRAINT "chat_link_throttle_shape" CHECK ("chat_link_throttle"."wrong" >= 1 AND ("chat_link_throttle"."scope" IN ('global', 'global:telegram', 'global:slack') OR "chat_link_throttle"."scope" ~ '^[0-9a-f]{64}$'));--> statement-breakpoint
+CREATE INDEX "chat_link_throttle_hour_idx" ON "chat_link_throttle" USING btree ("hour");--> statement-breakpoint
 CREATE OR REPLACE FUNCTION redeem_chat_link_code(p_provider text, p_external_id text, p_destination text, p_label text, p_code_hmac text)
 RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
@@ -15,8 +20,8 @@ DECLARE
   who text := encode(sha256(convert_to(p_provider || ':' || p_external_id, 'UTF8')), 'hex');
   code public.chat_link_codes%ROWTYPE;
   ok boolean;
-  -- 0205: every account of this provider together, apart from the other providers.
-  everyone text := 'global:' || p_provider;
+  -- 0206: every account of this provider together, apart from the other providers.
+  everyone text := CASE WHEN p_provider IN ('telegram', 'slack') THEN 'global:' || p_provider ELSE 'global' END;
 BEGIN
   IF p_provider IS NULL OR p_external_id IS NULL OR p_destination IS NULL OR p_label IS NULL OR p_code_hmac IS NULL THEN
     RAISE EXCEPTION 'redeem_chat_link_code: every argument is needed' USING ERRCODE = 'check_violation';
@@ -46,6 +51,11 @@ BEGIN
     ok := FOUND;
   END IF;
   IF NOT ok THEN
+    -- 0206: a few old counts go; one another call is deleting is left to it.
+    DELETE FROM public.chat_link_throttle x
+      USING (SELECT y.scope, y.hour FROM public.chat_link_throttle y WHERE y.hour < h - interval '1 day'
+               ORDER BY y.hour LIMIT 10 FOR UPDATE SKIP LOCKED) old
+      WHERE x.scope = old.scope AND x.hour = old.hour;
     INSERT INTO public.chat_link_throttle AS x (scope, hour, wrong) VALUES (who, h, 1), (everyone, h, 1)
       ON CONFLICT (scope, hour) DO UPDATE SET wrong = x.wrong + 1;
     RETURN 'invalid';

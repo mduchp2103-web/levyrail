@@ -1,6 +1,6 @@
 {
-  "id": "b71a42d5-7657-4109-ae1f-30965f3a7ec7",
-  "prevId": "6a986608-ccd8-4494-bd82-d367fe259af0",
+  "id": "4efd5ac5-a3bb-4c98-8681-51a01e2ada83",
+  "prevId": "f09bb26d-8be4-4f93-9410-5be36d42ded5",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3373,7 +3373,23 @@
           "notNull": true
         }
       },
-      "indexes": {},
+      "indexes": {
+        "chat_link_throttle_hour_idx": {
+          "name": "chat_link_throttle_hour_idx",
+          "columns": [
+            {
+              "expression": "hour",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "chat_link_throttle_scope_hour_pk": {

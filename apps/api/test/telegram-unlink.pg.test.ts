@@ -1,4 +1,4 @@
-// REAL POSTGRES, migration 0206 (f2 spec §2 step 5): `/unlink` in the private chat with the bot
+// REAL POSTGRES, migration 0207 (f2 spec §2 step 5): `/unlink` in the private chat with the bot
 // revokes the pending and live links of the sending account, in whatever org, and of no other
 // account; the answer is the same words whether there was a link or not. Two tenants.
 import { createRegistry, httpRequestAdapter } from "@levyrail/actions-core";
@@ -110,11 +110,15 @@ describePg("Telegram webhook, /unlink (real Postgres)", () => {
   const say = (
     text: string,
     from: number,
-    o: { chat?: number; type?: string; bot?: boolean } = {},
+    o: { chat?: number; type?: string; bot?: boolean; ageS?: unknown } = {},
   ) => ({
     update_id: ++n,
     message: {
       message_id: 1,
+      date:
+        typeof o.ageS === "string"
+          ? o.ageS
+          : Math.floor(Date.now() / 1000) - (typeof o.ageS === "number" ? o.ageS : 0),
       from: { id: from, is_bot: o.bot ?? false, first_name: "Ann" },
       chat: { id: o.chat ?? from, type: o.type ?? "private" },
       text,
@@ -169,6 +173,15 @@ describePg("Telegram webhook, /unlink (real Postgres)", () => {
       expect(await hook(u)).toEqual({ status: 200, body: null });
     expect((await hook(say("/unlink", 522), "wrong")).status).toBe(401);
     expect(await states("B", 522)).toEqual(["live"]);
+  });
+
+  it("a redelivered old /unlink does not release a link made since", async () => {
+    await link("A", 551, "live");
+    for (const ageS of [301, 86_400, "now"])
+      expect(await hook(say("/unlink", 551, { ageS }))).toEqual({ status: 200, body: null });
+    expect(await states("A", 551)).toEqual(["live"]);
+    expect(await hook(say("/unlink", 551, { ageS: 240 }))).toEqual(unlinked(551));
+    expect(await states("A", 551)).toEqual(["revoked"]);
   });
 
   it("an open prompt of the released link no longer decides", async () => {

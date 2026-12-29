@@ -1,5 +1,5 @@
 {
-  "id": "6a986608-ccd8-4494-bd82-d367fe259af0",
+  "id": "f09bb26d-8be4-4f93-9410-5be36d42ded5",
   "prevId": "00c5c715-bcd2-4b68-8b54-afa664894e89",
   "version": "7",
   "dialect": "postgresql",
@@ -3389,7 +3389,7 @@
       "checkConstraints": {
         "chat_link_throttle_shape": {
           "name": "chat_link_throttle_shape",
-          "value": "\"chat_link_throttle\".\"wrong\" >= 1 AND (\"chat_link_throttle\".\"scope\" IN ('global', 'global:telegram', 'global:slack') OR \"chat_link_throttle\".\"scope\" ~ '^[0-9a-f]{64}$')"
+          "value": "\"chat_link_throttle\".\"wrong\" >= 1 AND (\"chat_link_throttle\".\"scope\" = 'global' OR \"chat_link_throttle\".\"scope\" ~ '^[0-9a-f]{64}$')"
         }
       },
       "isRLSEnabled": false

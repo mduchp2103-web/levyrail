@@ -4224,6 +4224,10 @@ export const chatIdentities = pgTable(
       .on(t.userId, t.provider)
       .where(sql`${t.state} = 'live'`),
     index("chat_identities_user_idx").on(t.userId, t.linkedAt),
+    /** The open links of one account, for `release_chat_identity()` (0207). */
+    index("chat_identities_open_external_idx")
+      .on(t.provider, t.externalId)
+      .where(sql`${t.state} IN ('pending', 'live')`),
     oneOf("chat_identities", t.provider, "provider", CHAT_PROVIDERS),
     oneOf("chat_identities", t.state, "state", CHAT_IDENTITY_STATES),
     check(
@@ -4239,8 +4243,9 @@ export const chatIdentities = pgTable(
 
 /**
  * Wrong link codes per hour (f2 §2 step 3): one row per (scope, hour), where the scope is
- * `global:<provider>` (0205; `global` in older rows) or the SHA-256 of one provider account.
- * Bounded by the provider's own limit. No tenant, no grant.
+ * `global:<provider>` (0206; `global` in older rows and for a provider that is not known) or the
+ * SHA-256 of one provider account. An hour adds at most as many rows as the limits allow wrong
+ * codes; each wrong code deletes up to ten rows older than a day (0206). No tenant, no grant.
  */
 export const chatLinkThrottle = pgTable(
   "chat_link_throttle",
@@ -4251,6 +4256,8 @@ export const chatLinkThrottle = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.scope, t.hour] }),
+    /** The deletion of old counts in `redeem_chat_link_code()` (0206). */
+    index("chat_link_throttle_hour_idx").on(t.hour),
     check(
       "chat_link_throttle_shape",
       sql`${t.wrong} >= 1 AND (${t.scope} IN ('global', 'global:telegram', 'global:slack') OR ${t.scope} ~ '^[0-9a-f]{64}$')`,
