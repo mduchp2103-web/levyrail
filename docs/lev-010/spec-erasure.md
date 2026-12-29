@@ -55,6 +55,10 @@ notes) Levyrail is the **processor** and erases on the customer's instruction; f
 | Erasure record                             | new `erasure_requests` (§5)                                                                                                                                                                                                                                                                                                                          | **Kept** (accountability, GDPR Art. 5(2)): request id, person id (not the e-mail), org ids, who ran it, when, reason, per-class counts, the SHA-256 of the e-mail address as received (for matching).                                                                                                                                             |
 | Backups and logs                           | managed backups (LEV-009), application logs                                                                                                                                                                                                                                                                                                          | Not touched by the script. Rule in §7.                                                                                                                                                                                                                                                                                                            |
 
+Strings that the customer's agent chose (the Idempotency-Key, the reporter's `external_action_id`, and
+(if the maintainer agrees) provider object ids) are classified in ADR-010 §2.11, which adds a tombstone
+kind `key` and the guard branches it needs.
+
 Third parties: content may name other people (the customer's own users, a counterparty in an
 `http.request` body). Connector actions (debut feature 1) add more: the Gmail action's `to`
 puts the **recipient's e-mail address** in the snapshot and so in the ledger, and the `payload`

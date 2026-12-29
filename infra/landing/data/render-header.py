@@ -13,7 +13,7 @@ import pathlib, re, sys
 
 NAV = [
     ("/#connect", "Connect"),
-    ("/#how", "How it works"),
+    ("/#demo", "How it works"),
     ("/integrations", "Integrations"),
     ("/#pricing", "Pricing"),
     ("/docs", "Docs"),
