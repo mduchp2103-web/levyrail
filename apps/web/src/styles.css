@@ -525,6 +525,32 @@ select {
 select.site-filter {
   width: 22em;
 }
+/* Our own open list and arrow (ops #5 8167896861; cause measured by C12, 8168009874). On Windows,
+   Chromium (Opera, Chrome, Edge) draws the open list as a native popup: an option with no
+   background of its own let the popup's white through under our light text, and the browser's
+   arrow button showed as a white block in the dark theme. The colours are the tokens, so both
+   themes follow; the arrow is two gradients in the text colour: no image file, nothing for the CSP.
+   After the base field rule, whose `background:` would reset the image. A list box (multiple or
+   size) keeps its own look. */
+select:not([multiple]):not([size]) {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-inline-end: 36px;
+  background-color: var(--card);
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position:
+    right 18px center,
+    right 12px center;
+  background-size: 6px 6px;
+  background-repeat: no-repeat;
+}
+select option,
+select optgroup {
+  background-color: var(--card);
+  color: var(--ink);
+}
 fieldset {
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -2089,6 +2115,13 @@ code.lr-secret {
 /* Forced colours drop backgrounds and box-shadows, so the selected search result, the search
    field's focus and the current settings page each get a mark that survives (walk 17). */
 @media (forced-colors: active) {
+  /* High Contrast: the native control comes back, so its system colours win. */
+  select:not([multiple]):not([size]) {
+    appearance: auto;
+    -webkit-appearance: auto;
+    background-image: none;
+    padding-inline-end: 12px;
+  }
   .lr-palette-list li[aria-selected="true"] {
     outline: 2px solid CanvasText;
     outline-offset: -2px;
