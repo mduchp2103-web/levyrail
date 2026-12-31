@@ -268,7 +268,8 @@ is `UNVERIFIABLE`.
     may send a new verification later;
   - in `full`, the state stays `reading`. Levyrail reads again after 2, 5 and 15 minutes (§3.7),
     then writes the verdict of the last read. If that is still `PENDING`, the verdict is
-    `UNVERIFIABLE`.
+    `UNVERIFIABLE`, with the code of that last read: `pending`, `not_published` or
+    `provider_unavailable`.
 - **Rule 6.** `VERIFIED` needs a stored read that passed. A missing read or missing evidence is
   never `VERIFIED`.
 
