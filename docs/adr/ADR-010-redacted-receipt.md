@@ -376,6 +376,7 @@ C1 read this ADR at `10f37de8` and agrees with §2 with the three corrections no
    `UNKNOWN`" (§2.4 point 2). If the founder prefers erasure to proceed over an `UNKNOWN` action,
    hard rule 5 must be restated instead; this ADR recommends the refusal.
 4. **Addresses in the wallet ledger** (`wallet`, `pay_to` in `wallet_spend`, `payer`,
-   `pay_to` in `x402_reports`, the key of `wallet_limits`; §2.9): kept by default, as the provider object ids of point 2. An address on a
-   public chain can be tied to a person, so the founder decides whether erasure replaces them by
-   their hash; the ledger's totals do not need the address itself.
+   `pay_to` in `x402_reports`, the key of `wallet_limits`; §2.9): kept for now (maintainer,
+   31/12/2026); decided before payments open to customers. An address on a public chain can be tied to
+   a person, so an erasure could replace it by its hash; the ledger's totals do not need the address
+   itself.
