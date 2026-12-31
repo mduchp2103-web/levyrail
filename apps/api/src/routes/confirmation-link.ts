@@ -90,6 +90,7 @@ export function registerConfirmationLinkRoutes(app: Hono<Env>, deps: ApiDeps): v
       // by the e-mail's rule: a name that reads like a link is withheld (audit A4-2)
       agency_display_name: confirmationAgencyName(v.agencyName),
       client_confirmed_version: v.clientConfirmedVersion,
+      ...(v.targetHost === null ? {} : { target_host: v.targetHost }),
     });
     return Response.json(out, { status: 200 });
   });

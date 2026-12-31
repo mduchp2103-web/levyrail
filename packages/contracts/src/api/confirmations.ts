@@ -2,6 +2,7 @@ import { z } from "zod";
 import { EmailIn } from "./email.js";
 import { ActionTypeName } from "./delegated.js";
 import { OutRfc3339, Uuid, freeText } from "./common.js";
+import { PublicHost } from "./public-host.js";
 import { ConfirmationAnchor } from "./receipt-anchor.js";
 import { ReceiptIssuer, ReceiptKid } from "./signed-receipt.js";
 
@@ -285,8 +286,17 @@ export const ConfirmationViewV1 = z
     agency_display_name: freeText(200),
     /** The version of the receipt's active client confirmation, or `null` (§3.2 step 5). */
     client_confirmed_version: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).nullable(),
+    /**
+     * The site a post was published on, `target.host` of the signed payload of the shown version.
+     * Of a `cms.publish_post` only; absent when that payload names no public host.
+     */
+    target_host: PublicHost.optional(),
   })
-  .strict();
+  .strict()
+  .refine((v) => v.target_host === undefined || v.type === "cms.publish_post", {
+    path: ["target_host"],
+    message: "only a cms.publish_post names its site",
+  });
 export type ConfirmationViewV1 = z.infer<typeof ConfirmationViewV1>;
 
 /**

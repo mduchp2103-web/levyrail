@@ -3456,7 +3456,9 @@ created_at, expires_at }`: no address, no token, no link. The route sends no mai
   of the org and the code under an HKDF key of the session secret with its own label (ADR-034 §3.2).
 - **The link page** sends the token in a `POST` body only. `POST /public/confirmations/view` returns
   its own allowlist: the type, the verdict, each check's `check`, `result` and `checked_at`, the
-  signature status and the agency's display name. Never the payload, cost, policy, any id or the
+  signature status and the agency's display name, and for a `cms.publish_post` `target_host`: the
+  site the post was published on, `target.host` of the signed payload of the version shown, absent
+  when that payload names none and for every other type. Show it as text, never as a link. Never the payload, cost, policy, any id or the
   address. It also gives `client_confirmed_version`: the version of the client's active
   confirmation, or `null`. The lines shown are those of that version when it is set, else of the
   current one, so they are always of a `VERIFIED`, signed version. Opening the link never confirms. `POST /public/confirmations/confirm`
