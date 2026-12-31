@@ -265,6 +265,18 @@ Levyrail. It is not that person's signature, and it verifies nothing about the a
 - **Payload:** `levyrail.confirmation.v1`, exactly these 11 keys: `iss`, `schema`, `confirmation_id`,
   `receipt_kind`, `receipt_id`, `receipt_version`, `receipt_payload_sha256`, `as`, `channel`,
   `withdraws`, `confirmed_at`.
+  - Ids are lower-case UUIDs, `receipt_payload_sha256` is 64 lower-case hex digits, and `confirmed_at`
+    has the form of every signed time (§2). `withdraws` is `null` or the id of the confirmation this
+    row withdraws, never its own.
+  - `receipt_version` is an integer of at least 1, written without a fraction. It is `1` when
+    `receipt_kind` is `verification`.
+- **The verifier** takes the steps of §5, with these points of its own:
+  - the caller names the confirmation it asked about (`expectedConfirmationId` /
+    `expected_confirmation_id`, required). A JWS of another confirmation is `malformed`, checked after
+    the payload's form and before the issuer;
+  - a JWS longer than 22036 characters is `malformed` with no `kid`, before its header is read;
+  - after the signature is checked, a payload byte above 0x7F is `malformed`;
+  - every answer carries `status_not_checked`: a lone JWS cannot show that a later row withdrew it.
 - **`as` and `channel` go together** (ADR-034 §9). Any other pair is `malformed`:
 
   | `as`     | `channel`                 | What happened                                                           |
