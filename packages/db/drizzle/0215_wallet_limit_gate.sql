@@ -54,7 +54,7 @@ BEGIN
         USING ERRCODE = 'check_violation';
     END IF;
   END IF;
-  -- 0215: the erasure gate before the wallet's row, and nothing for an erased org.
+  -- 0206: the erasure gate before the wallet's row, and nothing for an erased org.
   IF public.erasure_pass(o) IS NOT NULL THEN
     RAISE EXCEPTION 'content_erased: the content of this organization was erased; a wallet limit is not saved'
       USING ERRCODE = 'LRE01';
@@ -122,7 +122,7 @@ BEGIN
                            WHERE e.action_id = a.id AND e.kind <> 'HELD') THEN
     RETURN 'wallet_hold_missing';
   END IF;
-  -- 0215: the erasure gate before both. It decides nothing here: an erased org is locked, and the kill switch refuses its token.
+  -- 0206: the erasure gate before both. It decides nothing here: an erased org is locked, and the kill switch refuses its token.
   PERFORM public.erasure_pass(o);
   -- 0205: the budget of the action's hold first, as start_call and release_hold lock it.
   PERFORM 1 FROM public.budgets bu
