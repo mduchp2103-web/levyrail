@@ -66,6 +66,17 @@ That is the threat model the database is the last line of defence for (issue #20
   a sign-in link or a session for another person.
 - **Does not:** a full compromise of the API process, which holds both URLs. Nor does it replace
   the limits and the constant-answer rules of ADR-005 §2.1.
+- **Does not: separate tenants from a holder of the runtime login.** Row-level security reads the
+  org from a session setting, and the API's own role sets it after it has checked the credential.
+  It protects against a route that forgets a filter, not against someone who holds the login of
+  `DATABASE_URL`: that login can reach every org's rows. This is a known limit. What stands
+  around it:
+  - the database accepts no connection from the public internet (`ipAllowList: []` in `render.yaml`),
+    and the URL is a secret that only the services hold (hard rule 10);
+  - the role owns nothing, does not bypass row-level security, and has no right to
+    write signing keys or signatures, or to change or delete an action's events;
+  - an API key made in the database is of no use without the pepper, which is not stored there.
+
 - The e-mail address returned by `consume_magic_link` (since 0105 by `sign_in_with_magic_link`, which
   spends the token in its own statement) is proof of mailbox control only because
   the caller is `levyrail_auth`; that is why provisioning and session creation move inside the
