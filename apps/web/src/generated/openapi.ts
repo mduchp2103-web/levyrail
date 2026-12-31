@@ -3333,6 +3333,10 @@ export interface components {
                 status: "active" | "withdrawn";
                 address_changed_since_confirmation: boolean;
             }[];
+            undone?: {
+                /** Format: date-time */
+                at: string;
+            } | null;
         };
         VerificationPublicationResponse: {
             /** Format: uuid */

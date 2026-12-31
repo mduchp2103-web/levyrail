@@ -2754,6 +2754,14 @@ is one) it is instead an array of `{ "as", "confirmed_at", "status",
 entry, since a confirmation's JWS holds a hash of the payload that names the owner's host. No
 person and no address in either form.
 
+`undone` (ADR-020 §13 A6, `planned`: absent until the projection serves it): `null`, or `{ "at" }`,
+the `occurred_at` of the undo's event that recorded its verification as `VERIFIED`, read at each
+public read and not signed. It is on every action type, `host_private` included, and always `null`
+on an undo's own public receipt. It names no undo id, person, reason or target. The page shows the
+date in UTC ("29 Dec 2026") above the verified line: "Undone on <date>; Levyrail verified the undo.
+This receipt shows what was done and checked before it." An undo in progress, failed or `UNKNOWN`
+gives `null`. The signed receipt and the public evidence pack do not change.
+
 Never: tenant, user, agent or key ids, payload, cost, policy, request headers, credentials. A
 **connector receipt** (ADR-037 §3, `planned`: every shown check is `connector_read`) adds exactly
 `provider` (the prefix of `type`), `verification.status` (`VERIFIED`) and `evidence_level`
