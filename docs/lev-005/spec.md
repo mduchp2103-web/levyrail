@@ -173,7 +173,7 @@ TABLE`, `ALTER`, `DROP` → permission denied).
   the chain; the worker connects with default certificate verification (ADR-003 check 4).
 - **Technical account:** a dedicated WordPress user `levyrail-bot` with the **Author** role (can
   publish its own posts, no plugin/theme/user rights). Its **Application Password** is created
-  by the founder and stored only as `LEVYRAIL_CRED_<REF>` in Render.
+  by the founder and sealed with `packages/db/src/ops/seal-cms-site.ts` (ADR-006 §2.2).
 - **Draft pool:** drafts owned by `levyrail-bot`, seeded with `infra/seed-wordpress.sh`
   adapted to the public site; post IDs registered in `cms_drafts` by a one-off SQL script run by
   the migration job (until LEV-007 automates it).

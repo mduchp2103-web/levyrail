@@ -68,8 +68,8 @@ Rules for every adapter:
   and decrypted on the server; it is resolved by site, never by a name. `credential_ref` then
   names only the environment fallback (`LEVYRAIL_CRED_<ref>`), which is used only with
   `LEVYRAIL_ENV=development` and only for a site that has **no** sealed row. On staging and in
-  production a site without a sealed row has no credential: the action stops as
-  `credential_not_found` and nothing is sent, also when the variable is set (amended, accepted by
+  production a site without a sealed row has no credential: the adapter
+  answers `credential_not_found` and nothing is sent, also when the variable is set (amended, accepted by
   the maintainer, 31/12/2026). A row that exists and does not open fails the action and nothing is
   sent: the fallback is never used in its place.
 - **No transaction is open during any adapter call** that touches the network (ADR-001c §2).
