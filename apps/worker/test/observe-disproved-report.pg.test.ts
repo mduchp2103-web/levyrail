@@ -1,8 +1,8 @@
 // REAL POSTGRES + a fake Stripe over HTTPS, R7-C16-2 (low): the reconcile read of a delegated action
 // whose execution is UNKNOWN is held back (`object_reused`) by another action's claim on the same
-// object. A passing observation of an action whose check then FAILED claimed it too, so the action
-// waited for a person: it no longer does. A late report (its token had ended) still holds the object,
-// since the object can be its own (review at 37832c3e: otherwise a false VERIFIED, rules 5 and 6).
+// object. A report whose own stored check proved that the refund is not its own (another payment's, or
+// made before its token) holds nothing any more. A late report, a check that failed for another reason
+// and a passing observation still hold it: the object can be theirs (hard rules 5 and 6).
 // The setup is that of observe-connector.pg.test.ts (F16-13). Two tenants, each with its Stripe account.
 import { randomBytes } from "node:crypto";
 import { actionSnapshot, createRegistry, customAdapter } from "@levyrail/actions-core";
@@ -25,9 +25,10 @@ import {
   sealConnectorSecret,
   withOrg,
 } from "@levyrail/db";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { runReconcile } from "../src/run.js";
+import { runVerify } from "../src/verify/index.js";
 import {
   T0,
   type Tenant,
@@ -222,8 +223,12 @@ describePg("reconcile job of a delegated stripe.refund: connector_read (real Pos
   }
   /** `claim_jobs` takes every due job of a kind: keep the ones nobody asked for yet. */
   const held = new Map<string, ClaimedJob>();
-  async function claim(action: string, kind: "reconcile" | "verify"): Promise<ClaimedJob> {
-    for (const j of await claimJobs(app, new Date(Date.now() + 1_000), 600, 100, [kind]))
+  async function claim(
+    action: string,
+    kind: "reconcile" | "verify",
+    aheadMs = 1_000,
+  ): Promise<ClaimedJob> {
+    for (const j of await claimJobs(app, new Date(Date.now() + aheadMs), 600, 100, [kind]))
       held.set(`${kind}:${j.actionId}`, j);
     const job = held.get(`${kind}:${action}`);
     held.delete(`${kind}:${action}`);
@@ -263,7 +268,21 @@ describePg("reconcile job of a delegated stripe.refund: connector_read (real Pos
     await reported(k, id, "unknown", externalActionId);
     return id;
   };
-  const reconcile = async (id: string) => runReconcile(deps(), await claim(id, "reconcile"));
+  const reconcile = async (id: string, aheadMs = 1_000) =>
+    runReconcile(deps(), await claim(id, "reconcile", aheadMs));
+  /** Steps over the guards of a table, for a state the product reaches in another way. */
+  const replica = (q: SQL) =>
+    pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(q);
+    });
+  const failure = async (id: string) =>
+    (
+      await queryRows<{ failed: string | null }>(
+        pgx.admin,
+        sql`select evidence->>'failed' as failed from verification_results where action_id = ${id}::uuid and "check" = 'connector_read' order by recorded_at desc limit 1`,
+      )
+    )[0]?.failed;
   /** Records a passing read of one object for an action of B, as the worker does. */
   const seen = async (id: string, provider: string, object: string) => {
     const job = await claim(id, "reconcile");
@@ -295,20 +314,65 @@ describePg("reconcile job of a delegated stripe.refund: connector_read (real Pos
     }
   });
 
-  it("a passing observation of an action whose check then failed stands in nobody's way", async () => {
+  /** The real verify job of an action that reported `object`, whose read answers `body` for it. */
+  const verified = async (k: K, id: string, object: string, body: unknown) => {
+    site.routes.set(`api.stripe.com /v1/refunds/${object}`, { status: 200, json: body });
+    return runVerify(deps(), await claim(id, "verify"));
+  };
+
+  it("a report whose own check proved the refund is another payment's holds nothing: the action that made it settles", async () => {
+    for (const k of ["A", "B"] as const) {
+      const [mine, theirs, re] = [`pi_m${k}`, `pi_w${k}`, `re_w${k}`];
+      const wrong = await proposed(k, "stripe.refund", refundOf(theirs));
+      const id = await lost(k, mine);
+      const made = refund(re, mine, later());
+      serve(mine, [made]);
+      serve(theirs, []);
+      await reported(k, wrong, "succeeded", re);
+      // Before the check of the wrong report has said so, the refund is held.
+      expect(await reconcile(id)).toBe("retry_scheduled");
+      expect(await verified(k, wrong, re, made)).toBe("FAILED");
+      expect(await failure(wrong)).toBe("wrong_parent");
+      expect(await reconcile(id, 5 * 60_000)).toBe("succeeded");
+      expect((await state(id))?.exec).toBe("SUCCEEDED");
+    }
+  });
+
+  it("a report whose own check proved the refund is older than its token holds nothing", async () => {
+    const id = await lost("B", "pi_o");
+    // This action's token is two minutes old, its refund thirty seconds, the other token is new.
+    await replica(
+      sql`update execution_tokens set issued_at = issued_at - interval '120 seconds', expires_at = expires_at - interval '120 seconds' where action_id = ${id}::uuid`,
+    );
+    const other = await proposed("B", "stripe.refund", refundOf("pi_o"));
+    const made = refund("re_o", "pi_o", Math.floor(Date.now() / 1000) - 30);
+    serve("pi_o", [made]);
+    await reported("B", other, "succeeded", "re_o");
+    expect(await verified("B", other, "re_o", made)).toBe("FAILED");
+    expect(await failure(other)).toBe("object_older_than_token");
+    expect(await reconcile(id)).toBe("succeeded");
+  });
+
+  it("a report whose check failed for another reason still holds the refund: it may be its own", async () => {
+    const id = await lost("B", "pi_n");
+    const other = await proposed("B", "stripe.refund", refundOf("pi_n"));
+    await reported("B", other, "succeeded", "re_n");
+    const less = refund("re_n", "pi_n", later(), 400);
+    serve("pi_n", [less]);
+    expect(await verified("B", other, "re_n", less)).toBe("FAILED");
+    expect(await failure(other)).toBe("amount");
+    serve("pi_n", [refund("re_n", "pi_n", later())]);
+    expect(await reconcile(id)).toBe("retry_scheduled");
+    expect((await state(id))?.exec).toBe("UNKNOWN");
+  });
+
+  it("a passing observation still holds the object after its action's check failed: the object may be its own", async () => {
     const other = await lost("B", "pi_f");
     expect(await seen(other, "stripe", "re_f")).toBe("succeeded");
-    // Its check failed afterwards (the object changed after its read passed).
-    await pgx.admin.transaction(async (tx) => {
-      await tx.execute(sql`set local session_replication_role = replica`);
-      await tx.execute(
-        sql`update actions set verification_status = 'FAILED' where id = ${other}::uuid`,
-      );
-    });
+    await replica(sql`update actions set verification_status = 'FAILED' where id = ${other}::uuid`);
     const id = await lost("B", "pi_f");
     serve("pi_f", [refund("re_f", "pi_f", later())]);
-    expect(await reconcile(id)).toBe("succeeded");
-    expect((await state(id))?.exec).toBe("SUCCEEDED");
+    expect(await reconcile(id)).toBe("retry_scheduled");
     // Tenant A's identical refund was never held by B's rows.
     const a = await lost("A", "pi_f");
     expect(await reconcile(a)).toBe("succeeded");

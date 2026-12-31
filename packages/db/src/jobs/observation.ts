@@ -7,6 +7,7 @@ import {
   connectorEvidenceKeys,
   executionReports,
   jobs,
+  verificationResults,
 } from "../schema.js";
 import { lockAction, transition } from "../actions/transitions.js";
 import {
@@ -28,6 +29,13 @@ export interface Observation {
   readonly evidence: Record<string, unknown>;
   readonly checkedAt: Date;
 }
+
+/** Actions whose object never changes its parent or the time it was made (R7-C16-2). */
+const IMMUTABLE_TYPES = [
+  "stripe.refund",
+  "shopify.refund_order",
+  "woocommerce.refund_order",
+] as const;
 
 /**
  * F1 spec §4a.3, "used once", for the read that settles an UNKNOWN: a provider object that another
@@ -80,9 +88,6 @@ async function ofThisActionOnly(
         eq(actionObservations.orgId, job.orgId),
         ne(actionObservations.actionId, job.actionId),
         eq(actionObservations.result, "present"),
-        // R7-C16-2: an action whose check then failed (the object changed after its read passed)
-        // no longer holds it; its own report, if any, still does (below).
-        ne(actions.verificationStatus, "FAILED"),
         sql`${actionObservations.evidence}->>'provider' = ${provider}`,
         sql`${actionObservations.evidence}->>'object_id' = ${object}`,
         sameKind,
@@ -100,6 +105,17 @@ async function ofThisActionOnly(
                         case jsonb_typeof(s.content->'payload') when 'object' then s.content->'payload' end) p
                       where s.action_id = ${actions.id} and s.org_id = ${job.orgId}
                         and p.value = ${place})`;
+  // R7-C16-2: a report claims nothing once the stored check of its own action has proved, on this
+  // very object, that the object is not its own. Refunds only: a refund's payment and the time it
+  // was made never change, so "of another payment" or "made before the token" stays true. Other
+  // objects can be moved or re-dated after the action made them, and any other failure (amount,
+  // status) or a late report proves nothing: those still hold the object, and a person looks.
+  const disproved = sql`not (${actions.type} in ${sql.raw(`('${IMMUTABLE_TYPES.join("','")}')`)}
+    and exists (select 1 from ${verificationResults} v
+                where v.org_id = ${job.orgId} and v.action_id = ${executionReports.actionId}
+                  and v."check" = 'connector_read' and v.result = 'fail'
+                  and v.evidence->>'provider' = ${provider} and v.evidence->>'object_id' = ${object}
+                  and v.evidence->>'failed' in ('wrong_parent', 'object_older_than_token')))`;
   const reported = await tx
     .select({ id: executionReports.actionId })
     .from(executionReports)
@@ -110,9 +126,7 @@ async function ofThisActionOnly(
         ne(executionReports.actionId, job.actionId),
         or(eq(executionReports.externalActionId, object), byLastPart),
         ne(executionReports.outcome, "failed"),
-        // R7-C16-2: a late report still holds the object. It was late only because its token had
-        // ended (expired, or revoked by a switch), and the object it names can be its own: ignoring
-        // it would let this action take and verify another's refund. That case waits for a person.
+        disproved,
         sql`starts_with(${actions.type}, ${`${provider}.`})`,
         sameKind,
       ),
