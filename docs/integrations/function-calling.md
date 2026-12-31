@@ -10,8 +10,8 @@ answer yet. The same flag works for `anthropic_tools()`, `openai_tools()` and
 `openai_responses_tools()`. The contract is [`docs/api-spec-v1.md`](../api-spec-v1.md) and
 `apps/api/openapi.json`; where this page differs, they win.
 
-The Python SDK is private for now (it is not on PyPI): use it from this repository
-(`sdks/python`). The definitions are also plain JSON,
+The Python SDK is not on PyPI yet: install it from a clone of this repository
+(`pip install ./sdks/python`). The definitions are also plain JSON,
 [`sdks/python/src/levyrail/tools.json`](../../sdks/python/src/levyrail/tools.json), for a runtime in
 another language; a test of `packages/mcp-server` fails if that file and the MCP server's tools differ.
 The two verification tools are in
@@ -48,7 +48,19 @@ The loop below was run with a scripted model, not with a live one; the model nam
 tools name the payload fields of `http.request` only. Tell the model the action type, the currency and
 today's date (for `expires_at`), for example in a system text (the sample below leaves that to you). For
 any other type, also give it that type's payload fields: a wrong payload is `422 invalid_payload`, which
-names no field. The loop:
+names no field.
+
+Install both packages, from a clone of this repository, and set four variables:
+
+```sh
+pip install ./sdks/python anthropic
+export LEVYRAIL_API_KEY='<agent key>'
+export LEVYRAIL_BASE_URL='https://api.levyrail.com'   # the API's origin, without /v1
+export ANTHROPIC_API_KEY='<your key>'
+export MODEL='<a model name of the provider>'
+```
+
+The loop:
 
 ```python
 import os
@@ -56,7 +68,8 @@ import anthropic
 from levyrail import Client, tools
 
 levyrail = Client(api_key=os.environ["LEVYRAIL_API_KEY"], base_url=os.environ["LEVYRAIL_BASE_URL"])
-model = anthropic.Anthropic()
+model = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY
+MODEL = os.environ["MODEL"]
 messages = [{"role": "user", "content": "Create order 1234 for ACME."}]
 
 while True:
@@ -79,9 +92,19 @@ while True:
 ## OpenAI Chat Completions
 
 `tools.openai_tools()` is the `tools` argument. The model's arguments arrive as JSON **text**;
-`run_tool` takes the text as it is:
+`run_tool` takes the text as it is. Install `openai` (`pip install openai`) and set `OPENAI_API_KEY` and
+`MODEL`. This is one turn; repeat it until the model asks for no tool, as above:
 
 ```python
+import os
+import openai
+from levyrail import Client, tools
+
+KEY = os.environ["LEVYRAIL_API_KEY"]
+MODEL = os.environ["MODEL"]
+levyrail = Client(api_key=KEY, base_url=os.environ["LEVYRAIL_BASE_URL"])
+messages = [{"role": "user", "content": "Create order 1234 for ACME."}]
+
 reply = openai.chat.completions.create(model=MODEL, tools=tools.openai_tools(), messages=messages)
 message = reply.choices[0].message
 messages.append(message)
