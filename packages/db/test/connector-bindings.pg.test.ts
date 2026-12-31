@@ -306,10 +306,7 @@ describePg(
       await bind(b, "teams", TENANT(1), [TEAM(3)]);
       await bind(b, "discord", GUILD(2));
       const [p] = await admin<{ person: string }>(
-        sql`with p as (insert into people (id, email) values (gen_random_uuid(), ${`bd${n}@example.com`}) returning id)
-          insert into users (id, org_id, display_name, person_id)
-          select gen_random_uuid(), ${a.org}::uuid, 'Owner', p.id from p
-          returning person_id as person`,
+        sql`select person_id as person from users where id = ${a.user}::uuid`,
       );
       if (p === undefined) throw new Error("no person");
       await pgx.adminPool.query("select lock_account($1::uuid, 'operator one', 'erasure request')", [a.org]); // prettier-ignore

@@ -137,12 +137,9 @@ describePg("receipt anchor batches and leaves (0122, real Postgres)", () => {
       const t = await withOrg(app, org, (tx) => tenant(tx, k, 2, org));
       const w = await withOrg(app, org, (tx) => workflow(tx, t, "w"));
       const a = await withOrg(app, org, (tx) => action(tx, t, w, `anchor-${k}`));
-      const p = await q<{ id: string }>(
-        `with p as (insert into people (id, email) values (gen_random_uuid(), $2) returning id)
-         insert into users (id, org_id, display_name, person_id)
-         select gen_random_uuid(), $1, 'owner', p.id from p returning person_id as id`,
-        [org, `owner@${k.toLowerCase()}.example`],
-      );
+      const p = await q<{ id: string }>("select person_id as id from users where id = $1", [
+        t.user,
+      ]);
       ten[k] = { ...t, action: a.id, person: p.rows[0]?.id ?? "" };
     }
     expect(ten.A.site).not.toBe(ten.B.site);

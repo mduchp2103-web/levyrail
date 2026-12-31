@@ -486,9 +486,7 @@ describePg("signed receipts — end to end, two tenants (ADR-018, ADR-018a)", ()
     );
     const [person] = await queryRows<{ id: string }>(
       pg.admin,
-      sql`with p as (insert into people (id, email) values (gen_random_uuid(), 'owner@crs-c.example') returning id)
-          insert into users (id, org_id, display_name, person_id)
-          select gen_random_uuid(), ${ten.C.org}::uuid, 'owner', p.id from p returning person_id as id`,
+      sql`select person_id as id from users where id = ${ten.C.user}::uuid`,
     );
     await pg.adminPool.query("select lock_account($1::uuid, 'operator one', 'erasure request')", [
       ten.C.org,

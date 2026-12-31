@@ -42,12 +42,7 @@ export async function anchorLeafWorld(pgx: FreshPostgres, label: string) {
   ] as const) {
     const wf = await withOrg(pgx.app, t.org, (tx) => workflow(tx, t, "w"));
     const act = await withOrg(pgx.app, t.org, (tx) => action(tx, t, wf, `${label}-${k}`));
-    const p = await q<{ id: string }>(
-      `with p as (insert into people (id, email) values (gen_random_uuid(), $2) returning id)
-       insert into users (id, org_id, display_name, person_id)
-       select gen_random_uuid(), $1, 'owner', p.id from p returning person_id as id`,
-      [t.org, `owner-${randomUUID()}@${k.toLowerCase()}.example`],
-    );
+    const p = await q<{ id: string }>("select person_id as id from users where id = $1", [t.user]);
     ten[k] = { ...t, action: act.id, person: p.rows[0]?.id ?? "" };
   }
   const { publicKey } = generateKeyPairSync("ed25519");

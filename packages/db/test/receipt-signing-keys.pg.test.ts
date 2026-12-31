@@ -90,10 +90,8 @@ describePg("receipt signing keys and signatures (0114, real Postgres)", () => {
       const w = await withOrg(app, org, (tx) => workflow(tx, t, "w"));
       const a = await withOrg(app, org, (tx) => action(tx, t, w, `sig-${k}`));
       const p = await pgx.adminPool.query<{ id: string }>(
-        `with p as (insert into people (id, email) values (gen_random_uuid(), $2) returning id)
-         insert into users (id, org_id, display_name, person_id)
-         select gen_random_uuid(), $1, 'owner', p.id from p returning person_id as id`,
-        [org, `owner@${k.toLowerCase()}.example`],
+        "select person_id as id from users where id = $1",
+        [t.user],
       );
       ten[k] = { ...t, action: a.id, person: p.rows[0]?.id ?? "" };
     }
