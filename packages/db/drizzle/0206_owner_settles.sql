@@ -251,6 +251,9 @@ BEGIN
      OR (r.status = 'PENDING' AND NEW.to_status = 'METERED' AND NEW.actor_kind = 'user'
            AND NEW.reason IS NOT DISTINCT FROM 'operator_charged_at_cap'
            AND regexp_replace(coalesce(note, ''), '[[:space:]\u00a0\u2000-\u200b\u3000]', '', 'g') <> ''
+           -- the entry of another decision is not a part that was metered already
+           AND NOT EXISTS (SELECT 1 FROM public.cost_entries e WHERE e.operation_id = NEW.operation_id
+                             AND e.source_ref LIKE 'operator:%' AND e.source_ref <> 'operator:' || NEW.id::text)
            -- ADR-004d §2.4: the entry is the hold less what was metered already, exactly;
            -- none when that is the hold or more.
            AND CASE WHEN mn >= r.amount_micros * md THEN
