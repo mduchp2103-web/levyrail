@@ -10,16 +10,28 @@ not built yet, and you call the core yourself.
 
 ## A run, step by step
 
-> **The `api_key` form needs the verify-only API, which is not live yet.** Until then, pass
-> `verifications=` (any object with `create` and `get`) instead of `api_key=`.
+Install the SDK from a clone of this repository: `pip install ./sdks/python`. Set `LEVYRAIL_API_KEY` to a
+real (not sandbox) agent key. To try the flow without an account, start the contract mock
+(`pnpm exec tsx tests/contract/mock/cli.ts`, see the [README](README.md)), use the agent key it prints and
+set `LEVYRAIL_BASE_URL` to its address, without `/v1`.
+
+> The `api_key` form needs a deployment where the verify route is enabled; elsewhere it answers `503`, and
+> the gate does not pass. `verifications=` takes any object with `create` and `get` in place of
+> `api_key=`, for example `verifications=Client(api_key=..., base_url=...).verifications`.
 
 ```python
 import os
 from levyrail.verify_after import Refusal, Tool, create_verify_after
 
+
+def create_notion_page(parent: dict, title: str) -> dict:
+    """Your own tool: it writes the page with Notion's API and returns its answer."""
+    return {"id": "<the id of the new page>"}
+
+
 verify = create_verify_after(
     api_key=os.environ["LEVYRAIL_API_KEY"],  # an agent key (it holds actions:write)
-    # base_url=os.environ["LEVYRAIL_BASE_URL"],  # only to point at a mock or another host
+    base_url=os.environ.get("LEVYRAIL_BASE_URL"),  # unset: https://api.levyrail.com
     tools={
         "create_notion_page": Tool(
             type="notion.create_page",  # an ADR-032 verifiable type
@@ -49,10 +61,13 @@ while True:  # when the agent is about to finish
     result = run.gate()
     if not result.must_continue:
         break
-    ...  # required: give the model result.message and let it run again
+    # required: give the model result.message and let it run again (two rounds by default)
+    print(result.message)
 result.raise_if_exhausted()  # no round left: LevyrailGateError, never the model's "done"
 ```
 
+- **`create_notion_page` is your own tool.** Here it only stands in for one: it returns a dict with the
+  page's `id`, which `object_id` reads.
 - **The map.** Only the tools you map are verified; nothing is guessed from a name. `expected` is
   pure (it calls nothing). `account` (optional) comes from the run's `context`
   (`verify.run(context={...})`), never from tool arguments or model output. `run.start` returns
@@ -238,7 +253,7 @@ with the history and the gate's message as a user turn, then raises `LevyrailGat
 | Option            | Default      | Meaning                                                                                                                                                                                                        |
 | ----------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `tools`           | required     | the write tools you map: name to `Tool(type, expected, object_id, account, allow_repeat)`                                                                                                                      |
-| `api_key`         | none         | your key from configuration (needs the verify-only API, not live yet); or give `verifications` (a client port, or a function of the key)                                                                       |
+| `api_key`         | none         | your key from configuration (needs a deployment where the verify route is enabled); or give `verifications` (a client port, or a function of the key)                                                          |
 | `base_url`        | the SDK's    | an `https` address, or `http` to localhost; no user name, query or fragment                                                                                                                                    |
 | `source`          | `sdk_python` | the ADR-032 `external.source` value                                                                                                                                                                            |
 | `gate`            | `required`   | `required` continues the run until a write is verified; `report` only records; `off` skips the gate                                                                                                            |
