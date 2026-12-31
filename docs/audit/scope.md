@@ -101,9 +101,9 @@ Every row is reachable from the internet on staging. "Generic 404" means that a 
   - It acts on stored state only, so the audit reads it for rules 3, 5 and 6, not as an entry point.
   - WordPress credentials (#1234):
     - The worker first reads the site's sealed row in `cms_site_secrets` (0104, ADR-006 §2.2), through `cms_site_secret_for` (SECURITY DEFINER, filtered on the current org).
-    - `LEVYRAIL_CRED_<ref>` is used only when the site has no row (#1272, `apps/worker/src/credentials.ts`).
+    - `LEVYRAIL_CRED_<ref>` is used only in development and only when the site has no row (#1272, `apps/worker/src/credentials.ts`).
     - A row that does not open fails the job (`credential_unopenable`) and never falls back to env.
-    - Until #1234 step 3, deleting a site's row re-enables env.
+    - Deleting a site's row leaves the site without a credential outside development.
     - Rows are written only by the owner, with the operator script `packages/db/src/ops/seal-cms-site.ts` (#1284: stdin only, read back in the same transaction).
   - VAT information (`vat.info`, ADR-012 §2.4, #1270): VIES is asked through `packages/bounded-http` (`boundedPostJson`, #1275), never resent inside the client.
 
