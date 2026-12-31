@@ -3309,7 +3309,7 @@ html {
   scrollbar-gutter: stable;
 }
 [id] {
-  scroll-margin-top: calc(var(--lr-topbar-height, 56px) + var(--lr-space-4));
+  scroll-margin-top: calc(var(--lr-topbar-height, 69px) + var(--lr-space-4, 16px));
 }
 
 /* One hover for links, cards and buttons: colours change at one duration and easing; only a card

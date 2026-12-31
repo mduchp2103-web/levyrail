@@ -6,14 +6,14 @@
     <title>Quickstart, no code · Levyrail</title>
     <meta
       name="description"
-      content="Connect an agent tool you already use to Levyrail without writing code: sign in, create an agent key, add the MCP server, set a policy."
+      content="Check your agent's work without writing code: connect Notion, add the MCP server, ask your agent to make a page, and Levyrail reads it back."
     />
     <link rel="canonical" href="https://levyrail.com/docs-quickstart" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Quickstart, no code · Levyrail" />
     <meta
       property="og:description"
-      content="Connect an agent tool you already use to Levyrail without writing code: sign in, create an agent key, add the MCP server, set a policy."
+      content="Check your agent's work without writing code: connect Notion, add the MCP server, ask your agent to make a page, and Levyrail reads it back."
     />
     <meta property="og:url" content="https://levyrail.com/docs-quickstart" />
     <meta property="og:image" content="https://levyrail.com/og.png" />
@@ -24,7 +24,7 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-title" content="Levyrail" />
     <meta name="application-name" content="Levyrail" />
-    <link rel="stylesheet" href="/styles.css?v=5729ae188e" />
+    <link rel="stylesheet" href="/styles.css?v=36458fad6a" />
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
@@ -98,12 +98,17 @@
               <a href="/early-access">get early access</a> and we will write when yours is ready.
             </li>
             <li>An agent tool that can use a remote MCP server with a custom header.</li>
+            <li>A Notion workspace your agent can write to.</li>
           </ul>
           <h2 id="steps">Steps</h2>
           <ol class="doc-steps">
             <li>
               <strong>Sign in.</strong> Enter your email and open the one-time link. There is no
               password.
+            </li>
+            <li>
+              <strong>Connect Notion.</strong> Under Connections, choose Connect Notion and pick the
+              pages Levyrail may read. Levyrail&#x27;s connection only reads.
             </li>
             <li>
               <strong>Create an agent key.</strong> In the dashboard, create a key for this agent.
@@ -115,6 +120,24 @@
               <code>Authorization: Bearer YOUR_AGENT_KEY</code>. Details on the
               <a href="/docs-mcp">MCP page</a>.
             </li>
+            <li id="verify">
+              <strong>Check its work.</strong> Ask the agent: &ldquo;Make a Notion page titled Hello
+              from my agent under the page I shared, then verify it.&rdquo; The agent writes with
+              its own Notion access, then calls <code>verify</code>. Levyrail reads the page and
+              answers <code>VERIFIED</code>, or <code>MISMATCH</code> with the check that differs.
+              Share the parent page with both your agent&#x27;s Notion access and Levyrail&#x27;s,
+              or the answer is <code>NOT_FOUND</code>.
+            </li>
+            <li>
+              <strong>Read the result.</strong> The answer carries the verification&#x27;s ID. Open
+              your dashboard&#x27;s address followed by <code>/v/</code> and that ID: the page shows
+              the verdict, the check, and the signature once it is signed. From there you can make a
+              public link or download the evidence pack.
+            </li>
+          </ol>
+          <h2 id="before-it-acts">Ask before it acts</h2>
+          <p>To have a person approve some actions before the agent takes them, add a policy.</p>
+          <ol class="doc-steps">
             <li>
               <strong>Set your policy.</strong> Every workspace starts with a policy that asks a
               person before every action, so you can keep it and go on. To let the agent do some

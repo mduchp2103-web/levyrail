@@ -257,7 +257,7 @@ describe("home page v2, phase 2: clip slots, page transitions, one hover", () =>
   it("keeps the scroll bar's gutter and clears the sticky header at every anchor", () => {
     expect(css).toMatch(/\nhtml \{\s*scrollbar-gutter: stable;\s*\}/);
     expect(css).toMatch(
-      /\n\[id\] \{\s*scroll-margin-top: calc\(var\(--lr-topbar-height, 56px\) \+ var\(--lr-space-4\)\);/,
+      /\n\[id\] \{\s*scroll-margin-top: calc\(var\(--lr-topbar-height, 69px\) \+ var\(--lr-space-4, 16px\)\);/,
     );
   });
 

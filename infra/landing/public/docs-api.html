@@ -24,7 +24,7 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-title" content="Levyrail" />
     <meta name="application-name" content="Levyrail" />
-    <link rel="stylesheet" href="/styles.css?v=5729ae188e" />
+    <link rel="stylesheet" href="/styles.css?v=36458fad6a" />
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
@@ -113,7 +113,7 @@
               <code>429</code> carries <code>Retry-After</code>.
             </li>
           </ul>
-          <h2 id="propose">Propose an action</h2>
+          <h2 id="verify">Check what your agent already did</h2>
           <p id="uuidgen-note">
             The samples make each Idempotency-Key with <code>uuidgen</code>. Where it is missing (a
             minimal Linux image, Windows), define it first:
@@ -121,6 +121,41 @@
           <div class="code" tabindex="0" role="group" aria-labelledby="uuidgen-note">
             <pre><code>command -v uuidgen &gt;/dev/null || uuidgen() { node -p &quot;crypto.randomUUID()&quot;; }</code></pre>
           </div>
+          <p>
+            Your agent acted with its own tools. Levyrail reads the result at the source, through a
+            read-only connection you set up, and answers a verdict. No policy, approval or token is
+            involved. Accepted types: <code>notion.create_page</code>,
+            <code>notion.update_page</code>, <code>shopify.publish_product</code>,
+            <code>shopify.publish_article</code> and <code>shopify.refund_order</code>.
+          </p>
+          <div class="code" tabindex="0" role="group" aria-labelledby="verify">
+            <pre><code>SINCE=&quot;$(date -u +%Y-%m-%dT%H:%M:%S.000Z)&quot;  # before the agent writes
+# ... your agent makes the Notion page here, with its own Notion access ...
+curl -sS &quot;https://api.levyrail.com/v1/verifications&quot; \
+  -H &quot;Authorization: Bearer YOUR_AGENT_KEY&quot; \
+  -H &quot;Idempotency-Key: \&quot;$(uuidgen)\&quot;&quot; \
+  -H &quot;Content-Type: application/json&quot; \
+  -d &#x27;{
+    &quot;type&quot;: &quot;notion.create_page&quot;,
+    &quot;expected&quot;: {
+      &quot;parent&quot;: { &quot;page_id&quot;: &quot;THE_SHARED_PARENT_PAGE_ID&quot; },
+      &quot;title&quot;: &quot;Hello from my agent&quot;
+    },
+    &quot;object&quot;: { &quot;id&quot;: &quot;THE_NEW_PAGE_ID&quot; },
+    &quot;since&quot;: &quot;&#x27;&quot;$SINCE&quot;&#x27;&quot;
+  }&#x27;</code></pre>
+          </div>
+          <p>
+            <code>since</code> is taken before the write, as a UTC time with three fraction digits.
+            The answer is <code>VERIFIED</code>, <code>MISMATCH</code> with the first check that
+            differs, <code>NOT_FOUND</code>, <code>PENDING</code> (not decided yet, such as a
+            scheduled post) or <code>UNVERIFIABLE</code>. Only <code>VERIFIED</code> means it
+            happened as claimed; after any other answer, do not repeat the write. A
+            <code>202</code> means Levyrail is still reading: send the same request again with the
+            same Idempotency-Key. The verification&#x27;s page is your dashboard&#x27;s address
+            followed by <code>/v/</code> and its <code>verification_id</code>.
+          </p>
+          <h2 id="propose">Propose an action</h2>
           <div class="code" tabindex="0" role="group" aria-labelledby="propose">
             <pre><code>curl -sS &quot;https://api.levyrail.com/v1/actions&quot; \
   -H &quot;Authorization: Bearer YOUR_AGENT_KEY&quot; \
