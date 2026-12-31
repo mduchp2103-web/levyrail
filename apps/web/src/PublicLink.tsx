@@ -73,7 +73,7 @@ export function PublicLink({ api, actionId }: { api: PublicationApi; actionId: s
   const busy = state.kind === "busy";
   const path = state.kind === "public" ? `/r/${encodeURIComponent(state.publicId)}` : null;
   return (
-    <section aria-label="Public link">
+    <section>
       <h2>Public link</h2>
       <p>
         A public link shows part of this receipt to anyone who has it. It never shows the ids of
