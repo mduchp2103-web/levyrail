@@ -1569,6 +1569,13 @@
       "when": 1798755539516,
       "tag": "0223_owner_settles",
       "breakpoints": true
+    },
+    {
+      "idx": 224,
+      "version": "7",
+      "when": 1798755540516,
+      "tag": "0224_zero_hold_full_budget",
+      "breakpoints": true
     }
   ]
 }
