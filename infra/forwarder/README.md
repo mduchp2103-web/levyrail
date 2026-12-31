@@ -26,3 +26,9 @@ direct host) shows that a caller cannot choose its own address.
 **Rotating the secret:** set the new value on both ends, one directly after the other. In between the
 values differ, and the API ignores the two headers and counts the proxy chain; calls are still answered,
 but visitors share one bucket until both ends match.
+
+## Before an entry point is written
+
+- **Caching and encoding.** The platform's `fetch` may cache or re-encode the exchange. The entry point must pass `cache: "no-store"` on a Worker, or drop `accept-encoding` on Node, and a test must show that a gzip answer, a `304` and a `HEAD` come through unchanged.
+- **Methods.** `TRACE` and `CONNECT` answer `405` before a request is built.
+- **Paths.** Doubly encoded dots, `%00` and `;` segments stay under `/v1/` or `/public/`; a front that decodes twice must refuse them first.
