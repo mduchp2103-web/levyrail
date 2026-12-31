@@ -45,12 +45,14 @@ const CATALOG: Record<string, string> = {
   outbox_deliveries: "error",
   outbox_events: "event=event",
   policies: "document",
+  usage_records: "provider=id,provider_request_id=id",
   users: "display_name=name",
   vat_info_blocks: "block",
   verification_checks: "evidence",
   verification_results: "evidence",
   wallet_limit_events: "before,after",
   workflows: "idempotency_key=id",
+  x402_reports: "transaction=id",
 };
 /** Tables of the catalog the fixture fills for both tenants. */
 const FILLED = [
@@ -99,7 +101,7 @@ describePg("erasure: the narrow exception to append-only (0067, real Postgres)",
     for (const [t, cols] of Object.entries(CATALOG)) {
       const conds = cols.split(",").map((c) => {
         const [name, kind] = c.split("=");
-        if (kind === "id") return `(${name} is not null and ${name} <> 'erased:' || id::text)`;
+        if (kind === "id") return `(${name} is not null and ${name} <> 'erased:' || ${t === "x402_reports" ? "report_id" : "id"}::text)`;
         if (kind === "url")
           return `(${name} is not null and ${name} <> 'https://erased.invalid/' || id::text)`;
         if (kind === "name") return `(${name} is not null and ${name} <> 'Erased account')`;
