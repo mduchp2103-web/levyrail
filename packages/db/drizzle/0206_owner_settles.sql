@@ -23,8 +23,7 @@ ALTER TABLE "budget_events" ADD CONSTRAINT "budget_events_actor_user_id_users_id
 CREATE UNIQUE INDEX "budget_events_cleared_once" ON "budget_events" USING btree ("block_id");--> statement-breakpoint
 CREATE INDEX "budget_events_budget_idx" ON "budget_events" USING btree ("budget_id","occurred_at");
 --> statement-breakpoint
--- Hand-written from here. ADR-004d (R5-1, C-5, R3-8, R6-M2): an owner settles a held cost and clears a
--- budget block. The migration number is provisional.
+-- Hand-written from here. ADR-004d: an owner settles a held cost and clears a budget block.
 -- * budget_events: append-only; one `blocked` row for every overage, also while the budget is blocked
 --   already, and one `cleared` row for each block a person cleared, in the transaction of the change
 --   (hard rule 3). The app reads its own org's rows and writes none. A note is content: an erasure
@@ -33,7 +32,7 @@ CREATE INDEX "budget_events_budget_idx" ON "budget_events" USING btree ("budget_
 --   block its row when an older body, or a hand, wrote the mark alone.
 -- * clear_budget_block() (levyrail_app): an owner clears one block; the budget opens with the last.
 -- * apply_cost_event (0054), record_reported_usage (0196) and operator_settle_unknown (0056): the
---   bodies as they were, but for the places marked 0206.
+--   bodies as they were, but for the places marked ADR-004d.
 -- An app of the release before works on this: no route calls the settlement yet, and the reports it
 -- sends write the new rows by themselves.
 REVOKE ALL ON "budget_events" FROM PUBLIC;
@@ -193,7 +192,7 @@ DECLARE
   ok boolean;
   note text;
   xact text := pg_current_xact_id()::text;
-  -- 0206: what was metered before this decision, exact (num/den in lowest terms).
+  -- ADR-004d: what was metered before this decision, exact (num/den in lowest terms).
   mn numeric;
   md numeric;
 BEGIN
@@ -252,7 +251,7 @@ BEGIN
      OR (r.status = 'PENDING' AND NEW.to_status = 'METERED' AND NEW.actor_kind = 'user'
            AND NEW.reason IS NOT DISTINCT FROM 'operator_charged_at_cap'
            AND regexp_replace(coalesce(note, ''), '[[:space:]\u00a0\u2000-\u200b\u3000]', '', 'g') <> ''
-           -- 0206 (ADR-004d §2.4): the entry is the hold less what was metered already, exactly;
+           -- ADR-004d §2.4: the entry is the hold less what was metered already, exactly;
            -- none when that is the hold or more.
            AND CASE WHEN mn >= r.amount_micros * md THEN
                  NOT EXISTS (SELECT 1 FROM public.cost_entries e WHERE e.operation_id = NEW.operation_id
@@ -261,7 +260,7 @@ BEGIN
                          AND e.kind = 'metered' AND e.created_xact = xact
                          AND e.source_ref = 'operator:' || NEW.id::text
                          AND e.amount_num = r.amount_micros * md - mn AND e.amount_den = md) END)
-     -- 0206 (ADR-004d §2.4): the rest was not charged: METERED at what was metered already.
+     -- ADR-004d §2.4: the rest was not charged: METERED at what was metered already.
      OR (r.status = 'PENDING' AND NEW.to_status = 'METERED' AND NEW.actor_kind = 'user'
            AND NEW.reason IS NOT DISTINCT FROM 'operator_rest_not_charged'
            AND regexp_replace(coalesce(note, ''), '[[:space:]\u00a0\u2000-\u200b\u3000]', '', 'g') <> ''
@@ -269,7 +268,7 @@ BEGIN
      -- ADR-004b §3: only a user of the operation's own org settles an unknown outcome.
      OR (r.status = 'PENDING' AND NEW.to_status = 'RELEASED' AND NEW.actor_kind = 'user'
            AND NEW.reason IS NOT DISTINCT FROM 'operator_not_charged'
-           -- 0206: RELEASED keeps its one meaning, nothing was spent.
+           -- ADR-004d: RELEASED keeps its one meaning, nothing was spent.
            AND mn = 0
            AND regexp_replace(coalesce(note, ''), '[[:space:]\u00a0\u2000-\u200b\u3000]', '', 'g') <> '');
   IF NEW.actor_kind = 'user' AND (SELECT u.org_id FROM public.users u WHERE u.id = NEW.actor_user_id)
@@ -289,7 +288,7 @@ BEGIN
   WHERE id = r.id AND released_at IS NULL;
   -- ADR-004b §1: an overage entry written with the metering marks the operation and blocks the
   -- budget, in this transaction (the budget row is locked above).
-  -- 0206: an overage written earlier, with a held report (0196), marks the operation now and
+  -- ADR-004d: an overage written earlier, with a held report (0196), marks the operation now and
   -- blocks nothing a second time: that report has blocked the budget already.
   over := NEW.to_status = 'METERED' AND EXISTS (
     SELECT 1 FROM public.cost_entries e WHERE e.operation_id = NEW.operation_id
@@ -470,21 +469,21 @@ BEGIN
   IF NOT FOUND OR NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id = p_user AND u.org_id = org) THEN
     RAISE EXCEPTION 'operation_not_found: no such operation' USING ERRCODE = 'check_violation';
   END IF;
-  -- 0206 (ADR-004d §2.1): the person who answers for the money, checked here and not only by the route.
+  -- ADR-004d §2.1: the person who answers for the money, checked here and not only by the route.
   PERFORM public.require_owner(org, p_user);
   IF o.kind = 'action' AND (SELECT a.execution_status FROM public.actions a WHERE a.id = o.action_id)
        = 'DISPATCHING' THEN
     RAISE EXCEPTION 'outcome_not_unknown: the execution is still open; its report or its token''s expiry comes first'
       USING ERRCODE = 'check_violation';
   END IF;
-  -- 0206 (ADR-004d §2.2): a generation call may still bring its usage for an hour after its start.
+  -- ADR-004d §2.2: a generation call may still bring its usage for an hour after its start.
   IF o.kind = 'generate' AND r.status = 'PENDING' AND EXISTS (
        SELECT 1 FROM public.cost_events e WHERE e.operation_id = o.id AND e.to_status = 'PENDING'
           AND e.recorded_at > clock_timestamp() - interval '1 hour') THEN
     RAISE EXCEPTION 'outcome_not_unknown: the call started less than an hour ago; its usage may still come'
       USING ERRCODE = 'check_violation';
   END IF;
-  -- 0206: a hold whose call has not started is not settled; nothing about it is unknown yet.
+  -- ADR-004d: a hold whose call has not started is not settled; nothing about it is unknown yet.
   IF r.status = 'RESERVED' THEN
     RAISE EXCEPTION 'outcome_not_unknown: the call has not started' USING ERRCODE = 'check_violation';
   END IF;
@@ -492,7 +491,7 @@ BEGIN
     RAISE EXCEPTION 'hold_not_pending: the hold is %', r.status USING ERRCODE = 'check_violation';
   END IF;
   t := clock_timestamp();
-  -- 0206 (ADR-004d §2.4): what was metered already is never counted again (hard rule 7).
+  -- ADR-004d §2.4: what was metered already is never counted again (hard rule 7).
   SELECT m.num, m.den INTO mn, md FROM public.metered_before(o.id, NULL) m;
   IF p_decision = 'charged_at_cap' AND mn < r.amount_micros * md THEN
     cur := CASE o.kind WHEN 'action' THEN o.currency

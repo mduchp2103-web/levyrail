@@ -1,6 +1,6 @@
 # ADR-004d — An owner settles a held cost and clears a budget block
 
-- Status: **proposed (28/12/2026); needs maintainer approval.** No code before that.
+- Status: **Accepted** by the maintainer, 31/12/2026.
 - Amends: ADR-004a §4 (who clears a block), ADR-004b §3 and ADR-007 §2.6, amendment of 27/12/2026, point
   5 and acceptance (f) (what the two decisions do when something was metered), `docs/api-spec-v1.md`
   §4.7, the cost paragraph (new operations).
