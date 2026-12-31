@@ -19,6 +19,12 @@ enabled (without `LEVYRAIL_VERIFY_HASH_KEY` it answers `503`); it has no policy,
 `shopify.publish_product`, `shopify.publish_article` and `shopify.refund_order` (the body is in
 `docs/api-spec-v1.md` §4.20; a type that is not verifiable is `422 type_not_verifiable`).
 
+Set two variables first: `LEVYRAIL_API_KEY`, your agent key, and `LEVYRAIL_BASE_URL`, the API's origin
+without `/v1` (the SDK adds it), for example `https://api.levyrail.com`. To try it without an account,
+start the local mock ([Quickstart](#quickstart-propose-approve-execute-against-the-local-mock)) and use
+the URL and the agent key it prints. Replace both `<...>` values with real ids; on a
+`validation_failed`, print `e.errors`: it names the field.
+
 ```py
 import os
 from datetime import datetime, timedelta, timezone
@@ -42,6 +48,8 @@ v = client.verify(
 print(v["state"], v["verdict"], v["code"])  # only VERIFIED means it happened as claimed
 ```
 
+A verified write prints `done VERIFIED None`: `code` is the reason of any other verdict.
+
 `state` is `reading` while Levyrail still reads (ask again with `client.get_verification(v["verification_id"])`);
 any `verdict` other than `VERIFIED` is not "done": do not repeat the write because of it.
 A `MISMATCH` gives the failing check in `failed` (for example `title`). `v["signature"]` is
@@ -56,9 +64,14 @@ it. That signed receipt is checked off-line with `verify_verification_receipt` (
 pnpm install
 pnpm exec tsx tests/contract/mock/cli.ts      # keeps this terminal; prints the URL and two keys
 # in a second terminal, from the repository root:
-LEVYRAIL_BASE_URL=<url> LEVYRAIL_API_KEY=<agent key> LEVYRAIL_HUMAN_KEY=<human key> \
-  PYTHONPATH=sdks/python/src python3 sdks/python/examples/quickstart.py
+export LEVYRAIL_BASE_URL='<url>'
+export LEVYRAIL_API_KEY='<agent key>'
+export LEVYRAIL_HUMAN_KEY='<human key>'
+PYTHONPATH=sdks/python/src python3 sdks/python/examples/quickstart.py
 ```
+
+Replace `<url>`, `<agent key>` and `<human key>` (brackets included) with the three values the mock
+printed: `listening <url>`, `agent key ...` and `human key ...`.
 
 [`examples/quickstart.py`](examples/quickstart.py) proposes an action, has a person approve it,
 takes the execution token, reports the result and reads the receipt. The mock is a strict stand-in

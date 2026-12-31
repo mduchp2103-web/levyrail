@@ -20,9 +20,12 @@ Levyrail records what happened as one receipt. This page takes you through the w
 - `curl` and a way to make a UUID for `Idempotency-Key`.
 
 ```sh
-export LEVYRAIL=https://api.levyrail.com/v1
-export KEY=lr_test_xxxxxxxx_...        # the agent key; never commit it
+export LEVYRAIL_BASE_URL=https://api.levyrail.com
+export LEVYRAIL_API_KEY=lr_test_xxxxxxxx_...        # the agent key; never commit it
 ```
+
+`LEVYRAIL_BASE_URL` is the API's origin without `/v1`: the calls below write `/v1` themselves, and the
+SDKs, which take the same three names in their examples, add it too.
 
 ### Try it first on the contract mock
 
@@ -39,13 +42,13 @@ pnpm exec tsx tests/contract/mock/cli.ts
 # human key lr_test_human001_...
 ```
 
-In a second terminal, use what it printed in place of the two lines above. The mock's address needs
-`/v1` on the end, and the human key is for step 2:
+In a second terminal, use what it printed in place of the two lines above (the address as it is,
+without `/v1`). The human key stands for the person who approves, in step 2:
 
 ```sh
-export LEVYRAIL=http://127.0.0.1:PORT/v1
-export KEY=lr_test_agent001_...        # the agent key
-export HKEY=lr_test_human001_...       # the human key: it approves in step 2
+export LEVYRAIL_BASE_URL=http://127.0.0.1:PORT
+export LEVYRAIL_API_KEY=lr_test_agent001_...        # the agent key
+export LEVYRAIL_HUMAN_KEY=lr_test_human001_...      # the human key: it approves in step 2
 # No `uuidgen` (a minimal Linux image, Windows)? This does the same:
 command -v uuidgen >/dev/null || uuidgen() { node -p "crypto.randomUUID()"; }
 ```
@@ -55,7 +58,7 @@ The mock's default decision is `REQUIRE_APPROVAL`, so step 2 is what a first run
 
 The `date -u -d "+1 day"` in step 1 is GNU `date`; on macOS write `date -u -v+1d +%Y-%m-%dT%H:%M:%SZ`.
 
-Every call sends `Authorization: Bearer $KEY`. Every route that **creates** something also sends
+Every call sends `Authorization: Bearer $LEVYRAIL_API_KEY`. Every route that **creates** something also sends
 `Idempotency-Key: "<uuid>"` (quotes included, an RFC 9651 string), so that a retry after a timeout
 cannot do it twice.
 
@@ -64,8 +67,8 @@ cannot do it twice.
 The agent says what it is about to do, and what it expects that to cost. Here: one HTTP request.
 
 ```sh
-curl -sS "$LEVYRAIL/actions" \
-  -H "Authorization: Bearer $KEY" \
+curl -sS "$LEVYRAIL_BASE_URL/v1/actions" \
+  -H "Authorization: Bearer $LEVYRAIL_API_KEY" \
   -H "Idempotency-Key: \"$(uuidgen)\"" \
   -H "Content-Type: application/json" \
   -d '{
@@ -105,16 +108,16 @@ Without the dashboard (on the mock, or from a script), a **human key** approves 
 returned:
 
 ```sh
-curl -sS -X POST "$LEVYRAIL/approvals/$ACTION_ID/decision" \
-  -H "Authorization: Bearer $HKEY" -H "Content-Type: application/json" \
+curl -sS -X POST "$LEVYRAIL_BASE_URL/v1/approvals/$ACTION_ID/decision" \
+  -H "Authorization: Bearer $LEVYRAIL_HUMAN_KEY" -H "Content-Type: application/json" \
   -d '{ "decision": "approve", "snapshot_hash": "'"$SNAPSHOT_HASH"'" }'
 ```
 
 `201` means it is recorded (`200` for the same decision again). An agent key cannot do this: it never
 holds `approvals:decide`.
 
-Read `GET $LEVYRAIL/actions/{action_id}` for `status.authorization`. To find the ones still
-waiting, list your own actions with `GET $LEVYRAIL/actions?authorization_status=PENDING`: newest
+Read `GET $LEVYRAIL_BASE_URL/v1/actions/{action_id}` for `status.authorization`. To find the ones still
+waiting, list your own actions with `GET $LEVYRAIL_BASE_URL/v1/actions?authorization_status=PENDING`: newest
 first, at most `limit` (default 25) per page, and `next_cursor` leads to the next page
 ([spec §4.8](../api-spec-v1.md)). An agent key lists only its own agent's actions (a sandbox key its
 sandbox ones); a person's key lists the org's. A `429` carries `Retry-After`; wait that long.
@@ -124,8 +127,8 @@ sandbox ones); a person's key lists the org's. A `429` carries `Retry-After`; wa
 Only an `AUTHORIZED` action gets a token, and only once, ever:
 
 ```sh
-curl -sS -X POST "$LEVYRAIL/actions/$ACTION_ID/execution-token" \
-  -H "Authorization: Bearer $KEY" -H "Idempotency-Key: \"$(uuidgen)\""
+curl -sS -X POST "$LEVYRAIL_BASE_URL/v1/actions/$ACTION_ID/execution-token" \
+  -H "Authorization: Bearer $LEVYRAIL_API_KEY" -H "Idempotency-Key: \"$(uuidgen)\""
 ```
 
 The answer (`201`, or `200` with the same token on a replay) holds `execution_token` and `expires_at` (ten minutes at most). A deployment may lower that
@@ -133,7 +136,7 @@ cap (`LEVYRAIL_EXECUTION_TOKEN_TTL_SECONDS`, 1 to 600) and never raise it; an op
 `{ "ttl_seconds": 1 to 600 }` asks for less, and the server gives the smaller of the two. The token is a bearer
 secret for one report: keep it out of logs. Step 5 uses it: `export TOKEN=...` (the
 `execution_token` of the answer). The amount held at proposal now starts to count as
-pending against your budget; `GET $LEVYRAIL/budget` shows what is left. If the token expires
+pending against your budget; `GET $LEVYRAIL_BASE_URL/v1/budget` shows what is left. If the token expires
 before you report, the action becomes `UNKNOWN`: Levyrail never guesses that it failed.
 
 ## 4. Do the work yourself
@@ -144,8 +147,8 @@ it worked (a timeout, a crash), **do not repeat it**; go to step 5 and say `unkn
 ## 5. Report the result
 
 ```sh
-curl -sS "$LEVYRAIL/actions/$ACTION_ID/result" \
-  -H "Authorization: Bearer $KEY" -H "Idempotency-Key: \"$(uuidgen)\"" \
+curl -sS "$LEVYRAIL_BASE_URL/v1/actions/$ACTION_ID/result" \
+  -H "Authorization: Bearer $LEVYRAIL_API_KEY" -H "Idempotency-Key: \"$(uuidgen)\"" \
   -H "Content-Type: application/json" \
   -d '{
     "execution_token": "'"$TOKEN"'",
@@ -182,7 +185,7 @@ back as `"status": "duplicate"`. A second report of the same action with a new k
 ## 6. Read the receipt
 
 ```sh
-curl -sS "$LEVYRAIL/actions/$ACTION_ID/receipt" -H "Authorization: Bearer $KEY"
+curl -sS "$LEVYRAIL_BASE_URL/v1/actions/$ACTION_ID/receipt" -H "Authorization: Bearer $LEVYRAIL_API_KEY"
 ```
 
 The answer is `200`. One document with four separate answers: **authorization** (who decided, what they saw),
