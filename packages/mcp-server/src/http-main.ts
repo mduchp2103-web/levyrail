@@ -88,7 +88,7 @@ server.listen(config.port, () => {
   process.stderr.write(`levyrail-mcp-http: listening on ${String(config.port)}\n`);
 });
 
-// F16-51: the image starts this file with `node`, which as the first process of a container has no
+// The image starts this file with `node`, which as the first process of a container has no
 // default action for SIGTERM: without a handler a stop would wait for the platform's SIGKILL and
 // cut requests in flight. Stop taking connections, let the requests in flight finish for a few
 // seconds, then end.
