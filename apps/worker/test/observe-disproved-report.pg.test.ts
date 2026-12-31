@@ -1,8 +1,8 @@
 // REAL POSTGRES + a fake Stripe over HTTPS, R7-C16-2 (low): the reconcile read of a delegated action
 // whose execution is UNKNOWN is held back (`object_reused`) by another action's claim on the same
-// object. A report whose own stored check proved that the refund is not its own (another payment's, or
-// made before its token) holds nothing any more. A late report, a check that failed for another reason
-// and a passing observation still hold it: the object can be theirs (hard rules 5 and 6).
+// object. A report whose own stored check failed on a refund made clearly before its token holds nothing
+// any more. A late report, a check that failed on a refund that is not clearly older (another payment's
+// included) and a passing observation still hold it: the object can be theirs (hard rules 5 and 6).
 // The setup is that of observe-connector.pg.test.ts (F16-13). Two tenants, each with its Stripe account.
 import { randomBytes } from "node:crypto";
 import { actionSnapshot, createRegistry, customAdapter } from "@levyrail/actions-core";
@@ -320,37 +320,60 @@ describePg("reconcile job of a delegated stripe.refund: connector_read (real Pos
     return runVerify(deps(), await claim(id, "verify"));
   };
 
-  it("a report whose own check proved the refund is another payment's holds nothing: the action that made it settles", async () => {
-    for (const k of ["A", "B"] as const) {
-      const [mine, theirs, re] = [`pi_m${k}`, `pi_w${k}`, `re_w${k}`];
-      const wrong = await proposed(k, "stripe.refund", refundOf(theirs));
-      const id = await lost(k, mine);
-      const made = refund(re, mine, later());
-      serve(mine, [made]);
-      serve(theirs, []);
-      await reported(k, wrong, "succeeded", re);
-      // Before the check of the wrong report has said so, the refund is held.
-      expect(await reconcile(id)).toBe("retry_scheduled");
-      expect(await verified(k, wrong, re, made)).toBe("FAILED");
-      expect(await failure(wrong)).toBe("wrong_parent");
-      expect(await reconcile(id, 5 * 60_000)).toBe("succeeded");
-      expect((await state(id))?.exec).toBe("SUCCEEDED");
-    }
+  /** The agent called while this action's token was `seconds` older than it is. */
+  const tokenOlderBy = (id: string, seconds: number) =>
+    replica(
+      sql`update execution_tokens set issued_at = issued_at - make_interval(secs => ${seconds}), expires_at = expires_at - make_interval(secs => ${seconds}) where action_id = ${id}::uuid`,
+    );
+  const nowSecond = () => Math.floor(Date.now() / 1000);
+
+  it("a report of a refund made clearly before its token holds nothing, of this payment or of another", async () => {
+    for (const k of ["A", "B"] as const)
+      for (const [failed, theirs] of [
+        ["object_older_than_token", `pi_m${k}1`],
+        ["wrong_parent", `pi_w${k}`],
+      ] as const) {
+        const [mine, re] = [`pi_m${k}${failed === "wrong_parent" ? "2" : "1"}`, `re_${failed}${k}`];
+        const id = await lost(k, mine);
+        await tokenOlderBy(id, 240);
+        const other = await proposed(k, "stripe.refund", refundOf(theirs));
+        const made = refund(re, mine, nowSecond() - 120);
+        serve(mine, [made]);
+        if (theirs !== mine) serve(theirs, []);
+        await reported(k, other, "succeeded", re);
+        // Before the check of that report has said so, the refund is held.
+        expect(await reconcile(id)).toBe("retry_scheduled");
+        expect(await verified(k, other, re, made)).toBe("FAILED");
+        expect(await failure(other)).toBe(failed);
+        expect(await reconcile(id, 5 * 60_000)).toBe("succeeded");
+        expect((await state(id))?.exec).toBe("SUCCEEDED");
+      }
   });
 
-  it("a report whose own check proved the refund is older than its token holds nothing", async () => {
+  it("a refund stamped just before its token still is held: the provider's clock can be behind", async () => {
     const id = await lost("B", "pi_o");
-    // This action's token is two minutes old, its refund thirty seconds, the other token is new.
-    await replica(
-      sql`update execution_tokens set issued_at = issued_at - interval '120 seconds', expires_at = expires_at - interval '120 seconds' where action_id = ${id}::uuid`,
-    );
+    await tokenOlderBy(id, 240);
     const other = await proposed("B", "stripe.refund", refundOf("pi_o"));
-    const made = refund("re_o", "pi_o", Math.floor(Date.now() / 1000) - 30);
-    serve("pi_o", [made]);
     await reported("B", other, "succeeded", "re_o");
+    const made = refund("re_o", "pi_o", nowSecond() - 30);
+    serve("pi_o", [made]);
     expect(await verified("B", other, "re_o", made)).toBe("FAILED");
     expect(await failure(other)).toBe("object_older_than_token");
-    expect(await reconcile(id)).toBe("succeeded");
+    expect(await reconcile(id)).toBe("retry_scheduled");
+    expect((await state(id))?.exec).toBe("UNKNOWN");
+  });
+
+  it("a refund its agent made of the wrong payment is held: it is not the other action's", async () => {
+    const id = await lost("B", "pi_x");
+    const wrong = await proposed("B", "stripe.refund", refundOf("pi_y"));
+    await reported("B", wrong, "succeeded", "re_x");
+    const made = refund("re_x", "pi_x", later());
+    serve("pi_x", [made]);
+    serve("pi_y", []);
+    expect(await verified("B", wrong, "re_x", made)).toBe("FAILED");
+    expect(await failure(wrong)).toBe("wrong_parent");
+    expect(await reconcile(id)).toBe("retry_scheduled");
+    expect((await state(id))?.exec).toBe("UNKNOWN");
   });
 
   it("a report whose check failed for another reason still holds the refund: it may be its own", async () => {

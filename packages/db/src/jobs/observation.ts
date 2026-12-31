@@ -6,6 +6,7 @@ import {
   actions,
   connectorEvidenceKeys,
   executionReports,
+  executionTokens,
   jobs,
   verificationResults,
 } from "../schema.js";
@@ -30,7 +31,7 @@ export interface Observation {
   readonly checkedAt: Date;
 }
 
-/** Actions whose object never changes its parent or the time it was made (R7-C16-2). */
+/** Actions whose object never changes the time it was made (R7-C16-2). */
 const IMMUTABLE_TYPES = [
   "stripe.refund",
   "shopify.refund_order",
@@ -105,17 +106,25 @@ async function ofThisActionOnly(
                         case jsonb_typeof(s.content->'payload') when 'object' then s.content->'payload' end) p
                       where s.action_id = ${actions.id} and s.org_id = ${job.orgId}
                         and p.value = ${place})`;
-  // R7-C16-2: a report claims nothing once the stored check of its own action has proved, on this
-  // very object, that the object is not its own. Refunds only: a refund's payment and the time it
-  // was made never change, so "of another payment" or "made before the token" stays true. Other
-  // objects can be moved or re-dated after the action made them, and any other failure (amount,
-  // status) or a late report proves nothing: those still hold the object, and a person looks.
+  // R7-C16-2: a report claims nothing once the stored check of its own action failed on this very
+  // object AND the provider made that object clearly before the action's only token was issued: the
+  // agent could not have made it. Refunds only, whose creation time never changes. The margin covers
+  // a provider clock behind ours. Any other failure, "of another payment" included, does not say who
+  // made the refund, nor does a late report: those still hold the object, and a person looks.
+  const made = sql`${verificationResults.evidence}->>'created_at'`;
   const disproved = sql`not (${actions.type} in ${sql.raw(`('${IMMUTABLE_TYPES.join("','")}')`)}
-    and exists (select 1 from ${verificationResults} v
-                where v.org_id = ${job.orgId} and v.action_id = ${executionReports.actionId}
-                  and v."check" = 'connector_read' and v.result = 'fail'
-                  and v.evidence->>'provider' = ${provider} and v.evidence->>'object_id' = ${object}
-                  and v.evidence->>'failed' in ('wrong_parent', 'object_older_than_token')))`;
+    and exists (select 1 from ${verificationResults} join ${executionTokens}
+                  on ${executionTokens.actionId} = ${verificationResults.actionId}
+                 and ${executionTokens.orgId} = ${verificationResults.orgId}
+                where ${verificationResults.orgId} = ${job.orgId}
+                  and ${verificationResults.actionId} = ${executionReports.actionId}
+                  and ${verificationResults.check} = 'connector_read'
+                  and ${verificationResults.result} = 'fail'
+                  and ${verificationResults.evidence}->>'provider' = ${provider}
+                  and ${verificationResults.evidence}->>'object_id' = ${object}
+                  and case when ${made} ~ '^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|[+-]\\d\\d:\\d\\d)$'
+                           then (${made})::timestamptz < ${executionTokens.issuedAt} - interval '60 seconds'
+                           else false end))`;
   const reported = await tx
     .select({ id: executionReports.actionId })
     .from(executionReports)
