@@ -230,6 +230,12 @@ The rule:
    check and before the `UPDATE`s, and again after them: in both orders the row is either refused or
    stored with the tombstone, **never with plaintext**, and a text dump of the org finds none (real
    PostgreSQL, two tenants; tenant B's concurrent writes are unaffected).
+4. **An erasure asked for again cleans what came after the first** (accepted by the maintainer,
+   31/12/2026). It runs the same pass once more, over the orgs that the person's erasure marked and no
+   other. With nothing to clean, the answer and the database are as before. Otherwise the first counts
+   come back with one line `again:<class>` for each class that had rows, and a row of its own in
+   `erasure_requests` says who asked and what went. The markers and the time of the first erasure do
+   not change. A legal hold that came since is refused, as at a first run.
 
 ### 2.9 The wallet tables (migration 0060, ADR-009 §5)
 
