@@ -549,6 +549,14 @@ export const PublicReceiptV1 = z
      * `planned`: absent until the projection serves it.
      */
     confirmations: z.union([ConfirmationList, z.array(PublicConfirmation).max(1000)]).optional(),
+    /**
+     * ADR-020 §13 A6 (R4-4, F14-19): unsigned, read at each public read. `null`, or the time a
+     * Levyrail undo of this action was verified (`VERIFIED` only, rule 6): the `occurred_at` of
+     * the undo's event that recorded it. Nothing else of the undo: no id, person, reason or
+     * target. The page shows the date, in UTC, as "29 Dec 2026". The signed receipt does not
+     * change. `planned`: absent until the projection serves it.
+     */
+    undone: z.object({ at: OutRfc3339 }).strict().nullable().optional(),
   })
   .strict()
   .superRefine((r, ctx) => {
