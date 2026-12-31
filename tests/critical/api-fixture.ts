@@ -35,7 +35,7 @@ async function setup(persons: boolean) {
   try {
     // Each approver has a person: a user without one reads as `viewer` (0109, ADR-017 §2.2), and the
     // kill-switch, policy and resolution routes need `admin`.
-    const personOf = (name: string) => (persons ? personFor(pg, name) : Promise.resolve(undefined));
+    const personOf = (name: string) => (persons ? personFor(pg, name) : Promise.resolve(null));
     const parent = await tenant(pg.admin, "Parent", 2, undefined, await personOf("parent"));
     const child = await createOrg(pg.admin, "Client A", "seller", parent.org);
     const A = await tenant(pg.admin, "A", 4, child, await personOf("a"));

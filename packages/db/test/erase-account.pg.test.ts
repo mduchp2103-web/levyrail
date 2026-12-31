@@ -181,13 +181,13 @@ describePg("erase_account (0068, real Postgres)", () => {
       sql`update organizations set name = ${`${word}'s account`} where id = ${t.org}::uuid`,
     );
     await pgx.admin.execute(
-      sql`insert into users (id, org_id, display_name) values (gen_random_uuid(), ${child}::uuid, ${`${word} clerk`})`,
+      sql`insert into users (id, org_id, display_name)
+          values (gen_random_uuid(), ${child}::uuid, ${`${word} clerk`}), (gen_random_uuid(), ${t.org}::uuid, ${`${word} owner`})`,
     );
     const ids = await queryRows<{ person: string; user_id: string; session: string; k: string }>(
       pgx.admin,
-      sql`with p as (insert into people (id, email) values (gen_random_uuid(), ${`owner@${word}.example`}) returning id),
-               u as (insert into users (id, org_id, display_name, person_id)
-                     select gen_random_uuid(), ${t.org}::uuid, ${`${word} owner`}, p.id from p returning id, person_id),
+      sql`with u as (select id, person_id from users where id = ${t.user}::uuid),
+               p as (update people set email = ${`owner@${word}.example`} where id = (select person_id from u)),
                s as (insert into sessions (id, org_id, user_id, person_id, secret_hash, ip_hmac, created_at, expires_at)
                      select gen_random_uuid(), ${t.org}::uuid, u.id, u.person_id, ${hex(`s:${word}`)}, ${hex(`ip:${word}`)},
                             now(), now() + interval '1 hour' from u returning id),

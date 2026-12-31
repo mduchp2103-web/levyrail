@@ -54,7 +54,7 @@ describePg("a confirmed chat account is announced to its person (0102, real Post
     const made = {} as typeof ten;
     for (const k of ["A", "B"] as const) {
       const org = await createOrg(admin, `${k}${tag}`);
-      const t = await withOrg(app, org, (tx) => tenant(tx, `${k}${tag}`, 1, org));
+      const t = await withOrg(app, org, (tx) => tenant(tx, `${k}${tag}`, 1, org, null));
       const person = randomUUID();
       const mail = `${k.toLowerCase()}-${tag}@example.com`;
       await admin.execute(sql`insert into people (id, email) values (${person}::uuid, ${mail})`);

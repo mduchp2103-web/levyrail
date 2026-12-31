@@ -6,6 +6,7 @@ import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { ConfirmationDbError, confirmReceiptAsAgency, withOrg } from "../src/index.js";
 import { type Client, confirmationWorld } from "./confirmation-fixtures.js";
+import { createUser } from "./fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 
 type Kind = "action" | "verification";
@@ -145,6 +146,9 @@ describePg("agency confirmations (real Postgres)", () => {
   });
 
   it("answers the person before the receipt: role, then the row in the account org", async () => {
+    // In this case only, A's user has no person.
+    const withPerson = A;
+    A = { ...A, user: await createUser(pgx.admin, A.org, "No person", { person: false }) };
     const x = await w.verification(A);
     for (const id of [x, randomUUID()]) {
       expect(await outcome(A, await w.agent(A, "viewer"), "verification", id)).toBe("insufficient_role"); // prettier-ignore
@@ -172,6 +176,7 @@ describePg("agency confirmations (real Postgres)", () => {
     expect(await outcome(A, leaving, "verification", x, c.confirmationId)).toBe("insufficient_role"); // prettier-ignore
     // any agency person of the client org may withdraw it, not only the one who confirmed
     await recorded(A, a, "verification", x, c.confirmationId);
+    A = withPerson;
   });
 
   it("the account's holder is the agency in its own clients, by role, and in no other account", async () => {
