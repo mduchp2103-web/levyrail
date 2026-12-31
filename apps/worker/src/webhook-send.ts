@@ -7,6 +7,7 @@ import {
   claimDueDeliveries,
   deliver,
 } from "@levyrail/db";
+import { errorName } from "./error-label.js";
 
 // The sender of outbound webhooks (ADR-028 §2.5, hard rule 5). One pass claims due deliveries (the
 // `claimed` row is committed before any request, and is the record of the attempt), sends them
@@ -139,7 +140,7 @@ export async function sendWebhooks(
         // The class only (a message can carry a tenant's id): a check that fails every time, say a
         // lost grant, must not be silent. The next closing written by `deliver` asks again.
         console.error(
-          `worker webhook send: the check that switches off a failing endpoint failed (${e instanceof Error ? e.name : "error"})`,
+          `worker webhook send: the check that switches off a failing endpoint failed (${errorName(e)})`,
         );
       }
     }

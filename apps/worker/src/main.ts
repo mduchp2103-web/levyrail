@@ -18,6 +18,7 @@ import { RATES } from "@levyrail/vat-info";
 import { packBuilder } from "./evidence-pack-builder.js";
 import { runEvidencePackSignPass } from "./evidence-pack-sign-job.js";
 import { ConfigError, type WorkerConfig, loadConfig } from "./config.js";
+import { errorName } from "./error-label.js";
 import { SigningGate, readSigningConfig } from "./receipt-signing.js";
 import {
   type CmsFactory,
@@ -129,7 +130,7 @@ export function createWorkerPool(
   // The next query opens a new connection. Only the error's class name is printed, never its
   // message or the client.
   const report = (e: unknown) => {
-    console.error(`database pool error: ${e instanceof Error ? e.name : "error"}`);
+    console.error(`database pool error: ${errorName(e)}`);
   };
   pool.on("error", report);
   // The pool's own listener covers idle clients only: it is taken off a client that is checked
