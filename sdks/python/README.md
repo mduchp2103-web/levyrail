@@ -1,13 +1,28 @@
 # Levyrail Python SDK (`levyrail`)
 
-Typed calls of the public v1 API ([`docs/api-spec-v1.md`](../../docs/api-spec-v1.md)) with the retry
-rule of §1.8, the same as the TypeScript SDK ([`packages/sdk-ts`](../../packages/sdk-ts)). Python
+Typed calls of the public v1 API ([`docs/api-spec-v1.md`](../../docs/api-spec-v1.md)) with its retry
+rule ([what it resends](#what-it-resends-and-what-it-never-does)), the same as the TypeScript SDK ([`packages/sdk-ts`](../../packages/sdk-ts)). Python
 3.10 or later, standard library only (the signature verifiers, `verify_receipt` among them, need the `verify` extra); the types
 (`levyrail.schemas`, `TypedDict`s) are generated from
-[`apps/api/openapi.json`](../../apps/api/openapi.json) by `python tools/generate_schemas.py`.
+[`apps/api/openapi.json`](../../apps/api/openapi.json) by `python tools/generate_schemas.py` (for maintainers: you never need to run it).
 Apache License 2.0 (see `LICENSE` and `NOTICE`). Published to PyPI as `levyrail` once the first release is approved
 (`.github/workflows/publish.yml`); until then install it from this repository: `pip install ./sdks/python` (add the `[verify]` extra,
 `pip install "./sdks/python[verify]"`, to check receipts).
+
+## Words on this page
+
+- **Agent key:** the secret an agent calls with (`lr_live_...` or `lr_test_...`). It decides the organization and the agent; nothing in a request can change that.
+- **Sandbox key:** an agent key made as a sandbox key; its actions are marked SANDBOX and use a budget of their own, and it cannot ask for a check. `lr_test_` in a key does not mean sandbox.
+- **Human key:** stands for the person who approves. In the product that is the dashboard.
+- **Base URL:** the address of the API, without `/v1`.
+- **Action type:** what the agent wants to do, by name, such as `stripe.refund`.
+- **Policy:** your rules. For each action they answer `ALLOW`, `REQUIRE_APPROVAL` or `DENY`.
+- **Execution token:** a one-time permission to do one approved action, valid for ten minutes at most.
+- **Connected account:** the read-only access you give Levyrail to a source such as Notion or Stripe.
+- **`tier` and `wait`** (of a check): which reads are made (`lite` by default), and whether the call waits up to 10 seconds for the verdict (`sync`) or answers at once (`async`).
+
+Keys are made in the dashboard. Accounts open at launch ([early access](https://levyrail.com/early-access));
+until then, the local mock below runs without one.
 
 ## First check (no policy, no approval)
 
@@ -55,23 +70,37 @@ any `verdict` other than `VERIFIED` is not "done": do not repeat the write becau
 A `MISMATCH` gives the failing check in `failed` (for example `title`). `v["signature"]` is
 `"pending"` right after the call: read the verification again with
 `client.get_verification(v["verification_id"])` and it holds `{"kid", "jws"}` once Levyrail has signed
-it. That signed receipt is checked off-line with `verify_verification_receipt` (below). To check every write tool of an agent, see
+it. That signed receipt is checked off-line with `verify_verification_receipt` ([below](#the-signed-receipt-payload-off-line)). To check every write tool of an agent, see
 [`levyrail.verify_after`](VERIFY_AFTER.md).
 
 ## Quickstart: propose, approve, execute (against the local mock)
 
+You need a clone of this repository, Python 3.10 or later, and Node.js 24 or later with pnpm
+(`corepack enable`) for the mock. Run everything from the repository root:
+
 ```sh
+python3 -m venv .venv && . .venv/bin/activate
+pip install ./sdks/python
 pnpm install
 pnpm exec tsx tests/contract/mock/cli.ts      # keeps this terminal; prints the URL and two keys
 # in a second terminal, from the repository root:
+. .venv/bin/activate
 export LEVYRAIL_BASE_URL='<url>'
 export LEVYRAIL_API_KEY='<agent key>'
 export LEVYRAIL_HUMAN_KEY='<human key>'
-PYTHONPATH=sdks/python/src python3 sdks/python/examples/quickstart.py
+python sdks/python/examples/quickstart.py
 ```
 
 Replace `<url>`, `<agent key>` and `<human key>` (brackets included) with the three values the mock
-printed: `listening <url>`, `agent key ...` and `human key ...`.
+printed: `listening <url>`, `agent key ...` and `human key ...`. It prints:
+
+```text
+policy says REQUIRE_APPROVAL
+receipt self_reported NOT_CHECKED
+```
+
+That is the expected result: the mock checks nothing for this action, so the receipt holds only the
+agent's own report. (Without the `pip install`, put `PYTHONPATH=sdks/python/src` before the command.)
 
 [`examples/quickstart.py`](examples/quickstart.py) proposes an action, has a person approve it,
 takes the execution token, reports the result and reads the receipt. The mock is a strict stand-in
@@ -80,8 +109,15 @@ real policy language). Against a real deployment, point `LEVYRAIL_BASE_URL` at i
 
 [`examples/stripe_refund.py`](examples/stripe_refund.py) is the same flow for a connector action
 (`stripe.refund`): the receipt shows the read Levyrail made of the refund
-([`docs/integrations/connectors.md`](../../docs/integrations/connectors.md)). Run it with
-`LEVYRAIL_MOCK=1` against the mock.
+([`docs/integrations/connectors.md`](../../docs/integrations/connectors.md)). With the
+same three variables set, against the mock:
+
+```sh
+LEVYRAIL_MOCK=1 python sdks/python/examples/stripe_refund.py
+```
+
+It prints `receipt verified VERIFIED`. Without `LEVYRAIL_MOCK=1` the mock has no refund to read, and
+the receipt is `UNKNOWN`.
 
 **Verify after every write tool.** [`levyrail.verify_after`](VERIFY_AFTER.md) (ADR-033) checks with Levyrail that an agent's write really landed, tells the model, and refuses a "done" without a verified write.
 
@@ -97,6 +133,10 @@ now means that variant, and the open fallback (a check the document does not nam
 with no evidence). Code that imported `...Option3` still imports, but gets a
 different, stricter type. Do not import a numbered name in your own code: the numbers are generated,
 are not part of the contract and move when a variant is added.
+
+## Handling answers and errors
+
+With `LEVYRAIL_API_KEY` and `LEVYRAIL_BASE_URL` set as above, one proposal and the two errors to catch:
 
 ```python
 import os
@@ -154,7 +194,7 @@ contract has none) is read as a `Decimal`, never a `float`.
 - It waits at least `Retry-After` (seconds or an HTTP date); a longer wait than `max_wait_ms` is left to
   you (`e.retry_after_seconds`), and one it cannot read ends the retrying.
 - It never follows a redirect (code `unexpected_redirect`), refuses an id that is not a UUID before
-  sending, makes `list_all` raise `invalid_response` at a repeated or empty cursor or at a page that is not a page, answers `invalid_response` to a 2xx that is not an object (no route of the API answers a list), and does not read an
+  sending (a plain `ValueError`, not a `LevyrailError`), makes `client.actions.list_all` raise `invalid_response` at a repeated or empty cursor or at a page that is not a page, answers `invalid_response` to a 2xx that is not an object (no route of the API answers a list), and does not read an
   answer over 1 MiB (an evidence pack: 25 MiB). Only an `application/problem+json` answer is taken for the API's own.
 
 The tests run the shared cases of `tests/contract/vectors/retry.json` and `retry-after.json`, and the
@@ -167,6 +207,8 @@ sample workflow against the mock (skipped without node and pnpm, never in CI).
 (`timeout_ms` at least 1); anything else raises `ValueError`. The key goes to `base_url` with every
 request, so it must be `https://` (or `http://` to `localhost`, `127.0.0.1` or `[::1]`) with no user
 name, query or fragment. The key is never in an error or a `repr`.
+Three more options are for tests: `now` (a clock), `new_idempotency_key` (makes the key of a create) and
+`sleep` (waits between attempts).
 
 Two things you might not expect:
 
@@ -225,6 +267,30 @@ A signed receipt (ADR-018) is a JWS over the JCS form (RFC 8785) of a small payl
 canonicalizer and the payload check need no crypto library; checking the signature itself
 (`verify_receipt` and the other signature verifiers) needs the optional extra: `pip install "levyrail[verify]"` (`cryptography`); until the package is
 published, `pip install "./sdks/python[verify]"` from the repository.
+
+Save the public keys, read a receipt and check it:
+
+```py
+import json
+import os
+import urllib.request
+
+from levyrail import Client, verify_receipt_signatures
+
+origin = os.environ["LEVYRAIL_BASE_URL"]
+with urllib.request.urlopen(f"{origin}/.well-known/levyrail-receipt-keys.json") as answer:
+    jwks = json.load(answer)  # keep a copy: the check itself needs no network
+
+client = Client(api_key=os.environ["LEVYRAIL_API_KEY"], base_url=origin)
+receipt = client.actions.receipt("<action id>")
+# expected_issuer: the origin you trust; without it, https://api.levyrail.com
+print(verify_receipt_signatures(receipt, jwks, expected_issuer=origin).result)
+```
+
+`valid` means the compared fields are the signed ones; `unsigned` that nothing is signed yet. Against any
+host but production, leaving out `expected_issuer` gives `wrong_issuer`. One JWS alone is
+`receipt["signatures"][0]["jws"]`, and a verification's is
+`client.get_verification(...)["signature"]["jws"]`. The mock serves no keys, so this needs a real API.
 
 - `levyrail.canonicalize(value)` returns the JCS text of a JSON value (`canonical_bytes` gives its
   UTF-8 bytes): keys in UTF-16 order, numbers as ECMAScript writes them, no spaces. It raises

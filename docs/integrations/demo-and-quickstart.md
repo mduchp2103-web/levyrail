@@ -1,5 +1,7 @@
 # The "agent said done, but it wasn't" demo, and the 5-minute quickstart
 
+> This is a specification, not a guide. To try Levyrail, start with the [quickstart](quickstart.md).
+
 - Status: **approved spec**, 23/12/2026 (levyrail-ops #4, 7987667903); every §6 point as proposed.
   This is pre-debut must-have 8 (levyrail-ops #4, 7886360251): "a demo with a
   caught 'agent said done but it wasn't', and a 5-minute quickstart: one-line MCP install, the n8n

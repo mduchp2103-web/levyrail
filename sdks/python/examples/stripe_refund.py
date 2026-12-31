@@ -1,8 +1,8 @@
 """A connector action: refund a Stripe payment, then read what Levyrail verified.
 
 Against the mock:  pnpm exec tsx tests/contract/mock/cli.ts   (prints the URL and two keys)
-  LEVYRAIL_BASE_URL=<url> LEVYRAIL_API_KEY=<agent key> LEVYRAIL_HUMAN_KEY=<human key> \\
-    LEVYRAIL_MOCK=1 PYTHONPATH=sdks/python/src python3 sdks/python/examples/stripe_refund.py
+  export LEVYRAIL_BASE_URL='<url>' LEVYRAIL_API_KEY='<agent key>' LEVYRAIL_HUMAN_KEY='<human key>'
+  LEVYRAIL_MOCK=1 PYTHONPATH=sdks/python/src python3 sdks/python/examples/stripe_refund.py
 Your agent makes the Stripe call itself, with its own key. Levyrail never does it; after your
 report it READS the refund with your read-only key and the receipt says whether it saw it.
 """
