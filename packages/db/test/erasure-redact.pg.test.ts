@@ -101,7 +101,8 @@ describePg("erasure: the narrow exception to append-only (0067, real Postgres)",
     for (const [t, cols] of Object.entries(CATALOG)) {
       const conds = cols.split(",").map((c) => {
         const [name, kind] = c.split("=");
-        if (kind === "id") return `(${name} is not null and ${name} <> 'erased:' || ${t === "x402_reports" ? "report_id" : "id"}::text)`;
+        if (kind === "id")
+          return `(${name} is not null and ${name} <> 'erased:' || ${t === "x402_reports" ? "report_id" : "id"}::text)`;
         if (kind === "url")
           return `(${name} is not null and ${name} <> 'https://erased.invalid/' || id::text)`;
         if (kind === "name") return `(${name} is not null and ${name} <> 'Erased account')`;
