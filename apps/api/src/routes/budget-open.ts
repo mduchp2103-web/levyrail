@@ -43,12 +43,21 @@ const CursorBody = z.tuple([
   z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/),
   z.uuid(),
 ]);
+/** A date of the calendar, as PostgreSQL reads it: no 30 February and no year 0000. */
+const isDate = (at: string): boolean => {
+  const ms = Date.parse(at);
+  return (
+    !Number.isNaN(ms) &&
+    !at.startsWith("0000") &&
+    new Date(ms).toISOString().slice(0, 23) === at.slice(0, 23)
+  );
+};
 const encodeCursor = (p: Place): string =>
   Buffer.from(JSON.stringify([p.since, p.operationId])).toString("base64url");
 function decodeCursor(raw: string): Place | null {
   try {
     const parsed = CursorBody.safeParse(JSON.parse(Buffer.from(raw, "base64url").toString("utf8")));
-    if (!parsed.success || Number.isNaN(Date.parse(parsed.data[0]))) return null;
+    if (!parsed.success || !isDate(parsed.data[0])) return null;
     return { since: parsed.data[0], operationId: parsed.data[1] };
   } catch {
     return null;
@@ -67,6 +76,16 @@ const settledBody = (operationId: string, s: StoredSettlement): SettledHeldCost 
     note: s.note,
     settled_at: s.settledAt.toISOString(),
   });
+
+/** What `read` gives, or the `503` of a busy database. */
+async function orBusy<T>(c: Context<Env>, read: () => Promise<T>): Promise<T | Response> {
+  try {
+    return await read();
+  } catch (e) {
+    if (databaseBusy(e)) return busyAnswer(c);
+    throw e;
+  }
+}
 
 export function registerBudgetOpenRoutes(app: Hono<Env>, deps: ApiDeps): void {
   /** The signed-in owner, or the answer that refuses the caller; before the body (spec §6.3b). */
@@ -93,11 +112,15 @@ export function registerBudgetOpenRoutes(app: Hono<Env>, deps: ApiDeps): void {
     if (after === null)
       return problemResponse(c, "validation_failed", { detail: "invalid cursor" });
     const limit = q.data.limit === undefined ? DEFAULT_LIMIT : Number(q.data.limit);
-    const [blocks, held] = await withOrgSnapshot(deps.db, session.orgId, async (tx) => [
-      await openBudgetBlocks(tx),
-      // One row more than asked tells whether another page exists.
-      await heldCosts(tx, { limit: limit + 1, after }),
-    ]);
+    const read = await orBusy(c, () =>
+      withOrgSnapshot(deps.db, session.orgId, async (tx) => ({
+        blocks: await openBudgetBlocks(tx),
+        // One row more than asked tells whether another page exists.
+        held: await heldCosts(tx, { limit: limit + 1, after }),
+      })),
+    );
+    if (read instanceof Response) return read;
+    const { blocks, held } = read;
     const page = held.slice(0, limit);
     const last = page.at(-1);
     // The answer must match its contract: a mismatch is an error, never a wrong body.
@@ -155,7 +178,10 @@ export function registerBudgetOpenRoutes(app: Hono<Env>, deps: ApiDeps): void {
       if (e.code !== "hold_not_pending") throw e;
     }
     // Settled already, and that transaction is over: the same decision is the stored answer.
-    const stored = await withOrg(deps.db, orgId, (tx) => storedSettlement(tx, operationId));
+    const stored = await orBusy(c, () =>
+      withOrg(deps.db, orgId, (tx) => storedSettlement(tx, operationId)),
+    );
+    if (stored instanceof Response) return stored;
     return stored?.decision === body.decision
       ? c.json(settledBody(operationId, stored), 200, NO_STORE)
       : problemResponse(c, "cost_already_settled");

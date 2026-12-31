@@ -1,3 +1,4 @@
+import { rational, roundToScale, sum } from "@levyrail/money";
 import { sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 import type { OperatorSettlement } from "./settlement.js";
@@ -54,13 +55,15 @@ export async function storedSettlement(
   const decision = DECISION[row.reason];
   if (decision === undefined || (row.to_status !== "RELEASED" && row.to_status !== "METERED"))
     throw new Error("storedSettlement: unexpected event");
-  let [num, den] = [0n, 1n];
-  for (const [n, d] of row.entries)
-    [num, den] = [num * BigInt(d) + BigInt(n) * den, den * BigInt(d)];
+  const metered = roundToScale(
+    sum(row.entries.map(([n, d]) => rational(BigInt(n), BigInt(d)))),
+    0,
+    "up",
+  );
   return {
     decision,
     status: row.to_status,
-    meteredMicros: row.to_status === "RELEASED" ? null : (num + den - 1n) / den,
+    meteredMicros: row.to_status === "RELEASED" ? null : metered.num / metered.den,
     currency: row.currency,
     note: row.note,
     settledAt: new Date(row.at),

@@ -34,6 +34,7 @@ import {
 } from "../src/auth/session-cookie.js";
 import { createApp } from "../src/index.js";
 import { PEPPER } from "./actions-harness.js";
+import { awaitSafeWindow } from "./auth/window-guard.js";
 
 const SECRET = "s".repeat(40);
 type Headers = Record<string, string>;
@@ -212,6 +213,9 @@ describePg("what waits for the owner, over HTTP (ADR-004d, real Postgres)", () =
     ((await res.json()) as { code: string }).code,
   ];
 
+  const cursorAt = (day: string) =>
+    `?cursor=${Buffer.from(JSON.stringify([`${day}T00:00:00.000000Z`, randomUUID()])).toString("base64url")}`;
+
   it("lists the held costs of the session's org only, real and sandbox, in pages; unknown is null", async () => {
     const mine = [await held(a, 100n), await held(a, 200n, true), await held(a, 300n)];
     const other = await held(b, 50n);
@@ -241,7 +245,13 @@ describePg("what waits for the owner, over HTTP (ADR-004d, real Postgres)", () =
     }
     expect(seen).toEqual(mine.map((h) => h.op));
     expect((await list(b.owner)).held.data.map((h) => h.operation_id)).toEqual([other.op]);
-    for (const bad of ["?limit=0", "?limit=2&limit=3", "?cursor=AAAA", "?org_id=x"]) {
+    for (const bad of [
+      "?limit=0",
+      "?limit=2&limit=3",
+      "?cursor=AAAA",
+      "?org_id=x",
+      ...["2026-02-30", "0000-01-01"].map(cursorAt),
+    ]) {
       const res = await app.request(`/v1/budget/open${bad}`, { headers: a.owner });
       expect(await refusal(res), bad).toEqual([400, "validation_failed"]);
     }
@@ -351,12 +361,10 @@ describePg("what waits for the owner, over HTTP (ADR-004d, real Postgres)", () =
     ] as const)
       for (const res of await calls(headers)) expect(await refusal(res)).toEqual([403, code]);
     for (const res of await calls({})) expect(res.status).toBe(401);
-    // The owner of another org, with this org's ids: the generic 404, as for an id nobody has.
+    // The owner of another org, with this org's ids: the same bytes as for an id nobody has.
     const generic = await (await settle(randomUUID(), a.owner)).text();
-    for (const res of [await settle(h.op, a.owner), await clear(block, a.owner)]) {
-      expect(res.status).toBe(404);
-      expect(Object.keys((await res.json()) as object)).toEqual(Object.keys(JSON.parse(generic) as object)); // prettier-ignore
-    }
+    for (const res of [await settle(h.op, a.owner), await clear(block, a.owner)])
+      expect([res.status, await res.text()]).toEqual([404, generic]);
     for (const id of ["x", h.op.toUpperCase()])
       expect((await settle(id, b.owner)).status).toBe(404);
     // Without the CSRF token, and with a body that names an org.
@@ -404,5 +412,34 @@ describePg("what waits for the owner, over HTTP (ADR-004d, real Postgres)", () =
     });
     expect(await stored()).toBe(before);
     expect((await clear(block, a.owner)).status).toBe(200);
+  });
+
+  it("each route counts the per-session limit once: the third call is 429, and another org's is not", async () => {
+    const limited = createApp({
+      db: pgx.app,
+      apiKey: { pepper: PEPPER },
+      session: { sessionSecret: SECRET },
+      rateLimit: {
+        keyPerMinute: 2,
+        ipPerMinute: 100_000,
+        ipHashKey: "k".repeat(40),
+        socketAddress: () => "203.0.113.9",
+      },
+    });
+    const none = randomUUID();
+    const calls = [
+      (x: Headers) => limited.request("/v1/budget/open", { headers: x }),
+      (x: Headers) => post(`held/${none}/settle`, x, {}, limited),
+      (x: Headers) => post(`blocks/${none}/clear`, x, {}, limited),
+    ];
+    await awaitSafeWindow();
+    for (const call of calls) {
+      const [mine, other] = [await signIn(a.id, "owner"), await signIn(b.id, "owner")];
+      const answers: number[] = [];
+      for (let i = 0; i < 3; i++) answers.push((await call(mine.headers)).status);
+      expect(answers.slice(0, 2)).not.toContain(429);
+      expect(answers[2]).toBe(429);
+      expect((await call(other.headers)).status).not.toBe(429);
+    }
   });
 });
