@@ -339,7 +339,7 @@ describePg(
            order by 1, 2`,
       );
       expect(rows).toEqual([
-        { f: "connect_connector_binding(uuid,uuid,text,text,text,text[])", r: "levyrail_app" },
+        { f: "connect_connector_binding(text,uuid,uuid,text,text,text,text[])", r: "levyrail_app" },
       ]);
     });
   },
