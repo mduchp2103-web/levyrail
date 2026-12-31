@@ -1105,6 +1105,9 @@ PublicReceiptV1ConfirmationsOption1 = TypedDict(
     },
 )
 
+class PublicReceiptV1UndoneOption0(TypedDict):
+    at: str
+
 class _PublicReceiptV1Required(TypedDict):
     schema: Literal["levyrail.public_receipt.v1"]
     action_id: str
@@ -1123,6 +1126,7 @@ class _PublicReceiptV1Optional(TypedDict, total=False):
     unsigned_reason: str | None
     anchors: list[PublicReceiptV1Anchors]
     confirmations: PublicReceiptV1ConfirmationsOption0 | list[PublicReceiptV1ConfirmationsOption1]
+    undone: PublicReceiptV1UndoneOption0 | None
 
 class PublicReceiptV1(_PublicReceiptV1Required, _PublicReceiptV1Optional):
     pass
