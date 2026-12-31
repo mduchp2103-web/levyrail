@@ -1,4 +1,4 @@
-// C12 8172000994: an anchor must clear the sticky header on every page. Most pages do not load
+// An anchor must clear the sticky header on every page. Most pages do not load
 // tokens.css, so a var() without a fallback in the [id] rule makes the whole calc() invalid (0px).
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";

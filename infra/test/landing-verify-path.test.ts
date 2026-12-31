@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// Coordinator 8136495663, C9 8136297250 rows 8, 9 and 14: the first run starts with verify,
+// The first run starts with verify,
 // propose and approve come second, and only the five types the API accepts are named.
 const page = (name: string): string =>
   readFileSync(join(__dirname, "..", "landing", "public", name), "utf8");
@@ -27,7 +27,7 @@ describe("the verify path comes first", () => {
     expect(html).toContain("<code>verify</code>");
     expect(html).toContain("<code>NOT_FOUND</code>");
     expect(html).not.toMatch(/content="[^"]*set a policy\."/);
-    // C9 8136637369: no list of verifications yet, so the page names how to reach the record
+    // No list of verifications yet, so the page names how to reach the record
     expect(html).toContain("<code>/v/</code>");
     expect(html).toContain('<li id="verify">');
   });
