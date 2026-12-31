@@ -1,8 +1,6 @@
-// REAL POSTGRES, R6-14d (medium): `find_api_key` and `resolve_session` read a users row with no
-// person as `viewer` (0109), but the approval trigger `check_approver_role` (0110) read only
-// `users.role`. A key of such a row with role `owner` could approve while the policy and the switch
-// answered 403. The trigger now reads the person the same way: no person, no decision. Two
-// tenants, each with its own workflow (site).
+// REAL POSTGRES: `find_api_key` and `resolve_session` read a users row with no person as `viewer`
+// (0109), and the approval trigger `check_approver_role` reads it the same way: no person, no
+// decision. Two tenants, each with its own workflow (site).
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { type Db, approvals, decideApproval, users, withOrg } from "../src/index.js";

@@ -1,8 +1,6 @@
--- R6-14d (medium). `find_api_key` and `resolve_session` (0109) read a users row with no person as
--- `viewer`. The approval trigger read only `users.role`, so such a row with role `owner` (the
--- column default) could approve through a key while the policy and the switch answered 403. The
--- trigger now reads the person in the same way: a row with no person is a viewer and decides
--- nothing. Otherwise unchanged from 0110: the erasure gate first, then the users row FOR SHARE.
+-- `find_api_key` and `resolve_session` (0109) read a users row with no person as `viewer`. The
+-- approval trigger now reads the person in the same way: a row with no person is a viewer and
+-- decides nothing. Otherwise unchanged from 0110: the erasure gate first, then the users row FOR SHARE.
 CREATE OR REPLACE FUNCTION check_approver_role() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
