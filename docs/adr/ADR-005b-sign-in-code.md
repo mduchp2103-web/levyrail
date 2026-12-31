@@ -183,9 +183,9 @@ Accepted as proposed on 25/12/2026 (levyrail-ops #5 8065972582):
 
 Amended on 25/12/2026 with one switch for the code and its route (§2.1, levyrail-ops #5 8068976158).
 
-## 9. Amendment of 29/12/2026: a new request voids only the earlier codes of the same asker (item 7)
+## 9. Amendment of 29/12/2026: a new request voids only the earlier codes of the same asker
 
-**Status:** decided by the maintainer on 29/12/2026 (levyrail-ops #6, coordinator 8178195422, item 7; the option is in 8123300626). Amends §2.1, §2.2 and §2.3. **Where §2.1, §5 test 5 and ADR-005 §15 point 3 say "one live code per address", read one live code per asker of an address.** A person who asks again from another network is another asker, so the earlier code stays live until it expires. No route, answer or limit of the request route changes; the verify route's answers do not change (§2.2). The migration and its tests are C1's; this text comes first (hard rule 8).
+**Status:** accepted by the maintainer, 29/12/2026. Amends §2.1, §2.2 and §2.3. **Where §2.1, §5 test 5 and ADR-005 §15 point 3 say "one live code per address", read one live code per asker of an address.** A person who asks again from another network is another asker, so the earlier code stays live until it expires. No route, answer or limit of the request route changes; the verify route's answers do not change (§2.2).
 
 **The problem.** A request that is accepted voids the code of **every** earlier live token of the address (§2.1). A stranger who asks for a known address after the owner has asked takes the owner's code away; the owner's link, in the same mail, still works. It is a nuisance, not a sign-in, but anyone can cause it.
 
@@ -200,7 +200,7 @@ Amended on 25/12/2026 with one switch for the code and its route (§2.1, levyrai
 
 **What six digits are worth now (replaces the first and third bullets of §2.3).** With _n_ askers holding a live code (_n_ ≤ 9), one guess hits with a chance of at most _n_ in 1,000,000, and a day's ten wrong codes with at most _n_ in 100,000. The maximum, 9 in 100,000 a day (about 3.3% a year of continuous attack, against 0.4% before), needs nine different client subjects that each ask within the same 15 minutes; one stranger next to the owner makes it 2 in 100,000. The per-IP bound rises by the same factor (at most 720 × 9 in 1,000,000, about 65 in 10,000 a day), and so does the system's bound (at most _k_ × 9 × 10⁻⁵ expected hits a day across _k_ addresses that each hold nine live codes). The alarm does not change. **Guessing is bounded by the wrong-code budget times the number of live codes**, so this gives a stranger one new power: each further client subject that asks for the address adds one code a guess can hit, up to nine. It is accepted in exchange for the owner's code surviving, and each such request sends the owner a mail. It narrows the last rejection of §7: codes of different askers are live together, never two of one asker.
 
-**Acceptance (C1 with C2, real PostgreSQL, two e-mail addresses, two askers).**
+**Acceptance (real PostgreSQL, two e-mail addresses, two askers).**
 (a) Asker 1 requests for A, then asker 2 requests for A: both codes verify (each once).
 (b) Asker 1 requests twice for A: the first request's code is void, the second's is live.
 (c) A refused request voids nothing (unchanged).
