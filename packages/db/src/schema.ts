@@ -1504,6 +1504,10 @@ export const outboxDeliveries = pgTable(
       sql`(${t.status} = 'delivered') = (${t.deliveredAt} IS NOT NULL)`,
     ),
     index("outbox_deliveries_due_idx").on(t.status, t.nextAttemptAt),
+    // R7-4 (0203): an org's last claim, read once per locked org by the round-robin claim.
+    index("outbox_deliveries_org_claimed_idx")
+      .on(t.orgId, t.recordedAt.desc())
+      .where(sql`${t.status} = 'claimed'`),
   ],
 );
 
