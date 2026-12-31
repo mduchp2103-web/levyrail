@@ -3851,6 +3851,7 @@ export interface components {
             /** @description At most 200 characters, counted as code points after Unicode NFC and LF normalisation (spec §1.5); no control character except a line feed or a tab. */
             agency_display_name: string;
             client_confirmed_version: number | null;
+            target_host?: string;
         };
         ConfirmationConfirmedV1: {
             /** @constant */
