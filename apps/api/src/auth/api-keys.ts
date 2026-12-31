@@ -9,6 +9,7 @@ import {
   apiKeys,
   cancelOpenActionsOfKey,
   createApiKey,
+  resolveSession,
   revokeApiKey,
   users,
   withOrg,
@@ -262,6 +263,25 @@ function decodeCursor(raw: string): { at: string; id: string } | null {
 
 type Active = Extract<SessionState, { kind: "active" }>;
 
+/** The session ended, or its org was locked, while the request was still being sent (R6-14b). */
+class SessionEnded extends Error {
+  constructor(readonly state: SessionState) {
+    super("the session is no longer active");
+  }
+}
+
+/**
+ * R6-14b: a body may take the whole request budget to arrive, so the session that was active
+ * before it is read again in the transaction that makes the key, by the same credential and on the
+ * database's clock (READ COMMITTED: a sign-out or a lock committed since is seen).
+ */
+async function stillActive(tx: Db, s: Active): Promise<void> {
+  const now = await resolveSession(tx, s.sessionId, s.secretHash);
+  if (now === null || !now.active) throw new SessionEnded({ kind: "invalid" });
+  if (now.locked !== undefined)
+    throw new SessionEnded({ kind: "locked", sessionId: s.sessionId, orgId: s.session.orgId });
+}
+
 /**
  * The database's clock, rounded up to the millisecond a JS Date can carry. Read as text in one
  * fixed UTC form, like `created_at` in the list: `::text` follows the session's `DateStyle` and
@@ -387,6 +407,7 @@ export function registerApiKeyRoutes(app: Hono, deps: ApiKeyRouteDeps): void {
     let created: KeyRow & { key: string };
     try {
       created = await withOrg(deps.db, orgId, async (tx) => {
+        await stillActive(tx, state);
         // An agent key: the agent is found or created by name in the session's org (unique per
         // org). A human key: the session's own user, nobody else's (hard rule 2).
         let owner: { agentId: string } | { userId: string };
@@ -422,6 +443,7 @@ export function registerApiKeyRoutes(app: Hono, deps: ApiKeyRouteDeps): void {
       });
     } catch (e) {
       if (e instanceof ApiKeyLimitError) return keyLimitReached();
+      if (e instanceof SessionEnded) return unauthorized(e.state);
       throw e;
     }
     // The secret appears here and nowhere else: shown once, never stored, never logged.
