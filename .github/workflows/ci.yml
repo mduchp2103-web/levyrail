@@ -34,8 +34,8 @@ jobs:
     outputs:
       sharded: ${{ steps.plan.outputs.sharded }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
@@ -60,16 +60,16 @@ jobs:
     env:
       NODE_OPTIONS: --max-old-space-size=4096
     steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
       # Postgres 17, as in `check`: from an image cached between runs (refreshed every month).
       - id: pgkey
         run: echo "key=postgres-17-${{ runner.os }}-$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/pg-image/postgres-17.tar
           key: ${{ steps.pgkey.outputs.key }}
@@ -84,7 +84,7 @@ jobs:
           docker run -d --name postgres -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:17 -c max_connections=500
       - id: pnpmstore
         run: p=$(pnpm store path --silent) && echo "path=$p" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ steps.pnpmstore.outputs.path }}
           key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
@@ -125,13 +125,13 @@ jobs:
       #   touches sdks/python, the shared test data or the mock API it runs against, the OpenAPI
       #   document its types are generated from, or this file; and on every non-docs push to main.
       # No `secrets.*` and no `pull_request_target`: this job runs for PRs (founder, 30/11 10:25).
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
       # No `cache:` here: it saves the pnpm store in this action's post step, and a docs-only run
       # (mode=skip) installs nothing, so a cache miss ended in "Path Validation Error" and a red
       # job (#278 of 1/12). The store is cached below, after the scope decision, only when
       # packages run.
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version-file: .nvmrc
           # v5 turns the package-manager cache on by itself (it reads `packageManager` in
@@ -192,7 +192,7 @@ jobs:
         run: echo "key=postgres-17-${{ runner.os }}-$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
       - id: pgcache
         if: steps.scope.outputs.pg == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/pg-image/postgres-17.tar
           key: ${{ steps.pgkey.outputs.key }}
@@ -211,7 +211,7 @@ jobs:
         if: steps.scope.outputs.mode != 'skip'
         run: p=$(pnpm store path --silent) && echo "path=$p" >> "$GITHUB_OUTPUT"
       - if: steps.scope.outputs.mode != 'skip'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ steps.pnpmstore.outputs.path }}
           # No restore-keys: a store restored from an older lockfile is never pruned and would
@@ -272,7 +272,7 @@ jobs:
       # tests start the mock API with tsx, which the pnpm install above provides. Python 3.10 is the
       # oldest it supports. Until the folder exists on main there is nothing to check.
       - if: steps.scope.outputs.python == 'true'
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.10"
       - if: steps.scope.outputs.python == 'true'
