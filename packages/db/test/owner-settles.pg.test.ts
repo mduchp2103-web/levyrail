@@ -1,4 +1,4 @@
-// REAL POSTGRES: ADR-004d (R5-1, C-5, R3-8, R6-M2). An owner settles a held cost and clears a budget
+// REAL POSTGRES: ADR-004d. An owner settles a held cost and clears a budget
 // block. Two orgs, two agents each, a real and a sandbox budget each. The app paths run as
 // levyrail_app; a result report runs with the owner's rights, as report_execution_result calls it.
 import { readFileSync } from "node:fs";
