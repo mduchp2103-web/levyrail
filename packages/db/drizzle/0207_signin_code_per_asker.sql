@@ -1,7 +1,7 @@
 DROP INDEX "magic_link_tokens_one_code";--> statement-breakpoint
 CREATE UNIQUE INDEX "magic_link_tokens_one_code_per_asker" ON "magic_link_tokens" USING btree ("email","ip_hmac") WHERE "magic_link_tokens"."code_hmac" IS NOT NULL;
 --> statement-breakpoint
--- Coordinator 29/12 item 7 (ADR-005b §2.1, line by C2 pending; needs maintainer approval): a
+-- (ADR-005b §9): a
 -- sign-in code is voided only by a new request of the same asker (the same ip_hmac, as the
 -- per-asker caps of 0193). Above: the index, from schema.ts. Below: create_magic_link voids only
 -- the asker's earlier code; verify_sign_in_code compares the typed code with every live code of
@@ -54,7 +54,7 @@ BEGIN
      OR all_live >= 3 * p_max_live OR all_hour >= 9 OR all_day >= 30 THEN
     RETURN false;
   END IF;
-  -- ADR-005b §2.1 (coordinator 29/12 item 7): one code per address and asker. Live or not, the
+  -- ADR-005b §2.1: one code per address and asker. Live or not, the
   -- same asker's earlier code goes; another asker's code is left alone, so a stranger's request
   -- cannot void the code the owner is about to type.
   UPDATE public.magic_link_tokens m SET code_hmac = NULL
@@ -65,7 +65,7 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
--- Item 7 and ADR-041 (C15, 8179748982): the comparison and counting of a typed sign-in code in one
+-- The comparison and counting of a typed sign-in code in one
 -- internal body, so verify_sign_in_code and the two-step first step share it and no body is copied.
 -- Returns the token hash of the link whose code was right (its code is taken), else null: a wrong
 -- code is counted; a locked-out address, no live code or a lock wait over 2 s count nothing.
@@ -118,7 +118,7 @@ BEGIN
     RETURN NULL;
   END IF;
 
-  -- §2.2 with several askers (coordinator 29/12 item 7): every live code of the address is locked,
+  -- §2.2 with several askers: every live code of the address is locked,
   -- since the database cannot tell which asker is typing. A right code is taken; otherwise the
   -- wrong try counts against every live code of the address, and a fifth wrong try voids it.
   PERFORM 1 FROM public.magic_link_tokens m
