@@ -23,7 +23,7 @@ const main = /<main id="main"[\s\S]*?<\/main>/.exec(page)?.[0] ?? "";
 const header = (html: string) => /<header class="top">[\s\S]*?<\/header>/.exec(html)?.[0] ?? "";
 const NAV = [
   ["/#connect", "Connect"],
-  ["/#how", "How it works"],
+  ["/#demo", "How it works"],
   ["/integrations", "Integrations"],
   ["/#pricing", "Pricing"],
   ["/docs", "Docs"],
@@ -77,7 +77,7 @@ describe("/early-access, the home page's look", () => {
     const lines = [...side.matchAll(/<li>([^<]+)<\/li>/g)].map((m) => m[1] ?? "");
     expect(lines).toEqual([
       "Approve what matters before it runs.",
-      "Verify the result at the source.",
+      "Levyrail checks the result at the source where it can.",
       "Show your client a signed receipt.",
     ]);
     const home = text(read("index.html"));
@@ -92,7 +92,7 @@ describe("/early-access, the home page's look", () => {
   it('the Turnstile box is light and fits the card: data-theme="light", data-size="flexible"', () => {
     // Cloudflare's box turned black on a phone in dark mode; the page is light only.
     expect(page).toContain(
-      '<div class="cf-turnstile" data-sitekey="" data-language="en" data-theme="light" data-size="flexible"></div>',
+      '<div class="cf-turnstile" data-sitekey="" data-language="en" data-theme="light" data-size="flexible" data-action="early-access"></div>',
     );
     expect(page).toContain('<textarea id="use" name="use" maxlength="1000" rows="2"></textarea>');
   });

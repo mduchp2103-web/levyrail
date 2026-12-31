@@ -2,6 +2,7 @@ import { actionTypeWords, hasTypeWords } from "./action-type-words.js";
 import type { ActionStatus } from "./levyrail-api.js";
 import { noAccessState, LoadFailed, NoAccess } from "./PageState.js";
 import type { PlannedApi } from "./planned.js";
+import { rateLimitedLine } from "./rate-limited.js";
 import { useRead } from "./read-cache.js";
 import { Link } from "./router.js";
 import { StatusBadge } from "./ui/Badge.js";
@@ -46,6 +47,7 @@ export function OverviewActions({
   title,
   query,
   limit,
+  loadingRows = limit,
   allHref,
   empty,
 }: {
@@ -53,6 +55,8 @@ export function OverviewActions({
   title: string;
   query: { authorization_status?: string };
   limit: number;
+  /** Skeleton rows while the list loads; by default as many as the limit (R7-12-F2). */
+  loadingRows?: number;
   allHref: string;
   empty: string;
 }) {
@@ -100,7 +104,7 @@ export function OverviewActions({
               Offer ends
             </span>
           ),
-          cell: (a) => <Time at={a.expires_at} />,
+          cell: (a) => <Time at={a.expires_at} exact />,
         }
       : {
           key: "when",
@@ -121,7 +125,9 @@ export function OverviewActions({
       {rows === "no-role" || rows === "no-scope" ? (
         <NoAccess what="the actions" reason={rows === "no-role" ? "role" : "scope"} />
       ) : rows === "failed" ? (
-        <LoadFailed onRetry={read}>Could not load the actions.</LoadFailed>
+        <LoadFailed onRetry={read}>
+          {(r.kind === "failed" && rateLimitedLine(r.error)) || "Could not load the actions."}
+        </LoadFailed>
       ) : (
         <Table
           caption={title}
@@ -130,7 +136,7 @@ export function OverviewActions({
           columns={columns}
           rows={rows === "loading" ? undefined : rows}
           rowKey={(a) => a.action_id}
-          loadingRows={limit}
+          loadingRows={loadingRows}
           empty={<EmptyState message={empty} />}
         />
       )}

@@ -24,7 +24,7 @@ Trả lời trong **30 ngày** kể từ khi nhận yêu cầu (GDPR Điều 12(
 
    Lệnh in một dòng `person=<id> orgs=<id,...>` và không in gì khác. `orgs` là các **gốc** của tập bị xoá: org có user của người đó và, với người đã tự đăng ký, cả **org tài khoản** ở trên workspace của họ (từ migration 0108). "no such person" nghĩa là địa chỉ không có (hoặc đã xoá).
 
-4. **Khoá tài khoản** (khách không dùng được nữa; hàm xoá từ chối tài khoản chưa khoá). Dùng `orgs` ở bước 3, **gồm cả org tài khoản** (mỗi org một lần; khoá một gốc là khoá luôn các org con của nó). **Chạy lại `--find-email` ngay trước khi khoá**: giữa bước 3 và 4 có thể cách nhau nhiều ngày, và nếu có người khác vừa vào tài khoản đó thì danh sách `orgs` đã đổi:
+4. **Khoá tài khoản** (khách không dùng được nữa; hàm xoá từ chối tài khoản chưa khoá). Dùng `orgs` ở bước 3, **gồm cả org tài khoản** (mỗi org một lần; khoá một gốc là khoá luôn các org con của nó). **Chạy lại `--find-email` ngay trước khi khoá**: giữa bước 3 và 4 có thể cách nhau nhiều ngày, và nếu có người khác vừa vào tài khoản đó thì danh sách `orgs` đã đổi. **Trước khi khoá, chạy thử bước 5 một lần**: nếu nó báo `refused_shared_account` thì **đừng khoá** (tài khoản có người khác dùng chung; khoá sẽ khoá luôn họ); ghi vào sổ và hỏi C1:
 
    ```bash
    infra/ops/account-lock.sh lock <ORG_ID> "<tên-người-làm>" "yêu cầu xoá, sổ yêu cầu <số>"
@@ -57,16 +57,16 @@ Trả lời trong **30 ngày** kể từ khi nhận yêu cầu (GDPR Điều 12(
 
 Một dòng `erase-account: refused: <mã>`; hàm không đổi gì. Ghi dòng đó vào sổ yêu cầu (hàm không tự ghi được điều nó đã huỷ).
 
-| Mã                       | Nghĩa                                                                   | Việc làm                                                                    |
-| ------------------------ | ----------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `no_such_person`         | không có người đó                                                       | kiểm lại `person id` ở bước 3                                               |
-| `account_not_locked`     | tài khoản chưa khoá (chạy thử không tự khoá)                            | khoá các gốc mà `--find-email` in ra, kể cả org tài khoản; làm bước 4       |
-| `refused_shared_account` | một người khác cũng có user trong các org này                           | không xoá; hỏi C1, xử lý tay                                                |
-| `refused_legal_hold`     | có lệnh giữ pháp lý đang hiệu lực                                       | không xoá; trả lời khách bằng lý do Điều 17(3), hỏi maintainer              |
-| `refused_active_actions` | còn việc đang chạy (job `queued`/`claimed`, hành động đang gửi/chưa rõ) | chờ worker xong (job hết hạn token chạy khi token hết hạn), chạy lại bước 5 |
+| Mã                       | Nghĩa                                                                                          | Việc làm                                                                                                                         |
+| ------------------------ | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `no_such_person`         | không có người đó                                                                              | kiểm lại `person id` ở bước 3                                                                                                    |
+| `account_not_locked`     | tài khoản chưa khoá (chạy thử không tự khoá)                                                   | khoá các gốc mà `--find-email` in ra, kể cả org tài khoản; làm bước 4                                                            |
+| `refused_shared_account` | một người khác cũng có user trong các org này                                                  | không xoá; hỏi C1, xử lý tay                                                                                                     |
+| `refused_legal_hold`     | có lệnh giữ pháp lý đang hiệu lực                                                              | không xoá; trả lời khách bằng lý do Điều 17(3), hỏi maintainer                                                                   |
+| `refused_active_actions` | còn việc đang chạy (job hoặc lượt đọc xác minh `queued`/`claimed`, hành động đang gửi/chưa rõ) | chờ worker xong (job hết hạn token chạy khi token hết hạn; lượt đọc xác minh tự xong, chậm nhất khoảng 30 phút), chạy lại bước 5 |
 
 Mã thoát 2 là lỗi dùng lệnh (tham số sai, thiếu địa chỉ database); mã 1 là lỗi khác (dòng đầu của lỗi được in ra). `--execute` đã khoá
-tài khoản trước khi bị từ chối: nếu quyết định không xoá nữa thì mở lại bằng `infra/ops/account-lock.sh unlock <ORG_ID> ...` cho **từng** org mà `--find-email` đã in (mở org tài khoản là mở luôn các org con của nó).
+tài khoản trước khi bị từ chối, trừ `refused_shared_account`: mã này được kiểm trước khi lệnh tự khoá, nên lệnh không khoá org nào (R6PD-1). Nhưng nếu bạn đã khoá tay ở bước 4, hoặc với các mã khác: nếu quyết định không xoá nữa thì mở lại bằng `infra/ops/account-lock.sh unlock <ORG_ID> ...` cho **từng** org mà `--find-email` đã in (mở org tài khoản là mở luôn các org con của nó).
 
 ## Chưa làm
 

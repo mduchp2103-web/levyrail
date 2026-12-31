@@ -228,7 +228,7 @@ describe("landing pages: the early access form", () => {
       );
       // The site key is filled in by functions/_middleware.ts from the Pages environment.
       expect(html).toContain(
-        `<div class="cf-turnstile" data-sitekey="" data-language="en" data-theme="light" data-size="flexible"></div>`,
+        `<div class="cf-turnstile" data-sitekey="" data-language="en" data-theme="light" data-size="flexible" data-action="early-access"></div>`,
       );
       expect(html).toContain('href="/privacy#early-access"');
     },
@@ -295,7 +295,7 @@ describe("landing pages: what the page may and may not say", () => {
   it("the home page carries the founder's slogan, the launch date, the one address and the footer", () => {
     const en = text(read("index.html"));
     expect(en).toContain("Trust your agents. Verify their work.");
-    expect(en).toContain("Approve before. Verify after.");
+    expect(en).toContain("Checked at the source. Approved when it matters.");
     expect(en).toContain("Launching January 2027");
     for (const page of pages) {
       expect(part(read(page), "footer"), page).not.toMatch(/run by|Warsaw|Poland/);
@@ -549,7 +549,7 @@ describe("landing pages: what the page may and may not say", () => {
     const answers: [string, string][] = [
       [
         "What is Levyrail?",
-        "Levyrail is a control layer for AI agents. Before an agent takes a real action (publishing a post, issuing a refund, paying for an API), Levyrail checks it against your rules and, when needed, asks a person to approve. After the action, Levyrail checks the result itself where it can read it back, and issues a receipt that says whether the work was verified or only reported by the agent.",
+        "Levyrail is a control layer for AI agents. Before an agent takes a real action (publishing a post, issuing a refund, paying for an API), Levyrail checks it against your rules and, when needed, asks a person to approve. After the action, Levyrail reads the result at the source where it can and gives a verdict in a receipt: verified, or only reported by the agent.",
       ],
       [
         "Who is it for?",
@@ -557,11 +557,11 @@ describe("landing pages: what the page may and may not say", () => {
       ],
       [
         "How is it different from other agent approval tools?",
-        "Most tools stop at “approve before”. Levyrail also verifies after: where it can read the outcome back, it does so itself, and each receipt says whether the result was verified or only reported by the agent.",
+        "Most tools stop at “approve before”. Levyrail also checks after: it reads the result at the source where it can and gives a verdict in each receipt, verified or only reported by the agent.",
       ],
       [
         "How does it work?",
-        "Your agent connects through MCP or the Python SDK. Each action is proposed to Levyrail, checked against your policy and spending limits, approved by a person when needed, executed with a short-lived token, then verified where Levyrail can read the result back. A kill switch refuses every new action of an organisation at once and revokes the tokens already issued.",
+        "Your agent connects through MCP or the Python SDK. After your agent acts, Levyrail reads the result at the source where it can and gives a verdict in a signed receipt. If you want a say before it acts, each action is proposed to Levyrail, checked against your policy and spending limits, approved by a person when needed, executed with a short-lived token, then verified where Levyrail can read the result back. A kill switch refuses every new action of an organisation at once and revokes the tokens already issued.",
       ],
       [
         "Where is my data?",

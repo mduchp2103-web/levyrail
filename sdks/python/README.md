@@ -9,7 +9,48 @@ Apache License 2.0 (see `LICENSE` and `NOTICE`). Published to PyPI as `levyrail`
 (`.github/workflows/publish.yml`); until then install it from this repository: `pip install ./sdks/python` (add the `[verify]` extra,
 `pip install "./sdks/python[verify]"`, to check receipts).
 
-## Quickstart (against the local mock)
+## First check (no policy, no approval)
+
+The first thing to try is a check of a write your agent already made with its own tools: Levyrail
+reads the source and answers `VERIFIED` only if the write is there as claimed. It needs a real (not
+sandbox) agent key, a connected account of the source and a deployment where the verify route is
+enabled (without `LEVYRAIL_VERIFY_HASH_KEY` it answers `503`); it has no policy, approval, execution or cost hold
+(ADR-032 §3.1). It works for five action types today: `notion.create_page`, `notion.update_page`,
+`shopify.publish_product`, `shopify.publish_article` and `shopify.refund_order` (the body is in
+`docs/api-spec-v1.md` §4.20; a type that is not verifiable is `422 type_not_verifiable`).
+
+```py
+import os
+from datetime import datetime, timedelta, timezone
+
+from levyrail import Client
+
+client = Client(api_key=os.environ["LEVYRAIL_API_KEY"], base_url=os.environ["LEVYRAIL_BASE_URL"])
+before = datetime.now(timezone.utc) - timedelta(minutes=1)  # a minute early: clocks differ
+since = before.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+# ... your agent writes the Notion page with its own tools ...
+v = client.verify(
+    {
+        "type": "notion.create_page",
+        "expected": {"parent": {"page_id": "<lowercase page uuid>"}, "title": "Launch page"},
+        "since": since,  # taken before the write began (the object must not be older)
+        "tier": "lite",
+        "wait": "sync",
+        "object": {"id": "<the page id the tool returned>"},  # required for this type
+    }
+)
+print(v["state"], v["verdict"], v["code"])  # only VERIFIED means it happened as claimed
+```
+
+`state` is `reading` while Levyrail still reads (ask again with `client.get_verification(v["verification_id"])`);
+any `verdict` other than `VERIFIED` is not "done": do not repeat the write because of it.
+A `MISMATCH` gives the failing check in `failed` (for example `title`). `v["signature"]` is
+`"pending"` right after the call: read the verification again with
+`client.get_verification(v["verification_id"])` and it holds `{"kid", "jws"}` once Levyrail has signed
+it. That signed receipt is checked off-line with `verify_verification_receipt` (below). To check every write tool of an agent, see
+[`levyrail.verify_after`](VERIFY_AFTER.md).
+
+## Quickstart: propose, approve, execute (against the local mock)
 
 ```sh
 pnpm install
@@ -100,7 +141,7 @@ contract has none) is read as a `Decimal`, never a `float`.
 - It waits at least `Retry-After` (seconds or an HTTP date); a longer wait than `max_wait_ms` is left to
   you (`e.retry_after_seconds`), and one it cannot read ends the retrying.
 - It never follows a redirect (code `unexpected_redirect`), refuses an id that is not a UUID before
-  sending, makes `list_all` raise `invalid_response` at a repeated or empty cursor or at a page that is not a page, answers `invalid_response` to a 2xx that is not an object or a list, and does not read an
+  sending, makes `list_all` raise `invalid_response` at a repeated or empty cursor or at a page that is not a page, answers `invalid_response` to a 2xx that is not an object (no route of the API answers a list), and does not read an
   answer over 1 MiB (an evidence pack: 25 MiB). Only an `application/problem+json` answer is taken for the API's own.
 
 The tests run the shared cases of `tests/contract/vectors/retry.json` and `retry-after.json`, and the
@@ -186,7 +227,10 @@ published, `pip install "./sdks/python[verify]"` from the repository.
 - `levyrail.verify_receipt(jws, jwks, expected_issuer=...)` checks one compact JWS off-line
   against a JWKS you hold (a saved copy of `GET /.well-known/levyrail-receipt-keys.json`, passed as
   the parsed JSON object: passing the file's text gives `unknown_kid`, not an error); it never
-  fetches a key. `expected_issuer` defaults to `levyrail.LEVYRAIL_ISSUER`
+  fetches a key; a JWKS key that lists a private member `d`, a `use` other than `sig` or `key_ops`
+  other than exactly `["verify"]` is treated as absent (`unknown_kid`; the same for verification
+  receipts and the receipts in an evidence pack). A key listed ahead of its use is absent too until its
+  `activated_at`, by your clock (five minutes of difference allowed; a revoked key stays revoked); the same saved JWKS works from then on. `expected_issuer` defaults to `levyrail.LEVYRAIL_ISSUER`
   (`https://api.levyrail.com`, also when `None`); the JWKS's `issuer` and the payload's `iss` must
   both equal it. It returns a frozen `SignatureVerdict`: `result` (`valid`, `valid_key_retired`,
   `key_revoked`, `unknown_kid`, `invalid_signature`, `malformed` or `wrong_issuer`), the header's

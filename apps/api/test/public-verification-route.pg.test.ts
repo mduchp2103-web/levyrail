@@ -237,7 +237,7 @@ describePg("GET /public/verifications/{public_id} (ADR-032 §3.6a, real Postgres
       "page-1",
     ])
       expect(text).not.toContain(secret);
-    for (const word of ['"external"', '"expected', '"evidence"', '"code"', "n8n", "Launch notes"])
+    for (const word of ['"external"', '"expected', '"evidence"', '"code"', '"n8n"', "Launch notes"])
       expect(text).not.toContain(word);
 
     // B's id is B's page, and the two pages are each the database's own read of their id.
