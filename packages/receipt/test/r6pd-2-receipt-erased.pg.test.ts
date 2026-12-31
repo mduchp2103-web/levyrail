@@ -133,21 +133,30 @@ describePg("report.external_action_id of an erased org's receipt (real Postgres)
         sql`update jobs set status = 'done' where org_id = ${org}::uuid and status in ('queued', 'claimed')`,
       );
     });
-    const [p] = await queryRows<{ person: string }>(
+    // The tenant's own user when it has a person: a second one would share the account.
+    const [own] = await queryRows<{ person: string }>(
       pgx.admin,
-      sql`with p as (insert into people (id, email)
-                     values (gen_random_uuid(), ${`owner-${randomUUID()}@example.test`}) returning id)
-          insert into users (id, org_id, display_name, person_id)
-          select gen_random_uuid(), ${org}::uuid, 'owner', p.id from p
-          returning person_id::text as person`,
+      sql`select person_id::text as person from users
+           where org_id = ${org}::uuid and person_id is not null order by id limit 1`,
     );
+    const [made] =
+      own !== undefined
+        ? [own]
+        : await queryRows<{ person: string }>(
+            pgx.admin,
+            sql`with p as (insert into people (id, email)
+                         values (gen_random_uuid(), ${`owner-${randomUUID()}@example.test`}) returning id)
+              insert into users (id, org_id, display_name, person_id)
+              select gen_random_uuid(), ${org}::uuid, 'owner', p.id from p
+              returning person_id::text as person`,
+          );
     await queryRows(
       pgx.admin,
       sql`select lock_account(${org}::uuid, 'operator one', 'erasure request')`,
     );
     await queryRows(
       pgx.admin,
-      sql`select * from erase_account(${p?.person ?? ""}::uuid, 'operator one', 'request', false)`,
+      sql`select * from erase_account(${made?.person ?? ""}::uuid, 'operator one', 'request', false)`,
     );
 
     // The stored value is the tombstone, so the null below is the receipt's own doing.
