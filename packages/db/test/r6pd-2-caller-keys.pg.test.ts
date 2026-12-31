@@ -45,7 +45,7 @@ describePg("R6PD-2: the caller's keys are erased (real Postgres)", () => {
           union all select 'execution_tokens', to_jsonb(x) - 'idempotency_key' from execution_tokens x where org_id = ${org}::uuid
           union all select 'execution_reports', to_jsonb(r) - 'idempotency_key' - 'external_action_id' - 'usage_result' from execution_reports r where org_id = ${org}::uuid
           union all select 'verifications', to_jsonb(v) - 'idempotency_key' from verifications v where org_id = ${org}::uuid
-          ) x order by 1, 2::text`,
+          ) x order by x.t, x.r::text`,
     );
   /** A new pending action of `t` with the key the caller chose. */
   const bareAction = async (t: Org, key: string) => {
