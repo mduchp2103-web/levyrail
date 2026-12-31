@@ -12,6 +12,7 @@ import type {
 import { connectConnectorBinding, sealConnectorSecret } from "@levyrail/db";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { connectFlow } from "../../../packages/db/test/connector-flow-fixtures.js";
 import {
   type DelegatedTenant,
   delegatedTenant,
@@ -129,6 +130,7 @@ describePg("verify-only reads are pinned to their account: WooCommerce, Discord,
     teams: string[] | null,
   ) => {
     const r = await connectConnectorBinding(pgx.app, t.org, {
+      stateHash: await connectFlow(pgx, t.org, t.user, provider),
       id: randomUUID(),
       userId: t.user,
       provider,

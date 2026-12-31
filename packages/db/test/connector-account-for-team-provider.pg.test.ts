@@ -4,6 +4,7 @@
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { connectConnectorBinding, connectorAccountForTeam, withOrg } from "../src/index.js";
+import { connectFlow } from "./connector-flow-fixtures.js";
 import { type DelegatedTenant, delegatedTenant } from "./delegated-fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres } from "./pg.js";
 
@@ -42,6 +43,7 @@ describePg("connectorAccountForTeam: the account's own provider (real Postgres)"
     });
     expect(await find(a, TEAM_A)).toBeNull();
     const r = await connectConnectorBinding(pgx.app, b.org, {
+      stateHash: await connectFlow(pgx, b.org, b.user, "teams"),
       id: crypto.randomUUID(),
       userId: b.user,
       provider: "teams",
