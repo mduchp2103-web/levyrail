@@ -175,8 +175,7 @@ lại §2.8–§2.9 ở giá trị thật để chứng minh hạn mức đã đ
 
 ## 7. Mẫu bằng chứng
 
-Mỗi lần kiểm ghi vào `docs/progress/<ngày>-staging-evidence.md` (một PR docs), hoặc nơi founder
-chọn:
+Mỗi lần kiểm ghi vào sổ theo dõi nội bộ:
 
 ```
 Release <SHA> · <ngày> · người chạy <Cn/founder>

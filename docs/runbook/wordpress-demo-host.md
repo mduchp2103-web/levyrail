@@ -157,7 +157,7 @@ Nếu anh không muốn quản máy, chọn B nhưng **làm bước 6 và chạy
    riêng, mật khẩu mạnh). Rồi trong wp-admin: Settings → Permalinks → "Post name"; Settings → Discussion → tắt bình
    luận; Appearance → chọn Twenty Twenty-Five; **Posts → Add New → viết một bài thử và bấm Publish** (bước 6 cần
    một bài đã đăng). Sau đó làm bước 1–2 của mục "C1 — site WordPress demo cho worker" trong
-   `docs/runbook/founder-2026-12-07.md` (user `levyrail-bot`, vai trò Author, Application Password; nếu không thấy
+   `founder-2026-12-07` (runbook nội bộ) (user `levyrail-bot`, vai trò Author, Application Password; nếu không thấy
    mục Application Passwords thì dừng và ghi lên #278).
 6. **Kiểm từ Render** (tôi làm khi anh báo xong bước 5; không cần mật khẩu): chạy một lần
    `tsx infra/checks/outbound.ts https://demo.levyrail.com/wp-json/` trên Render (như
@@ -166,7 +166,7 @@ Nếu anh không muốn quản máy, chọn B nhưng **làm bước 6 và chạy
    gọi có xác thực (đọc bài nháp bằng Application Password) chỉ xảy ra ở lần chạy seed đầu của bước 7; nếu lần đó
    báo lỗi 401/403 thì nghĩa là tường lửa hoặc mật khẩu, và tôi báo trên #278.
 7. **Đặt vào Render và tạo bài nháp:** làm đúng mục "C1 — site WordPress demo cho worker" của
-   `docs/runbook/founder-2026-12-07.md` (bước 3: bài nháp thuộc `levyrail-bot`; bước 4: ba biến
+   `founder-2026-12-07` (runbook nội bộ) (bước 3: bài nháp thuộc `levyrail-bot`; bước 4: ba biến
    `LEVYRAIL_CRED_WP_EUROVN_BLOG`, `LEVYRAIL_DEMO_BLOG_URL`, `LEVYRAIL_DEMO_BLOG_DRAFTS`, điền cả ba trong một lần).
    Địa chỉ site là `https://demo.levyrail.com`.
 8. **Báo trên #278:** "[Đức] demo.levyrail.com xong: HTTPS ok, user levyrail-bot, Application Password đã cất".

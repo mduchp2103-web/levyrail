@@ -47,7 +47,7 @@ target) always runs. The worker must be running, or the verification never leave
   migrated PostgreSQL 17 (`LEVYRAIL_ENV=staging`, the variables above).
 - **Staging:** from 18 Dec (BETA_SCOPE §2); e2e must pass there by 21 Dec.
 
-C4 runs the journey once per session and writes the result in its `docs/progress/` file.
+C4 runs the journey once per session and writes the result in the maintainers' tracker.
 
 ## Rules
 

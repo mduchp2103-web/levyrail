@@ -1,7 +1,7 @@
 # Runbook: the remote MCP service (`levyrail-mcp`), after staging
 
 Status: draft by C2, 7 Dec 2026. For the founder. **Not part of the first staging**: do it after
-`docs/runbook/founder-2026-12-07.md` is done and `/ready` of the API answers 200. The install page
+the first staging set-up is done and `/ready` of the API answers 200. The install page
 ("Copy the install prompt", `docs/debut/install-spec.md` §3.1) ships only once this service answers.
 
 ## What it is
@@ -79,7 +79,7 @@ _Manual Deploy_ → _Deploy specific commit_ with the release's commit, as in st
 ## What C2 checks after that (not the founder)
 
 A real `custom.hello` through an agent with a key made in the dashboard: proposed, approved by the
-person in the dashboard, receipt read. Evidence goes in `docs/progress/`. A key sent to the service
+person in the dashboard, receipt read. Evidence goes to the maintainers' tracker. A key sent to the service
 must never appear in its logs: C2 searches the log of the test run for the key.
 
 ## If it does not start
