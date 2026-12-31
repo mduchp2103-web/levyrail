@@ -1450,6 +1450,13 @@
       "when": 1798494263910,
       "tag": "0206_erasure_caller_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 207,
+      "version": "7",
+      "when": 1798754359885,
+      "tag": "0207_erase_again",
+      "breakpoints": true
     }
   ]
 }
