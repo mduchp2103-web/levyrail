@@ -42,7 +42,7 @@ const NEVER_FORWARDED = [
   "cf-worker",
   // Set by the HTTP client for the upstream's own host.
   "host",
-  // Per connection. A caller's `Connection` could also name the two headers set below for removal.
+  // Per connection: they describe the hop to this front, not the one to the upstream.
   "connection",
   "keep-alive",
   "te",
