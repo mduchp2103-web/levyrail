@@ -1,14 +1,12 @@
 # ADR-004e — A zero estimate at a full budget
 
-- Status: **Proposed** (C13, 29/12/2026). Needs maintainer approval (rule 8) before any code.
-- Finding: R3-6 (should-fix): "a cost estimate of zero passes even when the budget is used up".
+- Status: **Accepted** by the maintainer, 31/12/2026.
 - Amends: ADR-004a §2 (the reserve step), ADR-007 §2.3 (the token) and §2.6 ("Hold"), and
   ADR-007 §5 (acceptance tests).
   Nothing else changes: the API contract, the receipt, the signed payloads, the meaning of
   `estimated`, `reserved`, `metered` and `reconciled` (rule 7), and every amount on every line.
-- Code after approval: one migration by C1, which changes `check_reservation_start` and
-  `start_call`, with its tests. C3 adds one detail value to the spec and
-  OpenAPI text (§2.3). No new error code, no contract shape, no SDK and no web change.
+- Code: one migration, which changes `check_reservation_start` and `start_call`, with its tests, and
+  one detail value in the spec (§2.3). No new error code, no contract shape, no SDK and no web change.
 
 ## 1. Context
 
@@ -25,7 +23,7 @@ a token. Its later report is metered in full (ADR-007 §2.6 "Above the reservati
 report above its zero reservation blocks the budget. But every token issued before that block can
 still report, and each report is metered too.
 
-Reproduced on 26/12 (levyrail-ops #2, 8096291058): with a limit of 250 000 and spent of 250 000,
+For example: with a limit of 250 000 and spent of 250 000,
 three zero-estimate actions, each reporting 900 000, end at spent 2 950 000. The budget's
 promise, that no new action is held once the money is used up, does not hold for this one
 estimate.
@@ -57,8 +55,8 @@ signup and client functions accept 0) runs only such actions today.
      codes, and every released SDK, stay unchanged.
    - **The work:** the migration raises `action_not_executable: budget_full`. The existing
      `asTokenError` (`packages/db/src/actions/execution-token.ts`) already splits that into the code
-     and its detail, and the route passes the detail on, so no TypeScript change is needed. C3 adds
-     the detail value to spec §4.2 and to the OpenAPI text of the `409`.
+     and its detail, and the route passes the detail on, so no TypeScript change is needed. Spec §4.2
+     has the detail value.
 4. **Open.** An open zero hold is a reservation of this budget with `amount_micros = 0` that `held`
    counts: `RESERVED` before its expiry, or `PENDING`. This is the same filter as `held`, so one
    rule decides both.
@@ -91,10 +89,9 @@ signup and client functions accept 0) runs only such actions today.
 10. **What the customer sees.** While one zero hold is open, another zero proposal at a full budget
     gets `409 budget_exceeded`, as a proposal that does not fit. While one is `PENDING`, a token for
     another gets `409 action_not_executable` with `detail: "budget_full"`.
-    - A zero-estimate action stuck in `PENDING` (no report, R5-1; its cost is still pending) holds the place until the operator settles
-      it (ADR-004b §3, `operator_settle_unknown`). There is no customer route today. An owner route
-      is ADR-004d's question (draft #2750); the limit itself is changed by the operator.
-    - The spec's text for `budget_exceeded` (C3) gains one line when the code lands.
+    - A zero-estimate action stuck in `PENDING` (no report; its cost is still pending) holds the place until the operator settles
+      it (ADR-004b §3, `operator_settle_unknown`). An owner does it in the
+      product with ADR-004d; the limit itself is changed by the operator.
 
 ## 3. Stated limit
 
