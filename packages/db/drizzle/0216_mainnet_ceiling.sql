@@ -4,7 +4,7 @@
 -- units, whatever the asset. The org's own limit may be lower and is never raised by it; a wallet with
 -- no limit of its own has the ceiling. It is checked where the org's limits are: at the proposal
 -- (wallet_hold: per payment and per UTC day) and at the approval and the token (wallet_recheck: per
--- payment, as ADR-009 §2.4a). The two bodies are those of 0101 and 0215 with the lines marked 0216;
+-- payment, as ADR-009 §2.4a). The two bodies are those of 0101 and 0206 with the lines marked 0207;
 -- CREATE OR REPLACE keeps their grants. The list names the TEST networks, which have no ceiling: a
 -- network nobody listed has one, so a mainnet added later cannot start without it.
 CREATE FUNCTION wallet_network_ceiling(p_network text, OUT per_payment numeric, OUT per_day numeric)
@@ -24,7 +24,7 @@ DECLARE
   a public.actions%ROWTYPE;
   p jsonb;
   l public.wallet_limits%ROWTYPE;
-  c record; -- 0216
+  c record; -- 0207
   per_payment numeric;
   per_day numeric;
   v_amount numeric;
@@ -66,7 +66,7 @@ BEGIN
     RAISE EXCEPTION 'wallet_recipient_not_allowed: the recipient is not on the wallet''s list'
       USING ERRCODE = 'check_violation';
   END IF;
-  -- 0216: the lower of the org's own limit (NULL is none) and the network's ceiling applies.
+  -- 0207: the lower of the org's own limit (NULL is none) and the network's ceiling applies.
   SELECT * INTO c FROM public.wallet_network_ceiling(l.network);
   per_payment := least(l.max_per_payment, c.per_payment);
   per_day := least(l.max_per_day, c.per_day);
@@ -104,7 +104,7 @@ BEGIN
         'max_per_month', l.max_per_month::text,
         'left_today', (per_day - day_total - v_amount)::text,
         'left_this_month', (l.max_per_month - month_total - v_amount)::text)
-        -- 0216: which of the two are the network's and not the org's; absent when none is.
+        -- 0207: which of the two are the network's and not the org's; absent when none is.
         || CASE WHEN per_payment IS DISTINCT FROM l.max_per_payment
                   OR per_day IS DISTINCT FROM l.max_per_day
                 THEN jsonb_build_object('network_ceiling', concat_ws(' ',
@@ -137,7 +137,7 @@ BEGIN
                            WHERE e.action_id = a.id AND e.kind <> 'HELD') THEN
     RETURN 'wallet_hold_missing';
   END IF;
-  -- 0215: the erasure gate before both. It decides nothing here: an erased org is locked, and the kill switch refuses its token.
+  -- 0206: the erasure gate before both. It decides nothing here: an erased org is locked, and the kill switch refuses its token.
   PERFORM public.erasure_pass(o);
   -- 0205: the budget of the action's hold first, as start_call and release_hold lock it.
   PERFORM 1 FROM public.budgets bu
@@ -149,7 +149,7 @@ BEGIN
     FOR UPDATE;
   IF (l.allowed_recipients IS NOT NULL AND NOT (s.pay_to = ANY (l.allowed_recipients)))
      OR s.amount > l.max_per_payment
-     -- 0216: the network's ceiling too: a hold taken before it, or before it was lowered.
+     -- 0207: the network's ceiling too: a hold taken before it, or before it was lowered.
      OR s.amount > (SELECT c.per_payment FROM public.wallet_network_ceiling(s.network) c)
      OR l.max_per_payment = 0 OR l.max_per_day = 0 OR l.max_per_month = 0 THEN
     RETURN 'wallet_limit_changed';
