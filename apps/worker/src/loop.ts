@@ -701,6 +701,24 @@ export async function runLoop(
     }
     // Per lease: each org's time in site reads.
     const siteMs = new Map<string, number>();
+    // F16-49: the undos of this batch whose attempt is recorded and whose settle wait runs while
+    // the loop goes on with the other jobs. Each writes once, after its own claim re-check; the
+    // loop waits for all of them before it signs, claims again or stops.
+    const settling: Promise<void>[] = [];
+    const jobDeps: WorkerDeps = {
+      ...deps,
+      later: (rest) => {
+        settling.push(
+          rest().then(
+            () => undefined,
+            (e: unknown) => {
+              // As a job that stopped part-way (below): never run again here.
+              report("job", e, "dispatch");
+            },
+          ),
+        );
+      },
+    };
     for (const job of claimed) {
       if (stopped()) break;
       settings.progress?.();
@@ -735,8 +753,8 @@ export async function runLoop(
       // its claim lost, paused, refused, or it threw) says nothing about the site's speed.
       let readSite = false;
       try {
-        const r = await runJob(deps, job);
-        wroteNothing = !["published", "failed", "unknown", "paused"].includes(r);
+        const r = await runJob(jobDeps, job);
+        wroteNothing = !["published", "failed", "unknown", "paused", "settling"].includes(r);
         readSite = !NO_READ.has(r);
         jobs++;
       } catch (e) {
@@ -775,6 +793,7 @@ export async function runLoop(
         lastProbe = probeBefore;
       }
     }
+    if (settling.length > 0) await Promise.all(settling);
     // ADR-032 §3.6, ADR-034 §3.3: the signing queues, only while the signing gate is on.
     let signed = 0;
     const signPasses =
