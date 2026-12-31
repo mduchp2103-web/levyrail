@@ -372,7 +372,7 @@ export interface paths {
             cookie?: never;
         };
         /** The budget blocks in force and the held costs a person can settle, oldest first, paged (session, owner; spec §4.4a) */
-        get: operations["getOpenBudget"];
+        get: operations["listOpenBudget"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6771,7 +6771,7 @@ export interface operations {
             };
         };
     };
-    getOpenBudget: {
+    listOpenBudget: {
         parameters: {
             query?: {
                 limit?: number;

@@ -5713,7 +5713,7 @@
     },
     "/v1/budget/open": {
       "get": {
-        "operationId": "getOpenBudget",
+        "operationId": "listOpenBudget",
         "summary": "The budget blocks in force and the held costs a person can settle, oldest first, paged (session, owner; spec §4.4a)",
         "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
