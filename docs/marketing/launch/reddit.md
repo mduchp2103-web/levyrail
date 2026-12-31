@@ -67,8 +67,8 @@ A build story. The subreddit expects the maker to share what they made and how.
 > EU. Running agents on live systems every day showed me the gap: someone has to approve what an
 > agent does before it acts, and check what it actually did after.
 >
-> **How it was built:** I'm one person, so the code is written by six to seven AI coding agents from
-> Anthropic and OpenAI, working in parallel. Each has a fixed role and a fixed part of the codebase:
+> **How it was built:** I'm one person, so the code is written by many AI coding agents, each
+> with its own purpose, working in parallel. Each has a fixed role and a fixed part of the codebase:
 > core and database, platform, integrations, the web dashboard, content, a reviewer, and an
 > independent tester. Every change is reviewed by someone other than its author, every merge needs the full test suite green on
 > the exact commit, and tests written by a different provider's agent try to break tenant isolation.

@@ -22,7 +22,7 @@ const person = ld["@graph"].find((n) => n["@type"] === "Person") ?? {};
 const org = ld["@graph"].find((n) => n["@type"] === "Organization") ?? {};
 
 const bio =
-  "Duc Do (Đỗ Minh Đức) is a Warsaw-based founder building infrastructure for AI agents. He founded Levyrail, a control layer that requires approval before AI agents act and independently verifies what they actually did, and EuroVN (eurovn.com), an AI-run economic news and data service for Vietnamese people in the EU. He runs Levyrail as an AI-native engineering operation: six to seven coding agents from Anthropic and OpenAI working in parallel under separation of duties, independent review, adversarial testing and database-level tenant isolation. Born in Vietnam, he came to Poland as a student, supported himself through work, and is now studying at the University of Warsaw.";
+  "Duc Do (Đỗ Minh Đức) is a Warsaw-based founder building infrastructure for AI agents. He founded Levyrail, a control layer that requires approval before AI agents act and independently verifies what they actually did, and EuroVN (eurovn.com), an AI-run economic news and data service for Vietnamese people in the EU. He runs Levyrail as an AI-native engineering operation: many coding agents, each with its own purpose, working in parallel under separation of duties, independent review, adversarial testing and database-level tenant isolation. Born in Vietnam, he came to Poland as a student, supported himself through work, and is now studying at the University of Warsaw.";
 
 describe("/about founder", () => {
   it("carries the approved bio word for word, on the element the Person @id points to", () => {
