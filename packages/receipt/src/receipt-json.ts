@@ -957,7 +957,8 @@ export async function buildReceipt(
           : {
               outcome: report.outcome,
               late: report.late,
-              external_action_id: report.externalActionId,
+              // ADR-010 §2.11: an erased org's caller-chosen id reads null, never the tombstone.
+              external_action_id: erasedAt !== null ? null : report.externalActionId,
               reported_at: iso(report.reportedAt),
             },
       // A report redeems the token, on time or late; revoked wins over expired (0053).

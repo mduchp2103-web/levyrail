@@ -40,7 +40,7 @@ const CATALOG: Record<string, string> = {
   cms_sites: "base_url=url",
   cost_alerts: "data",
   cost_events: "reason,data",
-  execution_reports: "usage_result",
+  execution_reports: "usage_result,idempotency_key=id,external_action_id=id",
   kill_switches: "reason",
   outbox_deliveries: "error",
   outbox_events: "event=event",
@@ -50,6 +50,7 @@ const CATALOG: Record<string, string> = {
   verification_checks: "evidence",
   verification_results: "evidence",
   wallet_limit_events: "before,after",
+  workflows: "idempotency_key=id",
 };
 /** Tables of the catalog the fixture fills for both tenants. */
 const FILLED = [
