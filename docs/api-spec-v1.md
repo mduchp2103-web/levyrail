@@ -316,9 +316,9 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/actions/{id}/result`                      | agent   | `actions:write`                                     | `implemented` | C1 · ADR-007 §2.5 (§4.3)                  |
 | `POST /v1/actions/{id}/resolution`                  | human   | `approvals:decide`                                  | `implemented` | C1 · ADR-007 §2.4 (§4.7)                  |
 | `GET /v1/budget`                                    | any     | `actions:read`                                      | `implemented` | C3 · ADR-007 §2.7 (§4.4)                  |
-| `GET /v1/budget/open`                               | session | owner                                               | `planned`     | ADR-004d (§4.4a, dashboard)               |
-| `POST /v1/budget/held/{operation_id}/settle`        | session | owner, CSRF                                         | `planned`     | ADR-004d (§4.4a, dashboard)               |
-| `POST /v1/budget/blocks/{block_id}/clear`           | session | owner, CSRF                                         | `planned`     | ADR-004d (§4.4a, dashboard)               |
+| `GET /v1/budget/open`                               | session | owner                                               | `implemented` | ADR-004d (§4.4a, dashboard)               |
+| `POST /v1/budget/held/{operation_id}/settle`        | session | owner, CSRF                                         | `implemented` | ADR-004d (§4.4a, dashboard)               |
+| `POST /v1/budget/blocks/{block_id}/clear`           | session | owner, CSRF                                         | `implemented` | ADR-004d (§4.4a, dashboard)               |
 | `GET /v1/policy`                                    | any     | `actions:read`                                      | `implemented` | C1 · ADR-008 (§4.5)                       |
 | `POST /v1/policy/versions`                          | human   | `policies:write`                                    | `implemented` | C1 · ADR-008 §2.1 (§4.5)                  |
 | `PUT /v1/policy`                                    | human   | `policies:write`                                    | `implemented` | C1 · ADR-026 §2.5 (§4.5b)                 |

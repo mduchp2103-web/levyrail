@@ -1274,7 +1274,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/budget/open",
     id: "listOpenBudget",
-    status: "planned",
+    status: "implemented",
     summary:
       "What waits for the owner: the blocks in force and the held costs, sandbox budgets included (session, owner; spec §4.4a)",
     credential: "session",
@@ -1287,7 +1287,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/budget/held/{operation_id}/settle",
     id: "settleHeldCost",
-    status: "planned",
+    status: "implemented",
     summary:
       "The owner settles a held cost: not charged, or charged at the cap (session, owner; spec §4.4a)",
     credential: "session",
@@ -1306,7 +1306,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/budget/blocks/{block_id}/clear",
     id: "clearBudgetBlock",
-    status: "planned",
+    status: "implemented",
     summary:
       "The owner clears one block of a budget; the overage stays spent (session, owner; spec §4.4a)",
     credential: "session",

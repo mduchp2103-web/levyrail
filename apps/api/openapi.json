@@ -5715,7 +5715,7 @@
       "get": {
         "operationId": "listOpenBudget",
         "summary": "What waits for the owner: the blocks in force and the held costs, sandbox budgets included (session, owner; spec §4.4a)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -5909,7 +5909,7 @@
       "post": {
         "operationId": "settleHeldCost",
         "summary": "The owner settles a held cost: not charged, or charged at the cap (session, owner; spec §4.4a)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -6164,7 +6164,7 @@
       "post": {
         "operationId": "clearBudgetBlock",
         "summary": "The owner clears one block of a budget; the overage stays spent (session, owner; spec §4.4a)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
