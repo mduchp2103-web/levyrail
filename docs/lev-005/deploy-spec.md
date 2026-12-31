@@ -5,7 +5,7 @@
   other line of that spec stands.
 - Sources: ADR-003 (hosting and the five checks), ADR-005 §2.5, §2.10, §2.13 (limits, quota,
   variables), ADR-005a (`levyrail_auth`, `DATABASE_URL_AUTH`), `docs/lev-005/spec.md` §1,
-  `docs/progress/2026-11-30-c2-1.md` (hand-over), issues #176, #192, #212, #237.
+  issues #176, #192, #212, #237.
 - Render facts below were read on 30/11/2026 from `https://render.com/schema/render.yaml.json` and
   the Render docs (blueprint spec, cron jobs, health checks, one-off jobs, notifications,
   redirects and rewrites, rollbacks). They are re-checked by the blueprint test (§9), not trusted.

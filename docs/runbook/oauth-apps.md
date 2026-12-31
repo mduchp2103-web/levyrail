@@ -5,7 +5,7 @@ Dành cho nút "Đăng nhập bằng Google / GitHub" (ADR-011 §2.2) và nút k
 dụng mất khoảng 10 phút. Làm khi PR sign-in (lát 3 của ADR-011 §6) và PR kết nối (lát 6) đã vào
 `main` và C1 báo ở #278; làm sớm hơn cũng được, các biến chỉ có tác dụng khi mã chạy.
 
-Ba luật về khoá bí mật như ở `docs/runbook/founder-staging-checklist.md`: dán **thẳng vào ô của
+Ba luật về khoá bí mật như ở `founder-staging-checklist` (runbook nội bộ): dán **thẳng vào ô của
 Render**, không dán vào GitHub, chat hay file trong repo. **Client ID không bí mật; Client Secret
 thì bí mật.** Cất Client Secret vào trình quản lý mật khẩu.
 

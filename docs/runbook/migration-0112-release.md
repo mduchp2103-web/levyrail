@@ -2,7 +2,7 @@
 
 For whoever runs the migrate service. It adds one rule to the usual deploy order (migrate, then api, worker, web; _Deploy a specific
 commit_ every time, never Blueprint Sync). Everything else about running the migrate service (Resume, one Trigger Run, the three
-log lines, Suspend) is in docs/runbook/founder-migrate-steps.md.
+log lines, Suspend) is in the maintainers' runbook `founder-migrate-steps`.
 
 ## Why 0112 is special
 
@@ -37,7 +37,7 @@ If any migration **numbered below 0112** is pending, release those first and 011
 
 The migrate job prints only fixed messages. A failure inside 0112 (the cost tables stayed busy for 100 tries, or a stored cost entry
 has no reservation) therefore shows as `migration job stopped: unexpected error (details withheld)`, and that line alone does not
-say which. As in the table of docs/runbook/founder-migrate-steps.md: **stop, do not rerun, post the log lines on #278** (no secret
+say which. As in the table of that runbook: **stop, do not rerun, post the log lines on #278** (no secret
 is in them). The whole run rolled back, so nothing changed; the reason is read from the database side by C1 or C2, and only then is
 the next step decided (a rerun in a quieter minute, or the two-run split above).
 

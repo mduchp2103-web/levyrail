@@ -11,8 +11,8 @@ Each must be checked on staging on the day; a "no" cuts the beat or the video as
 
 1. The staging dashboard is built with `VITE_MCP_URL`, so **Install** and **Copy install prompt**
    appear.
-2. A real AI agent adds the remote MCP server from the pasted prompt. The 8 Dec staging record
-   (`docs/progress/2026-12-08-mcp-evidence.md`) used direct protocol calls, not an agent.
+2. A real AI agent adds the remote MCP server from the pasted prompt. The staging run of
+   8 Dec used direct protocol calls, not an agent.
 3. The approver's display name shows as "Demo approver", or the no-name wording; never a real name.
 4. A WordPress publish reaches VERIFIED on staging through `http_check` (e2e step 7 runs only with
    `E2E_VERIFY_URL`; no staging run found).
@@ -88,16 +88,16 @@ never reaches VERIFIED (`packages/actions-core/src/adapters/custom.ts`; `docs/de
 
 ### Feature check before recording
 
-| Beat  | Backed by (on `main`)                                                                                                                                                 |
-| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0–10  | `apps/web/src/Install.tsx` (heading, button, status line); `/install` route and **Install** link in `apps/web/src/App.tsx`, shown only when `VITE_MCP_URL` is set     |
-| 10–18 | `apps/web/src/install-prompt.ts` (`installPrompt`: user-level settings only, "do not click approve for me")                                                           |
-| 18–36 | `packages/mcp-server/src/http.ts`, `server.ts` (`propose_action`); service `levyrail-mcp` in `render.yaml`; staging run in `docs/progress/2026-12-08-mcp-evidence.md` |
-| 36    | No approval tool in `packages/mcp-server/src/server.ts`; agent keys never hold `approvals:decide` (`docs/debut/install-spec.md` §2)                                   |
-| 42–56 | `apps/web/src/ActionQueue.tsx`; `apps/web/src/ActionDetail.tsx` ("Approve this version" sends the shown `snapshot_hash`); `POST /v1/approvals/{id}/decision`          |
-| 56–68 | `apps/web/src/Receipt.tsx`; `GET /v1/actions/{id}/receipt` (`apps/api/src/receipt-json.ts`)                                                                           |
-| 68–75 | `get_receipt` in `packages/mcp-server/src/server.ts`                                                                                                                  |
-| 75–80 | `apps/web/src/ApiKeys.tsx` (revoke)                                                                                                                                   |
+| Beat  | Backed by (on `main`)                                                                                                                                             |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0–10  | `apps/web/src/Install.tsx` (heading, button, status line); `/install` route and **Install** link in `apps/web/src/App.tsx`, shown only when `VITE_MCP_URL` is set |
+| 10–18 | `apps/web/src/install-prompt.ts` (`installPrompt`: user-level settings only, "do not click approve for me")                                                       |
+| 18–36 | `packages/mcp-server/src/http.ts`, `server.ts` (`propose_action`); service `levyrail-mcp` in `render.yaml`; staging run of 8 Dec                                  |
+| 36    | No approval tool in `packages/mcp-server/src/server.ts`; agent keys never hold `approvals:decide` (`docs/debut/install-spec.md` §2)                               |
+| 42–56 | `apps/web/src/ActionQueue.tsx`; `apps/web/src/ActionDetail.tsx` ("Approve this version" sends the shown `snapshot_hash`); `POST /v1/approvals/{id}/decision`      |
+| 56–68 | `apps/web/src/Receipt.tsx`; `GET /v1/actions/{id}/receipt` (`apps/api/src/receipt-json.ts`)                                                                       |
+| 68–75 | `get_receipt` in `packages/mcp-server/src/server.ts`                                                                                                              |
+| 75–80 | `apps/web/src/ApiKeys.tsx` (revoke)                                                                                                                               |
 
 ### Cut if not true on the day
 
@@ -172,7 +172,7 @@ approval".
 | 40–48 | `POST /v1/actions/{id}/result` (`apps/api/src/routes/execution-result.ts`)                                                                                                                                    |
 | 48–52 | `apps/web/src/CostTable.tsx` ("pending", never 0)                                                                                                                                                             |
 | 52–68 | `http_check` in `apps/worker/src/verify/http-check.ts` and `verify/run.ts`; VERIFIED only with passing stored evidence (`apps/web/src/evidence.ts`, `Receipt.tsx`); e2e step 7 in `tests/e2e/journey.test.ts` |
-| 79–85 | `apps/web/src/UsageAndSwitch.tsx`; `apps/api/src/routes/kill-switch.ts`; staging run in `docs/progress/2026-12-08-mcp-evidence.md` §2                                                                         |
+| 79–85 | `apps/web/src/UsageAndSwitch.tsx`; `apps/api/src/routes/kill-switch.ts`; staging run of 8 Dec                                                                                                                 |
 
 ### Cut if not true on the day
 

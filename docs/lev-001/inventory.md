@@ -90,7 +90,7 @@ settings:write` (`0011_api_keys_idempotency.sql` line 22). No `client_id` or age
 | `packages/*/src/**`, `apps/*/src/**`, migrations, module unit tests (`packages/*/test/**`, `apps/*/test/**`) | Claude                       |
 | `tests/adversarial/**` and fixtures named in the issue                                                       | Codex                        |
 | `docs/LEVYRAIL_FINAL_VI.md`, merge, deploy, credentials                                                      | Founder (Đức)                |
-| `docs/adr/**`, `docs/lev-001/**`, `docs/progress/**`                                                         | Claude writes, Codex reviews |
+| `docs/adr/**`, `docs/lev-001/**`                                                                             | Claude writes, Codex reviews |
 
 One editor per module at a time; a test that needs a source change goes to Claude through the PR
 handoff.
