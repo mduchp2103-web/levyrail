@@ -1,3 +1,4 @@
+import type { Socket } from "node:net";
 import pg from "pg";
 
 /**
@@ -15,16 +16,28 @@ export const SESSION_SETTINGS_SQL = "set DateStyle = 'ISO, MDY'; set TimeZone = 
  * review: a swallowed failure would hand out a connection that reads times wrongly, silently).
  * Not a start-up `options` parameter: a connection pooler may refuse it, and a URL's own
  * `options` would win. `pin` is replaced only in tests.
+ *
+ * `silentMs`: how long a connection in use may carry nothing in either direction before it is ended here
+ * (`endSilentClients`). It must be longer than every limit the database itself has for a statement and
+ * for an idle transaction: those answer first on a path that works.
  */
-export function createPinnedPool(config: pg.PoolConfig, pin = SESSION_SETTINGS_SQL): pg.Pool {
+export function createPinnedPool(
+  { silentMs, ...config }: pg.PoolConfig & { readonly silentMs?: number },
+  pin = SESSION_SETTINGS_SQL,
+): pg.Pool {
   const pool = new pg.Pool({
     ...config,
     // pg-pool awaits the promise `onConnect` returns and discards the client when it rejects;
     // the published type still says `void`.
     // eslint-disable-next-line @typescript-eslint/no-misused-promises
-    onConnect: (client) => client.query(pin).then(() => undefined),
+    onConnect: (client) => {
+      // Before the pool hands it out: a path that goes silent right after the login ends here too.
+      if (silentMs !== undefined) endWhenSilent(client, silentMs);
+      return client.query(pin).then(() => undefined);
+    },
   });
   releaseLostClients(pool);
+  if (silentMs !== undefined) endSilentClients(pool, silentMs);
   return pool;
 }
 
@@ -48,5 +61,36 @@ function releaseLostClients(pool: pg.Pool): void {
   pool.on("release", (_err, client) => {
     const lost = held.get(client);
     if (lost !== undefined) client.removeListener("end", lost);
+  });
+}
+
+/** The socket under a client; the published type leaves it out. */
+const socketOf = (client: unknown): Socket =>
+  (client as { connection: { stream: Socket } }).connection.stream;
+
+/** The sockets that already have the listener. */
+const armed = new WeakSet<Socket>();
+
+function endWhenSilent(client: unknown, ms: number): void {
+  const socket = socketOf(client);
+  socket.setTimeout(ms);
+  if (!armed.has(socket)) {
+    armed.add(socket);
+    socket.on("timeout", () => socket.destroy(new Error("the database connection went silent")));
+  }
+}
+
+/**
+ * Ends a connection in use on which nothing moved for `ms`. A path that drops packets without closing
+ * leaves the query waiting for ever: the database's own limits run, but their error is lost on the same
+ * path, and the place in the pool with it. The query is then rejected as on any lost connection and what it
+ * did is unknown to its caller, as after a restart. A connection that waits in the pool may be silent.
+ */
+function endSilentClients(pool: pg.Pool, ms: number): void {
+  pool.on("acquire", (client) => {
+    endWhenSilent(client, ms);
+  });
+  pool.on("release", (_err, client) => {
+    socketOf(client).setTimeout(0);
   });
 }

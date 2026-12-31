@@ -31,6 +31,15 @@ export function useReading(): void {
   }, []);
 }
 
+/** Whether a read is in progress anywhere on the page now (a <Loading> is on screen). */
+export function useReadingNow(): boolean {
+  return useSyncExternalStore(
+    subscribe,
+    () => reading > 0,
+    () => false,
+  );
+}
+
 export function BusyMark({ delayMs = 300, minMs = 1000 }: { delayMs?: number; minMs?: number }) {
   const busy = useSyncExternalStore(
     subscribe,
