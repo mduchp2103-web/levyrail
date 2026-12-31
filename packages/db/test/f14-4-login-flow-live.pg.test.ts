@@ -1,6 +1,4 @@
-// REAL POSTGRES, F14-4 (low): the sign-in callback called the provider before it knew a flow
-// existed, so an invented state spent a provider call with our client secret. The auth role can now
-// ask, read-only, whether a login flow of that provider is live; the consume stays the one that
+// REAL POSTGRES: the auth role can ask, read-only, whether a login flow of that provider is live; the consume stays the one that
 // decides (ADR-011 §2.2). Unknown, used, expired, another provider's and a connect flow of a tenant
 // answer the same `false`. Two tenants' connect flows, two browsers' login flows.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
