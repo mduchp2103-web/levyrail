@@ -15,7 +15,7 @@ const rows = [...table.matchAll(/^\|.*\| `(\d{3}) ([a-z_]+)`[^|]*\|$/gm)].map(
 );
 
 describe("the problem codes of the confirmations (ADR-034 §3.2)", () => {
-  it("reads the seven codes and the rate limit from the table", () => {
+  it("reads the eight codes and the rate limit from the table", () => {
     expect([...new Set(rows.map(([code]) => code))].sort()).toEqual([
       "already_confirmed",
       "code_invalid",
@@ -25,6 +25,7 @@ describe("the problem codes of the confirmations (ADR-034 §3.2)", () => {
       "not_confirmable",
       "not_withdrawable",
       "rate_limited",
+      "receipt_version_changed",
     ]);
   });
 

@@ -109,6 +109,7 @@
         "not_confirmable",
         "already_confirmed",
         "not_withdrawable",
+        "receipt_version_changed",
         "confirmation_email_unchecked",
         "confirmation_request_open",
         "code_invalid",
@@ -175,6 +176,11 @@
         "no_known_target",
         "agent_must_propose"
       ]
+    },
+    "current_receipt_version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
     }
   },
   "required": ["type", "title", "status", "code", "retryable"],

@@ -51,6 +51,7 @@ class _ProblemOptional(TypedDict, total=False):
     errors: list[ProblemErrors]
     scope: str
     required_role: str
+    current_receipt_version: int
     limit: str
     reason: Literal["execution_not_succeeded", "is_undo", "type_has_no_undo", "no_known_target", "agent_must_propose"]
     rows: int

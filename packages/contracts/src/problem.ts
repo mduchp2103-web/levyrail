@@ -353,6 +353,11 @@ export const PROBLEMS = {
     title: "There is no active agency confirmation with this id",
     retryable: false,
   },
+  receipt_version_changed: {
+    status: 409,
+    title: "The receipt has a newer version than the one that was shown",
+    retryable: false,
+  },
   confirmation_email_unchecked: {
     status: 409,
     title: "The client's confirmation address is not checked yet",
@@ -445,6 +450,8 @@ export const Problem = z
     required_role: z.enum(["viewer", "approver", "admin", "owner"]).optional(),
     /** Of a `not_undoable` only, and always there: why the action cannot be undone (ADR-020 §3.4). */
     reason: z.enum(NOT_UNDOABLE_REASONS).optional(),
+    /** Of a `receipt_version_changed` only, and always there: the version now (ADR-034 §3.2). */
+    current_receipt_version: z.number().int().min(1).optional(),
   })
   .strict()
   .superRefine((p, ctx) => {
@@ -487,6 +494,13 @@ export const Problem = z
         path: ["reason"],
         message: "reason is a member of a not_undoable, and a not_undoable has one",
       });
+    if ((p.current_receipt_version !== undefined) !== (p.code === "receipt_version_changed"))
+      ctx.addIssue({
+        code: "custom",
+        path: ["current_receipt_version"],
+        message:
+          "current_receipt_version is a member of a receipt_version_changed, and it always has one",
+      });
     const def = PROBLEMS[p.code];
     if (p.type !== PROBLEM_BASE + p.code)
       ctx.addIssue({ code: "custom", path: ["type"], message: "type must match code" });
@@ -514,6 +528,7 @@ export function problem(
     rows?: number;
     required_role?: "viewer" | "approver" | "admin" | "owner";
     reason?: NotUndoableReason;
+    current_receipt_version?: number;
   } = {},
 ): Problem {
   const def = PROBLEMS[code];
