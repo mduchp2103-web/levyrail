@@ -1043,7 +1043,7 @@ back to their defaults; until the measurement is done and that is set, sign-ups 
    because the key lookup would run before the count that protects it.
 
 7. **The measurement of item 1 was made on 28/12/2026 (staging, the release `c32d993b`), and it
-   chooses variant (b) of item 2. Proposed; needs maintainer approval.** Four calls with the
+   chooses variant (b) of item 2. Accepted on 31/12/2026 by the maintainer.** Four calls with the
    diagnostic gave these results:
    - **On the direct host** the visitor is second from the right in the chain, and both header
      sources name the visitor. `LEVYRAIL_TRUSTED_PROXY_HOPS=2` counts the visitor there, as before.
@@ -1058,19 +1058,17 @@ back to their defaults; until the measurement is done and that is set, sign-ups 
      and is not considered.
    - **Variant (a) is out:** the headers do not carry the visitor on both paths.
    - **A fixed position from the right (the visitor's place on the web path) is not an option.**
-     Nothing in a request proves that it came through the web (the number of entries is no proof: a
-     caller can add its own). A caller of the direct host writes the leftmost entries itself, so with
-     enough of them the entry at that place is whatever it chose, a new bucket on every request; an
-     honest direct call has a shorter chain and would be refused. It is the case item 2 (c) refuses
-     for a bigger hops value.
+     Nothing in a request proves that it came through the web, so one position cannot be right on both
+     paths. It is the case item 2 (c) refuses for a bigger hops value.
    - **Only the trusted forwarder of item 2 (b) can say that a request came through the web.**
      `LEVYRAIL_CLIENT_ADDRESS_SOURCE` stays unset (`chain`) until that front exists, its secret is
      set on both ends, and the call with invented headers of item 5 shows that a caller cannot
      choose its own address on any path; until then the interim production exception above stays, and
      sign-ups stay closed as it says. Nothing is changed by this item itself: the API side exists
-     (item 5); the front is separate work, after approval, and which of the two fronts of item 2 (b)
-     is used is not decided here.
-     The diagnostic route stays off except during a measurement; it is used once more for the check
+     (item 5), and the front is separate work.
+   - **Where the front runs:** it is a Cloudflare Worker route on `app.levyrail.com`, and it never stands
+     behind the web's rewrite.
+   - **The diagnostic route** stays off except during a measurement; it is used once more for the check
      of item 5 with the front in place, and is removed (or left off) when the fix is in, as item 1 says.
 
 **Acceptance (C2, two tenants/visitors).** The probe answers `404` with the flag off; with it on, its
