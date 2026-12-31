@@ -1051,11 +1051,6 @@ back to their defaults; until the measurement is done and that is set, sign-ups 
      counted entry (second from the right) is the web's own proxy, so every visitor of the app
      shares its bucket, as this section's problem says. Both header sources name that proxy too, not
      the visitor. A second visitor on another network was counted as the same proxy.
-   - **An invented value** of `True-Client-IP`, sent through the web with an extra
-     `X-Forwarded-For` entry, was overwritten (the header still named the proxy), and the extra entry
-     stood further left in the chain. The same test on the direct host is not recorded here and is not
-     needed to reject (a), which already fails on the web path. `X-Real-IP` is not a source of item 5
-     and is not considered.
    - **Variant (a) is out:** the headers do not carry the visitor on both paths.
    - **A fixed position from the right (the visitor's place on the web path) is not an option.**
      Nothing in a request proves that it came through the web, so one position cannot be right on both
