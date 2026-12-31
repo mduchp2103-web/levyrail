@@ -62,7 +62,12 @@ describe("off by default", () => {
 });
 
 describe("paths", () => {
-  it.each(["/v1/me", "/public/receipts/r1"])("%s is forwarded", async (path) => {
+  it.each([
+    "/v1/me",
+    "/public/receipts/r1",
+    "/.well-known/levyrail-receipt-keys.json",
+    "/.well-known/levyrail-receipt-keys.json?v=1",
+  ])("%s is forwarded", async (path) => {
     expect((await forward(req(path), ENV, upstream)).status).toBe(200);
     expect(only().url).toBe(`https://api.example.test${path}`);
   });
@@ -78,8 +83,47 @@ describe("paths", () => {
     "/v1/%2e%2e/ready",
     "/v1/..%2fready",
     "/v1/..%5Cready",
+    // One exact path under /.well-known, as in the web's rewrites (ADR-018 §6), and nothing beside it.
+    "/.well-known/",
+    "/.well-known/security.txt",
+    "/.well-known/levyrail-receipt-keys.json/",
+    "/.well-known/levyrail-receipt-keys.json/x",
+    "/.well-known/levyrail-receipt-keys.jsonx",
+    "/.well-known/levyrail-receipt-keys%2ejson",
+    "/.well-known/Levyrail-Receipt-Keys.json",
+    "/x/.well-known/levyrail-receipt-keys.json",
   ])("%s is 404 and not forwarded", async (path) => {
     expect((await forward(req(path), ENV, upstream)).status).toBe(404);
+    expect(sent).toHaveLength(0);
+  });
+});
+
+describe("methods", () => {
+  /** Node refuses to build a request with some methods that another runtime lets in. */
+  const withMethod = (method: string, path = "/v1/me"): Request =>
+    Object.defineProperty(req(path), "method", { value: method });
+
+  it.each(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])(
+    "%s is forwarded",
+    async (method) => {
+      expect((await forward(req("/v1/me", { method }), ENV, upstream)).status).toBe(200);
+      expect(only().method).toBe(method);
+    },
+  );
+
+  it.each(["TRACE", "TRACK", "CONNECT", "PURGE", "PROPFIND", "QUERY", "patch", "", "GET "])(
+    "%j is 405 with the allowed methods, and not forwarded",
+    async (method) => {
+      const r = await forward(withMethod(method), ENV, upstream);
+      expect(r.status).toBe(405);
+      expect(r.headers.get("Allow")).toBe("GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS");
+      expect(await r.json()).toEqual({ error: { code: "method_not_allowed" } });
+      expect(sent).toHaveLength(0);
+    },
+  );
+
+  it("an unknown path stays 404 whatever the method", async () => {
+    expect((await forward(withMethod("TRACE", "/ready"), ENV, upstream)).status).toBe(404);
     expect(sent).toHaveLength(0);
   });
 });

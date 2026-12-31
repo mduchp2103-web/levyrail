@@ -1,6 +1,7 @@
-// The trusted forwarder of ADR-005 §13 item 2 (b): the front that the browser talks to for `/v1/*` and
-// `/public/*`. It names the visitor's address to the API and proves with a shared secret that it did.
-// Off by default: without both variables it answers 503 and calls nothing. Nothing here is deployed.
+// The trusted forwarder of ADR-005 §13 item 2 (b): the front that the browser talks to for `/v1/*`,
+// `/public/*` and the one receipt keys path. It names the visitor's address to the API and proves with a
+// shared secret that it did. Off by default: without both variables it answers 503 and calls nothing.
+// Nothing here is deployed.
 //
 // It must run behind an edge that sets `CF-Connecting-IP` itself and overwrites a caller's value; that
 // header is the only source of the address. It writes no log, and no answer of its own holds a value.
@@ -49,6 +50,12 @@ const NEVER_FORWARDED = [
   "upgrade",
 ];
 
+/** The methods the API serves. Any other is refused before a request with the secret is built. */
+const METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
+
+/** The one path under `/.well-known` that the web also sends to the API (render.yaml, ADR-018 §6). */
+const RECEIPT_KEYS_PATH = "/.well-known/levyrail-receipt-keys.json";
+
 /** The API's rule for the same secret (client-address.ts): 32 or more visible ASCII characters. */
 const SECRET = /^[\x21-\x7e]{32,}$/;
 
@@ -57,6 +64,11 @@ function answer(status: number, code: string): Response {
     status,
     headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
   });
+}
+function methodNotAllowed(): Response {
+  const response = answer(405, "method_not_allowed");
+  response.headers.set("Allow", METHODS.join(", "));
+  return response;
 }
 const unavailable = (): Response => answer(503, "service_unavailable");
 
@@ -83,9 +95,10 @@ function addressOf(value: string | null): string | null {
 
 /** Decided on the parsed path, so `/v1/../x` is judged as the `/x` that would be sent. */
 const isForwardedPath = (path: string): boolean =>
-  (path.startsWith("/v1/") || path.startsWith("/public/")) &&
-  // An encoded dot segment or separator could be read as another path further on.
-  !/%(2e|2f|5c)/i.test(path);
+  path === RECEIPT_KEYS_PATH ||
+  ((path.startsWith("/v1/") || path.startsWith("/public/")) &&
+    // An encoded dot segment or separator could be read as another path further on.
+    !/%(2e|2f|5c)/i.test(path));
 
 export async function forward(
   request: Request,
@@ -98,6 +111,7 @@ export async function forward(
 
   const url = new URL(request.url);
   if (!isForwardedPath(url.pathname)) return answer(404, "not_found");
+  if (!METHODS.includes(request.method)) return methodNotAllowed();
 
   const address = addressOf(request.headers.get(EDGE_ADDRESS_HEADER));
   if (address === null) return unavailable();
