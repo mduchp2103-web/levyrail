@@ -35,6 +35,8 @@ export interface ConfirmationView {
   readonly signature_status: "signed";
   readonly agency_display_name: string;
   readonly client_confirmed_version: number | null;
+  /** The site a post was published on, as signed (ADR-034 §3.2). `cms.publish_post` only. */
+  readonly target_host?: string | null;
 }
 
 export interface ConfirmationDone {
@@ -56,6 +58,9 @@ const isInstant = (v: unknown): v is string =>
   new Date(Date.parse(v)).toISOString().slice(0, 19) === v.slice(0, 19);
 const TYPE = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;
 const CHECK = /^[a-z][a-z0-9_]{0,63}$/;
+/** A public host as the signed payload writes it: lower case, a dot or more, a port at most. */
+const HOST =
+  /^(?=.{1,253}(?::|$))[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+(?::[0-9]{1,5})?$/;
 const VIEW_KEYS = [
   "type",
   "verdict",
@@ -65,12 +70,23 @@ const VIEW_KEYS = [
   "client_confirmed_version",
 ];
 
-/** `ConfirmationViewV1`, exactly; anything else is null. */
+/**
+ * `ConfirmationViewV1`, exactly; anything else is null. `target_host` may be absent (every other
+ * type, or an API older than the field) or null.
+ */
 export function readView(x: unknown): ConfirmationView | null {
-  if (!isObject(x) || !exactly(x, VIEW_KEYS)) return null;
+  if (!isObject(x)) return null;
+  if (!exactly(x, Object.hasOwn(x, "target_host") ? [...VIEW_KEYS, "target_host"] : VIEW_KEYS))
+    return null;
   const { type, verdict, checks, signature_status, agency_display_name, client_confirmed_version } =
     x;
   if (typeof type !== "string" || !TYPE.test(type)) return null;
+  const host = x["target_host"] ?? null;
+  if (
+    host !== null &&
+    (type !== "cms.publish_post" || typeof host !== "string" || !HOST.test(host))
+  )
+    return null;
   if (verdict !== "VERIFIED" || signature_status !== "signed") return null;
   if (
     typeof agency_display_name !== "string" ||

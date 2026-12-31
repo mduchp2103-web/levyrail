@@ -239,6 +239,13 @@ export function ConfirmPage({
           <dd>
             <code>{view.type}</code>
           </dd>
+          {/* R10-F5: which of the client's sites this is about. Text, never a link (ADR-034 §3.2). */}
+          {view.target_host != null && (
+            <>
+              <dt>Site</dt>
+              <dd className="confirm-host">{view.target_host}</dd>
+            </>
+          )}
           <dt>Result</dt>
           <dd>
             <Badge tone="success">Verified</Badge>
