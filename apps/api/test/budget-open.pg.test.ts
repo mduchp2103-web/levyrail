@@ -1,5 +1,5 @@
 // REAL POSTGRES: the three routes of ADR-004d (docs/api-spec-v1.md §4.4a) under role levyrail_app. Two
-// tenants, each with two agents' keys. A person with the role `owner` sees the budget blocks and the held
+// tenants, each with an agent. A person with the role `owner` sees the budget blocks and the held
 // costs, settles one and clears another; everybody else is refused and nothing changes.
 import { randomUUID } from "node:crypto";
 import {

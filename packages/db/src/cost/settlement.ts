@@ -131,12 +131,15 @@ export async function storedSettlement(
   };
 }
 
-/** Whether the hold of an operation of the session's org is reserved for a call that has not started. */
-export async function holdNotStarted(tx: Db, operationId: string): Promise<boolean> {
+/**
+ * Whether the hold of an operation of the session's org is still open. After `hold_not_pending` it is
+ * one whose call has not started, or started since that answer: in both nothing was settled.
+ */
+export async function holdStillOpen(tx: Db, operationId: string): Promise<boolean> {
   const r: unknown = await tx.execute(
     sql`select 1 from cost_reservations h
          where h.operation_id = ${operationId}::uuid and h.org_id = app_current_org_id()
-           and h.status = 'RESERVED'`,
+           and h.status IN ('RESERVED', 'PENDING')`,
   );
   return (r as { rows: unknown[] }).rows.length > 0;
 }

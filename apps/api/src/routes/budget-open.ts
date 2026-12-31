@@ -16,7 +16,7 @@ import {
   SettlementError,
   clearBudgetBlock,
   heldCosts,
-  holdNotStarted,
+  holdStillOpen,
   openBudgetBlocks,
   settleUnknown,
   storedSettlement,
@@ -170,7 +170,7 @@ export function registerBudgetOpenRoutes(app: Hono<Env>, deps: ApiDeps): void {
       // A hold whose call has not started is not settled: its cost is still to come.
       if (settled === "hold_not_pending" && stored === null) {
         const waiting = await orBusy(c, () =>
-          withOrg(deps.db, orgId, (tx) => holdNotStarted(tx, operationId)),
+          withOrg(deps.db, orgId, (tx) => holdStillOpen(tx, operationId)),
         );
         if (waiting instanceof Response) return waiting;
         if (waiting) return problemResponse(c, "execution_open");
