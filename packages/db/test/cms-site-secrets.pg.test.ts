@@ -170,14 +170,11 @@ describePg("the sealed credential of a managed site (0104, real Postgres)", () =
   });
 
   it("the erasure of an account deletes that org's sealed credentials, says how many, and leaves the other org's", async () => {
-    const person = randomUUID();
-    await admin.execute(
-      sql`insert into people (id, email) values (${person}::uuid, 'cms-a@example.com')`,
+    const [own] = await queryRows<{ person: string }>(
+      admin,
+      sql`select person_id as person from users where id = ${ten.A.user}::uuid`,
     );
-    await admin.execute(
-      sql`insert into users (id, org_id, display_name, person_id)
-          values (gen_random_uuid(), ${ten.A.org}::uuid, 'Owner', ${person}::uuid)`,
-    );
+    const person = own?.person;
     await admin.execute(
       sql`select * from set_account_lock(${ten.A.org}::uuid, 'on', 'ops', 'erasure')`,
     );

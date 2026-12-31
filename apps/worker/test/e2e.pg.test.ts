@@ -3,12 +3,13 @@
 // (#106), the verifier (#110), and wordpress-fake behind an HTTPS front. Two tenants, each with
 // its own site, credential and approver.
 import { startWordPressFake } from "@levyrail/wordpress-fake";
-import { type Db, actionAgents, cmsDrafts, cmsSites, createApiKey, users } from "@levyrail/db";
+import { type Db, actionAgents, cmsDrafts, cmsSites, createApiKey } from "@levyrail/db";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { createApp } from "../../api/src/index.js";
 import { GENERIC_NOT_FOUND } from "../../api/src/routes/actions.js";
 import { envCredentialResolver, runLoop, siteCms, wordPressFactory } from "../src/index.js";
 import { first } from "../../../packages/db/test/pglite.js";
+import { personUser } from "../../../packages/db/test/action-fixtures.js";
 import { createOrg } from "../../../packages/db/test/fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres } from "../../../packages/db/test/pg.js";
 import { startHttpsFront } from "./e2e-front.js";
@@ -74,12 +75,7 @@ describePg("LEV-003 end to end (API → approval → worker → WordPress → ve
       const agent = first(
         await pgx.admin.insert(actionAgents).values({ orgId: org, name: "writer" }).returning(),
       ).id;
-      const user = first(
-        await pgx.admin
-          .insert(users)
-          .values({ orgId: org, displayName: `Approver ${name}` })
-          .returning(),
-      ).id;
+      const user = await personUser(pgx.admin, org, `Approver ${name}`);
       const site = first(
         await pgx.admin
           .insert(cmsSites)

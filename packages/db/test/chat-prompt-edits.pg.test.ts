@@ -441,14 +441,11 @@ describePg("a sent prompt is edited once its action is decided (0103, real Postg
       await tx.execute(sql`set local session_replication_role = replica`);
       await tx.execute(sql`update jobs set status = 'done' where org_id = ${ten.A.org}::uuid`);
     });
-    const person = randomUUID();
-    await admin.execute(
-      sql`insert into people (id, email) values (${person}::uuid, ${`pe-${String(n)}@example.com`})`,
+    const [own] = await queryRows<{ person: string }>(
+      admin,
+      sql`select person_id as person from users where id = ${ten.A.user}::uuid`,
     );
-    await admin.execute(
-      sql`insert into users (id, org_id, display_name, person_id)
-          values (gen_random_uuid(), ${ten.A.org}::uuid, 'Owner', ${person}::uuid)`,
-    );
+    const person = own?.person;
     await admin.execute(
       sql`select * from set_account_lock(${ten.A.org}::uuid, 'on', 'ops', 'erasure')`,
     );

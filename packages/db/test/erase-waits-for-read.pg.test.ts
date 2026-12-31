@@ -17,9 +17,9 @@ describePg("an erasure and a verify-only read (F16-1, real Postgres)", () => {
     await pgx.close();
   });
 
+  /** The person of the org's one user. */
   const holder = async (t: Org) => {
-    const user = await w.person(t, "owner");
-    const [row] = await queryRows<{ person: string }>(pgx.admin, sql`select person_id as person from users where id = ${user}::uuid`); // prettier-ignore
+    const [row] = await queryRows<{ person: string }>(pgx.admin, sql`select person_id as person from users where id = ${t.user}::uuid`); // prettier-ignore
     return row?.person ?? "";
   };
   const lock = (t: Org) =>
