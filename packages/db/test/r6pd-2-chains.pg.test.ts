@@ -18,6 +18,14 @@ import { type Org, verificationWorld } from "./verification-fixtures.js";
 
 /** A person with a user row in `org`, who can be erased with erase_account. */
 const personOf = async (pgx: FreshPostgres, org: string) => {
+  // The fixture's own user when it has a person: a second person would share the account, and the
+  // erasure refuses that.
+  const [own] = await queryRows<{ person: string; user: string }>(
+    pgx.admin,
+    sql`select person_id::text as person, id::text as user from users
+         where org_id = ${org}::uuid and person_id is not null order by id limit 1`,
+  );
+  if (own !== undefined) return own;
   const [r] = await queryRows<{ person: string; user: string }>(
     pgx.admin,
     sql`with p as (insert into people (id, email)
