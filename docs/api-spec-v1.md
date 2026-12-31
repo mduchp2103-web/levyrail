@@ -3520,7 +3520,7 @@ an unknown one and a malformed id are the generic `404`.
 `public_id` answers again once the verification is signed again), and the org's content not erased;
 for `web.page_contains` also: its retention time has not passed (ADR-038 §2.6).
 While the org is locked by the operator nothing of it is eligible: its pages are the `404`, and after the unlock the same
-`public_id` answers again (F16-3).
+`public_id` answers again.
 Otherwise `"public": true` is `409 not_publishable`, a signature still `"pending"` included. When the database is busy (a lock or statement timeout, a serialisation failure or a
 deadlock), the answer is the retryable `503 service_unavailable` with `Retry-After: 1`, and
 nothing was written. A later

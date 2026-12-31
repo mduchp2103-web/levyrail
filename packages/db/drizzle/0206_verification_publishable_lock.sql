@@ -1,4 +1,4 @@
--- Hand-written. F16-3 (ADR-032 §3.6a): a locked org's verifications are not public. The twin of
+-- Hand-written. ADR-032 §3.6a: a locked org's verifications are not public. The twin of
 -- 0192 for receipts. `verification_publishable` is checked at publication and at every public read,
 -- so while the operator's lock stands (ADR-005 §2.4, `org_locked`, 0042) `/rv/<id>` answers as not
 -- found; on unlock it comes back under the same `public_id`, with no row written. Withdrawing asks

@@ -21,7 +21,7 @@
   public read and its data. It also amends ADR-017 §2.2 (the route's minimum role, `admin`).
 - Amended 28/12/2026 (accepted, levyrail-ops #5, 8150709470): §3.7, a refund made twice is not
   verified as one, in a verification and in an action's own check.
-- Amended 29/12/2026 (accepted, levyrail-ops #6, 8178195422 item 6): §3.6a, a locked org's
+- Amended 29/12/2026 (accepted by the maintainer, 29 and 31/12/2026): §3.6a, a locked org's
   verification pages are not public.
 - Owner of what follows:
   - **C3:** the spec, the contract, the OpenAPI, the verdict table, and the SDK, MCP and n8n
@@ -547,7 +547,7 @@ within seconds of `done`, and `GET` then carries the JWS. Lite does not wait for
   `404`. Once the verification is signed again under a current key (ADR-018a §2.5, §2.7), the
   same `public_id` answers again;
 - the org's content is not erased;
-- the org is not locked by the operator (ADR-005 §2.4; added 29/12/2026, F16-3), as for an action's
+- the org is not locked by the operator (ADR-005 §2.4; added 29/12/2026), as for an action's
   receipt. While a lock stands the page is the generic `404`; on unlock it comes back under the same
   `public_id`, and no row is written. A page withdrawn meanwhile stays withdrawn.
   The pages of checks without an account (ADR-038) belong to one organization of ours, so a lock
