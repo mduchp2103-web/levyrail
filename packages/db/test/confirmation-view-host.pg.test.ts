@@ -1,4 +1,4 @@
-// REAL POSTGRES: the site on the client's link page (R10-F5, ADR-034 §3.2 `target_host`). For a
+// REAL POSTGRES: the site on the client's link page (ADR-034 §3.2 `target_host`). For a
 // `cms.publish_post` the view gives `target.host` of the signed bytes it shows, and nothing for any
 // other type or for bytes that name no public host. Two agencies with a client org and a site each.
 import { randomBytes } from "node:crypto";

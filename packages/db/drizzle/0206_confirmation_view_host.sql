@@ -1,4 +1,4 @@
--- Hand-written. R10-F5, ADR-034 §3.2 (`target_host`): the client's link page names the site a post
+-- Hand-written. ADR-034 §3.2 (`target_host`): the client's link page names the site a post
 -- was published on. `confirmation_view` (0173) gets one more column, last: for an action whose signed
 -- type is `cms.publish_post`, `target.host` of the same signed bytes the other columns are read from,
 -- never the site's settings: a confirmed version still names the site it was signed with after that
@@ -27,7 +27,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
                  WITH ORDINALITY AS c(v, n)),
          public.confirmation_agency_name(l.org_id),
          CASE WHEN l.withdraws IS NOT NULL THEN l.version END,
-         -- 0206: the host as signed, only when it is exactly a public host; a string and nothing else
+         -- the host as signed, only when it is exactly a public host; a string and nothing else
          CASE WHEN l.kind = 'action' AND p.core ->> 'type' = 'cms.publish_post'
                AND pg_catalog.jsonb_typeof(p.core #> '{target,host}') = 'string'
                AND public.receipt_public_host(p.core #>> '{target,host}') = p.core #>> '{target,host}'

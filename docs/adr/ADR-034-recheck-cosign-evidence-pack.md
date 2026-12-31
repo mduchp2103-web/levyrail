@@ -27,8 +27,8 @@
   - **C2:** the routes (C3 writes their spec);
   - **C5/C8:** the receipt page's history and confirmation parts, and the client's link page;
   - **C13:** gates the signing, timestamp and anchoring claims, and writes no product code.
-- Proposed amendment (28/12/2026): §3.2, `target_host` on the client's link page, for
-  `cms.publish_post`. Not in force until accepted.
+- Amended (accepted by the maintainer, 31/12/2026): §3.2, `target_host` on the client's link page,
+  for `cms.publish_post`.
 - Signing amendment (§7 item 2, 25/12/2026): ADR-018's header lists `levyrail.confirmation.v1`
   and `levyrail.evidence_pack.v1`; ADR-018a §2.5 their builders, queues and stores; ADR-023 §2.1
   the confirmation leaf and §4.1 `levyrail.verification_anchor.v1` and
@@ -405,7 +405,7 @@ receipt need not be published:
   `client_confirmed_version` is set, else the current one. Either way it is `VERIFIED` and signed;
 - the agency's display name;
 - `client_confirmed_version` (step 5);
-- `target_host` (proposed 28/12/2026), for a receipt of type `cms.publish_post` only: the site the
+- `target_host` (31/12/2026), for a receipt of type `cms.publish_post` only: the site the
   post was published on, so that the client sees which of their sites the link is about.
   - It is `target.host` of the signed payload of the version shown, never read again from the site's
     settings: a site that moved later still reads as it was signed.
@@ -940,7 +940,7 @@ audience)`.
     - a link of client A never opens a receipt of client B;
     - a change of `confirmation_email` voids open requests;
     - the page shows only its allowlist;
-    - `target_host` (proposed 28/12/2026) is the signed payload's `target.host` for a
+    - `target_host` (31/12/2026) is the signed payload's `target.host` for a
       `cms.publish_post`, also after the site's address changed, and is absent for a connector's
       receipt, for a verification and for a payload that names no host;
     - a second link after a client confirmation shows `client_confirmed_version` and its click
