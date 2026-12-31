@@ -119,7 +119,10 @@ that exists nowhere:
    carries a unique key `(org_id, provider, object_id)` (C1's migration, §5). A second action naming
    the same object ends `mismatch` / `object_reused`. The read that lets an action leave `UNKNOWN`
    (§3, LEV-013 §5c) keeps the same rule, and also passes over an object that another action has
-   observed or reported and not verified yet.
+   observed or reported and not verified yet. One report does not count (R7-C16-2): the report of a
+   refund (Stripe, Shopify, WooCommerce) whose own stored check failed on that object, when the
+   provider made the object more than 60 seconds before that action's token was issued. Check 1
+   already says that such a refund is not of that action; every other report still holds the object.
 4. **Notion values.** Properties that already held the proposed values prove nothing without check
    1. Equality is exact: string with string, boolean with boolean, number with number compared as
       its canonical decimal string (no float); any other value type is `invalid_properties` at prepare.

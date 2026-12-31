@@ -107,8 +107,8 @@ async function ofThisActionOnly(
                       where s.action_id = ${actions.id} and s.org_id = ${job.orgId}
                         and p.value = ${place})`;
   // R7-C16-2: a report claims nothing once the stored check of its own action failed on this very
-  // object AND the provider made that object clearly before the action's only token was issued: the
-  // agent could not have made it. Refunds only, whose creation time never changes. The margin covers
+  // object AND the provider made that object clearly before the action's only token was issued: it
+  // is not a refund made with that token. Refunds only, whose creation time never changes. The margin covers
   // a provider clock behind ours. Any other failure, "of another payment" included, does not say who
   // made the refund, nor does a late report: those still hold the object, and a person looks.
   const made = sql`${verificationResults.evidence}->>'created_at'`;
