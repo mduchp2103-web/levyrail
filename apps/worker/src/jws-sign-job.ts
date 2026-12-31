@@ -188,8 +188,8 @@ export async function runJwsSign(
 }
 
 /**
- * A job that was claimed, not started and not taken back: its lease had already passed, so the
- * database will count a lapse for a job that never ran (F16-9). The loop logs the name only.
+ * A job that was claimed, not started and not taken back, most often because its lease had already
+ * passed; then the database will count a lapse for a job that never ran (F16-9). The loop logs the name only.
  */
 export class ReleaseRefusedError extends Error {
   override readonly name = "ReleaseRefusedError";
