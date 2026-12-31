@@ -40,7 +40,7 @@ stage, and `docker compose` builds the same files.
   carries no worker code and the worker image no API code; `tools` holds `apps/migrate` (the seed
   and the probe join it later, started with a different `dockerCommand`);
 - the run stage has no `pnpm`, and the code in it belongs to root (read-only for the user that runs
-  it); it runs as the unprivileged `node` user and starts `tsx apps/<app>/src/main.ts`;
+  it); it runs as the unprivileged `node` user and starts `node --import /app/infra/node_modules/tsx/dist/loader.mjs apps/<app>/src/main.ts` (tsx as a loader, not the `tsx` command: that parent process ends the program 60 ms after a SIGTERM, F16-51);
 - no secret and no `.env` in any layer (`.dockerignore` excludes `.env*`, `.seed`, `.backups`,
   `node_modules`, `.git`, `docs`, `tests`, `apps/web`); no development CA in the image (the compose
   file mounts it, Render never has it);

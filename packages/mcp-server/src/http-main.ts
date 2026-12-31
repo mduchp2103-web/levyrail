@@ -87,3 +87,22 @@ server.on("error", (e: NodeJS.ErrnoException) => {
 server.listen(config.port, () => {
   process.stderr.write(`levyrail-mcp-http: listening on ${String(config.port)}\n`);
 });
+
+// The image starts this file with `node`, which as the first process of a container has no
+// default action for SIGTERM: without a handler a stop would wait for the platform's SIGKILL and
+// cut requests in flight. Stop taking connections, let the requests in flight finish for a few
+// seconds, then end.
+const SHUTDOWN_GRACE_MS = 5_000;
+for (const signal of ["SIGTERM", "SIGINT"] as const) {
+  process.once(signal, () => {
+    process.stderr.write(`levyrail-mcp-http: ${signal}, closing\n`);
+    server.close(() => {
+      process.exit(0);
+    });
+    server.closeIdleConnections();
+    setTimeout(() => {
+      server.closeAllConnections();
+      process.exit(0);
+    }, SHUTDOWN_GRACE_MS).unref();
+  });
+}

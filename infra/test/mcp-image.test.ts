@@ -55,7 +55,7 @@ describe("infra/mcp/Dockerfile", () => {
     const lines = run?.lines ?? [];
     expect(lines.filter((l) => l.startsWith("USER "))).toEqual(["USER node"]);
     expect(lines.filter((l) => l.startsWith("CMD "))).toEqual([
-      'CMD ["tsx", "packages/mcp-server/src/http-main.ts"]',
+      'CMD ["node", "--import", "/app/infra/node_modules/tsx/dist/loader.mjs", "packages/mcp-server/src/http-main.ts"]',
     ]);
     expect(lines.findIndex((l) => l.startsWith("CMD "))).toBeGreaterThan(
       lines.findIndex((l) => l.startsWith("USER ")),
