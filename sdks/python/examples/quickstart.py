@@ -1,8 +1,8 @@
 """Propose an action, have a person approve it, run it, report, read the receipt.
 
 Against the mock:  pnpm exec tsx tests/contract/mock/cli.ts   (prints the URL and two keys)
-  LEVYRAIL_BASE_URL=<url> LEVYRAIL_API_KEY=<agent key> LEVYRAIL_HUMAN_KEY=<human key> \\
-    PYTHONPATH=sdks/python/src python3 sdks/python/examples/quickstart.py
+  export LEVYRAIL_BASE_URL='<url>' LEVYRAIL_API_KEY='<agent key>' LEVYRAIL_HUMAN_KEY='<human key>'
+  PYTHONPATH=sdks/python/src python3 sdks/python/examples/quickstart.py
 (the human key stands for the person who approves; in the product that is the dashboard).
 """
 

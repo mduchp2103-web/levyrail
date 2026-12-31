@@ -3,7 +3,7 @@
 Levyrail sits between an AI agent and the thing the agent wants to do. The agent **proposes** an
 action, a policy and a person decide, the agent **does it itself** with a one-time token, and
 Levyrail records what happened as one receipt. This page takes you through the whole path with
-`curl`. It is a reading guide: the contract is [`docs/api-spec-v1.md`](../api-spec-v1.md) and
+`curl`; [the same steps in Python](../../sdks/python/README.md). It is a reading guide: the contract is [`docs/api-spec-v1.md`](../api-spec-v1.md) and
 [`apps/api/openapi.json`](../../apps/api/openapi.json); where they differ, they win.
 
 > **Status.** Every route below is marked in the spec: `implemented` runs today, `planned` is
@@ -17,7 +17,9 @@ Levyrail records what happened as one receipt. This page takes you through the w
 - An **agent key** (`lr_test_…` while you try things, `lr_live_…` in production) and a **human
   key or a browser session** for the approver. Both are made in the dashboard after signing in
   with an e-mail link; the secret is shown once ([spec §6.4](../api-spec-v1.md)).
-- `curl` and a way to make a UUID for `Idempotency-Key`.
+- An account for the real API: accounts open at launch ([early access](https://levyrail.com/early-access)).
+  The contract mock below needs none.
+- `curl`, `jq` (it reads values out of an answer) and a way to make a UUID for `Idempotency-Key`.
 
 ```sh
 export LEVYRAIL_BASE_URL=https://api.levyrail.com
@@ -89,11 +91,12 @@ curl -sS "$LEVYRAIL_BASE_URL/v1/actions" \
 reserved, and its receipt says which rule decided). Money is always a **string** of micro-units
 (`"250000"` is 0.25), never a JSON number.
 
-The next steps use two values of that answer. Set them before you go on:
+The next steps use two values of that answer. Save the answer as `action.json` (add `-o action.json` to
+the call), then set them:
 
 ```sh
-export ACTION_ID=...        # action_id of the answer
-export SNAPSHOT_HASH=...    # snapshot_hash of the answer
+export ACTION_ID=$(jq -r .action_id action.json)
+export SNAPSHOT_HASH=$(jq -r .snapshot_hash action.json)
 ```
 
 Nothing about the tenant is in the body: who you are comes from the key, never from what you send.
@@ -134,8 +137,8 @@ curl -sS -X POST "$LEVYRAIL_BASE_URL/v1/actions/$ACTION_ID/execution-token" \
 The answer (`201`, or `200` with the same token on a replay) holds `execution_token` and `expires_at` (ten minutes at most). A deployment may lower that
 cap (`LEVYRAIL_EXECUTION_TOKEN_TTL_SECONDS`, 1 to 600) and never raise it; an optional body
 `{ "ttl_seconds": 1 to 600 }` asks for less, and the server gives the smaller of the two. The token is a bearer
-secret for one report: keep it out of logs. Step 5 uses it: `export TOKEN=...` (the
-`execution_token` of the answer). The amount held at proposal now starts to count as
+secret for one report: keep it out of logs. Step 5 uses it: put the call in
+`export TOKEN=$(curl ... | jq -r .execution_token)`. The amount held at proposal now starts to count as
 pending against your budget; `GET $LEVYRAIL_BASE_URL/v1/budget` shows what is left. If the token expires
 before you report, the action becomes `UNKNOWN`: Levyrail never guesses that it failed.
 
