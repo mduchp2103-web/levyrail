@@ -57,8 +57,8 @@ describePg("provider rejection, operator settlement, reconciliation (0055, real 
   });
 
   /** A `generate` operation with its hold, as the app; PENDING unless `start` is false. */
-  const gen = (k: K, o: { start?: boolean; holdMs?: number } = {}) =>
-    withOrg(app, ten[k].org, async (tx) => {
+  const gen = async (k: K, o: { start?: boolean; holdMs?: number } = {}) => {
+    const id = await withOrg(app, ten[k].org, async (tx) => {
       const [op] = await tx
         .insert(modelOperations)
         .values({
@@ -82,6 +82,15 @@ describePg("provider rejection, operator settlement, reconciliation (0055, real 
       if (o.start !== false) await startCall(tx, op?.id ?? "");
       return op?.id ?? "";
     });
+    // The call started over an hour ago: only then may a person settle it (ADR-004d §2.2).
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`update cost_events set recorded_at = recorded_at - interval '61 minutes' where operation_id = ${id}::uuid`,
+      );
+    });
+    return id;
+  };
   /** The operation of a delegated action with its hold, as the app; PENDING unless told otherwise. */
   const act = (k: K, cap = 1_000n, o: { start?: boolean } = {}) =>
     withOrg(app, ten[k].org, async (tx) => {

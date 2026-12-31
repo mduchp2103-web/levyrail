@@ -37,6 +37,7 @@ const CATALOG: Record<string, string> = {
   action_events: "reason,data",
   action_observations: "evidence",
   action_snapshots: "content",
+  budget_events: "note",
   cms_sites: "base_url=url",
   cost_alerts: "data",
   cost_events: "reason,data",
