@@ -1583,6 +1583,13 @@
       "when": 1798755541516,
       "tag": "0225_confirmation_seen_version",
       "breakpoints": true
+    },
+    {
+      "idx": 226,
+      "version": "7",
+      "when": 1798755550822,
+      "tag": "0226_confirmation_channel",
+      "breakpoints": true
     }
   ]
 }

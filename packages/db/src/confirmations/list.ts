@@ -1,6 +1,10 @@
 import { sql } from "drizzle-orm";
 import type { Db } from "../db.js";
-import type { ConfirmationParty } from "../schema.js";
+import {
+  CONFIRMATION_CHANNELS,
+  type ConfirmationChannel,
+  type ConfirmationParty,
+} from "../schema.js";
 import { compactJws } from "../sign-queue.js";
 import type { ConfirmationReceiptKind } from "./index.js";
 
@@ -17,6 +21,8 @@ export interface ListedConfirmationRow {
   readonly id: string;
   readonly receiptVersion: number;
   readonly as: ConfirmationParty;
+  /** The stored channel, the one the signature says. */
+  readonly channel: ConfirmationChannel;
   readonly withdraws: string | null;
   readonly confirmedAt: Date;
   readonly addressChangedSinceConfirmation: boolean;
@@ -54,7 +60,7 @@ export async function listConfirmations(
   const receipt = q.kind === "action" ? sql`c.action_id` : sql`c.verification_id`;
   const rows = rowsOf(
     await tx.execute(sql`
-      select c.id, c.receipt_version, c.party, c.withdraws, c.confirmed_at,
+      select c.id, c.receipt_version, c.party, c.channel, c.withdraws, c.confirmed_at,
              c.address_changed_since_confirmation as changed,
              exists (select 1 from receipt_confirmations w where w.withdraws = c.id) as withdrawn
         from receipt_confirmations c
@@ -92,12 +98,15 @@ export async function listConfirmations(
   return rows.map((r) => {
     const as = str(r["party"]);
     if (as !== "agency" && as !== "client") throw new Error(`${FN}: unexpected party`);
+    const channel = CONFIRMATION_CHANNELS.find((x) => x === r["channel"]);
+    if (channel === undefined) throw new Error(`${FN}: unexpected channel`);
     const id = str(r["id"]);
     const withdraws = r["withdraws"] === null ? null : str(r["withdraws"]);
     return {
       id,
       receiptVersion: Number(r["receipt_version"]),
       as,
+      channel,
       withdraws,
       confirmedAt: date(r["confirmed_at"]),
       addressChangedSinceConfirmation: r["changed"] === true,
