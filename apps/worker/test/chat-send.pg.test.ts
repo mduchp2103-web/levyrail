@@ -388,6 +388,7 @@ describePg("the worker sends chat deliveries (real Postgres)", () => {
       return id;
     });
     try {
+      await run(provider(() => ok(3)));
       const b = await propose("B");
       expect(await run(provider(() => ok(3)))).toMatchObject({ sent: 1, failed: 1 });
       expect(calls.map((x) => x.chatId)).toEqual([CHAT.B]);

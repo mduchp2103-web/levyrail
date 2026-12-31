@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { type Db, withOrg } from "../src/index.js";
+import { createUser } from "./fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 import { H, H2, verificationWorld } from "./verification-fixtures.js";
 
@@ -88,7 +89,8 @@ describePg("create_verification and claim_verification_job (0153, real Postgres)
     const asPerson = (u: string, k: string | null = null, idem = `k-${randomUUID()}`) =>
       create(a, { agent: null, key: k, user: u, idem });
     await expectDbError(asPerson(viewer), /insufficient_role/);
-    await expectDbError(asPerson(a.user), /not a person of this organization/);
+    const noPerson = await createUser(pgx.admin, a.org, "No person", { person: false });
+    await expectDbError(asPerson(noPerson), /not a person of this organization/);
     await expectDbError(asPerson(await person(b, "owner")), /not a person of this organization/);
     const mine = await asPerson(approver, null, "same");
     expect(await verification(mine.id)).toMatchObject({
