@@ -187,6 +187,17 @@ export async function runJwsSign(
   }
 }
 
+/**
+ * A job that was claimed, not started and not taken back: its lease had already passed, so the
+ * database will count a lapse for a job that never ran (F16-9). The loop logs the name only.
+ */
+export class ReleaseRefusedError extends Error {
+  override readonly name = "ReleaseRefusedError";
+  constructor(readonly jobId: string) {
+    super(`signing job ${jobId} was not started and could not be released`);
+  }
+}
+
 /** The longest lease the claim functions grant. */
 const MAX_LEASE_SECONDS = 600;
 
@@ -198,7 +209,7 @@ export async function runJwsSignPass<J extends ClaimedSignJob>(
   deps: { readonly db: Db; readonly signing?: SigningDeps | undefined; readonly now: () => Date },
   claim: (db: Db, limit: number, leaseSeconds: number) => Promise<J[]>,
   run: (db: Db, signing: SigningDeps, job: J, now: () => Date) => Promise<unknown>,
-  release: (db: Db, job: J, retrySeconds: number) => Promise<unknown>,
+  release: (db: Db, job: J, retrySeconds: number) => Promise<boolean>,
   leaseSeconds: number,
   batch: number,
   onError: (e: unknown) => void,
@@ -213,8 +224,9 @@ export async function runJwsSignPass<J extends ClaimedSignJob>(
     const late = i > 0 && job.leaseUntil.getTime() - deps.now().getTime() < lease * 500;
     try {
       // A job not started goes back at once: a lapse would count as a fault of its own.
-      if (late || stopped()) await release(deps.db, job, 1);
-      else await run(deps.db, signing, job, deps.now);
+      if (late || stopped()) {
+        if (!(await release(deps.db, job, 1))) onError(new ReleaseRefusedError(job.jobId));
+      } else await run(deps.db, signing, job, deps.now);
     } catch (e) {
       onError(e);
     }
