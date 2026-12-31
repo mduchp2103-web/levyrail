@@ -40,7 +40,7 @@ async function page(
   render(<ReceiptPage api={api} id={o.id ?? ACTION_A1} />);
   // The loaded receipt, not the loading state (which has the same "Receipt" heading).
   await screen.findByRole("region", { name: "Execution" });
-  return screen.queryByRole("region", { name: "Public link" });
+  return screen.queryByRole("complementary", { name: "Public link" });
 }
 const click = async (name: string) => {
   await act(async () => {

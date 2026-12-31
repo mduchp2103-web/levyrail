@@ -93,7 +93,7 @@ makes Notion pages.
 2. The answer should start with `VERIFIED` and give a verification ID. Any other verdict means the
    page is not confirmed. Do not ask the agent to make it again before you have looked in Notion.
    "Still reading" means: ask for the verification again later.
-3. Open the receipt in your dashboard: its address, then `/v/` and the verification ID. Once there is
+3. Open the receipt at your dashboard's address followed by `/v/<verification ID>`. Once there is
    a verdict you can download the evidence pack there. A public link is offered for a `VERIFIED` check
    once its receipt is signed, if your role allows it.
 
