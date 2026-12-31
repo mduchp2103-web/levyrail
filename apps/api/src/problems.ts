@@ -15,6 +15,8 @@ export interface ProblemExtra {
   rows?: number;
   /** Of an `insufficient_role` only (ADR-017 §2.2). */
   required_role?: "viewer" | "approver" | "admin" | "owner";
+  /** Of a `receipt_version_changed` only, and always there (ADR-034 §3.2). */
+  current_receipt_version?: number;
 }
 
 /**

@@ -268,6 +268,7 @@ A role just below each minimum gets `403 insufficient_role` (test 11).
 | `{ "as": "agency" }`, or a request while the client has no active confirmation, on a receipt that is not `VERIFIED` and signed                        | `409 not_confirmable`                      |
 | `{ "as": "agency" }` while an agency confirmation of the receipt is active                                                                            | `409 already_confirmed`                    |
 | `withdraws` names no active agency confirmation of this receipt                                                                                       | `409 not_withdrawable`                     |
+| `{ "as": "agency", "receipt_version": <n> }` when the receipt's current version is not `n` (amended 31/12/2026)                                       | `409 receipt_version_changed`              |
 | `{ "as": "agency" }` for a version confirmed ten times, or in a client org with 1,000 agency confirmations, in the last 24 hours (amended 28/12/2026) | `429 rate_limited`                         |
 | A request while the client org has no checked address                                                                                                 | `409 confirmation_email_unchecked`         |
 | A request while one is open for the receipt                                                                                                           | `409 confirmation_request_open`            |

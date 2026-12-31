@@ -958,7 +958,7 @@ const DEFS: readonly Def[] = [
     errors: {
       "404": "not_found (generic body: another org's receipt, or no such id)",
       "409":
-        "not_confirmable (confirming a receipt that is not VERIFIED and signed; never a withdrawal), already_confirmed (an agency confirmation is active) or not_withdrawable (withdraws names no active agency confirmation of this receipt)",
+        "not_confirmable (confirming a receipt that is not VERIFIED and signed; never a withdrawal), already_confirmed (an agency confirmation is active), not_withdrawable (withdraws names no active agency confirmation of this receipt) or receipt_version_changed (receipt_version is not the current one, which current_receipt_version gives; show it and ask again)",
     },
   },
   {
@@ -1015,7 +1015,7 @@ const DEFS: readonly Def[] = [
     errors: {
       "404": "not_found (generic body: another org's receipt, or no such id)",
       "409":
-        "not_confirmable (confirming a receipt that is not VERIFIED and signed; never a withdrawal), already_confirmed (an agency confirmation is active) or not_withdrawable (withdraws names no active agency confirmation of this receipt)",
+        "not_confirmable (confirming a receipt that is not VERIFIED and signed; never a withdrawal), already_confirmed (an agency confirmation is active), not_withdrawable (withdraws names no active agency confirmation of this receipt) or receipt_version_changed (receipt_version is not the current one, which current_receipt_version gives; show it and ask again)",
     },
   },
   {
