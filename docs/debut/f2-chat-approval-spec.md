@@ -55,9 +55,10 @@ revoked_at)` and shows the handle in the dashboard; the person **confirms it the
    and only then does it go `live`. The user also gets an e-mail "a Telegram account was linked".
    The code is burnt at step 4, not before.
 5. One live identity per `(provider, external_id)` in the whole system (one chat account decides
-   for one org only) and one per `(user, provider)`. A person revokes it in the dashboard; `/unlink` in the
-   private Telegram chat revokes every pending or live identity of the sending account, always
-   answered in the same words (accepted by the maintainer, 31/12/2026). An identity is also dead when its user row is deleted or the org is deleted. Agent keys have no
+   for one org only) and one per `(user, provider)`. A person revokes it in the dashboard;
+   `/unlink` in the private Telegram chat revokes every pending or live identity of the sending
+   account, always answered in the same words (accepted by the maintainer, 31/12/2026). An
+   identity is also dead when its user row is deleted or the org is deleted. Agent keys have no
    user and can neither link nor revoke.
 
 A press from an external id with no live identity is answered in the chat ("link your account in
