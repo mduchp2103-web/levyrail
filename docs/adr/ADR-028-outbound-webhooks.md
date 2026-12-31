@@ -298,9 +298,8 @@ The delivery log is `outbox_deliveries`: one append-only row per state, the row 
     two concurrent claims cannot both pass at 19. The filter is in the scan's `WHERE`, **before**
     `LIMIT`, so one org's backlog cannot fill the whole page and starve the others;
   - orders round robin across orgs: each org's first due delivery, then each one's second, and so
-    on; among the orgs, the one served least recently first; due time inside one org (amended
-    28/12, R7-4: in due order alone, one org's earlier backlog filled every batch; needs maintainer
-    approval).
+    on; among the orgs, the one served least recently first; due time inside one org (accepted
+    by the maintainer, 31/12/2026: in due order alone, one org's earlier backlog filled every batch).
 - **Sending.** After the claim commits, and not before (rule 5), the worker reads the event and the
   secret and calls the bounded sender (§2.5a). **Once a status line has arrived, the status alone
   decides**; the body is read up to 64 KiB and dropped, so a `2xx` with a large or cut body is still
