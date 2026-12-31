@@ -19,6 +19,13 @@ overrides:
   "cross-spawn@<7.1.1": "^7.1.1"
   "hono@<4.13.26": "4.13.26"
 
+# A release younger than one day (1440 minutes) is not chosen when a dependency is resolved or
+# updated, so a version that is pulled back or found malicious within a day does not reach the
+# lockfile. `pnpm install --frozen-lockfile` (CI, deploy) resolves nothing and is not affected.
+# If only a younger release matches (an urgent security fix), resolution fails: name that package
+# in `minimumReleaseAgeExclude` for the time it takes.
+minimumReleaseAge: 1440
+
 # The Claude Agent SDK ships the Claude Code CLI as one binary package per platform (about 310 MB
 # each). `packages/claude-agent-sdk` needs only its types, so none of them is installed.
 ignoredOptionalDependencies:
