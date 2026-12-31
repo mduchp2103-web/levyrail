@@ -103,6 +103,8 @@
         "wallet_limit_exceeded",
         "version_conflict",
         "policy_version_conflict",
+        "cost_already_settled",
+        "execution_open",
         "export_too_large",
         "pack_too_large",
         "not_agency_member",

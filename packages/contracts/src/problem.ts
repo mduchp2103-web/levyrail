@@ -318,6 +318,18 @@ export const PROBLEMS = {
     title: "The organization's policy changed since it was read",
     retryable: false,
   },
+  // ADR-004d §2.2 (spec §4.4a): the owner's two decisions about a held cost. Neither is retryable as
+  // it was sent: read `GET /v1/budget/open` again.
+  cost_already_settled: {
+    status: 409,
+    title: "The cost was already settled another way",
+    retryable: false,
+  },
+  execution_open: {
+    status: 409,
+    title: "The execution is still open, so its cost can still be reported",
+    retryable: false,
+  },
   // ADR-027 §2.7: the month is over 50 000 rows or 32 MiB; the problem has `rows`. Nothing is sent
   // or recorded. Not retryable: the same month fails the same way.
   export_too_large: {
