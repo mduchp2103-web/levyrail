@@ -38,6 +38,7 @@ import { requestClientIp } from "../auth/request-address.js";
 import { problemResponse } from "../problems.js";
 import { registrableDomain } from "../public-check-site.js";
 import { readBounded } from "./actions.js";
+import { errorClassName } from "../error-class-name.js";
 
 /** The Turnstile `action` the web widget of the form sets (a token for another action is refused). */
 export const PUBLIC_CHECK_HUMAN_CHECK_ACTION = "public_check";
@@ -293,7 +294,7 @@ export function registerPublicCheckRoutes(app: Hono<Env>, deps: PublicChecksDeps
       try {
         return await publicCheckResult(deps.db, publicId, secretSha256);
       } catch (e) {
-        deps.logger?.error(`public check: the read failed (${e instanceof Error ? e.name : "?"})`);
+        deps.logger?.error(`public check: the read failed (${errorClassName(e, "?")})`);
         return "failed";
       }
     };
@@ -326,9 +327,7 @@ export function registerPublicCheckRoutes(app: Hono<Env>, deps: PublicChecksDeps
         return unavailable(secondsToMidnight(clock()));
       }
       // The class only: the driver's text could carry the address or the text.
-      deps.logger?.error(
-        `public check: the database refused (${e instanceof Error ? e.name : "?"})`,
-      );
+      deps.logger?.error(`public check: the database refused (${errorClassName(e, "?")})`);
       // A commit whose answer was lost leaves a check nobody could withdraw: one read (hard rule 5
       // holds, it is a read) tells whether the row is there; if so the normal answer follows.
       // A read that fails is not a row that is absent: it is tried again briefly. What remains (the
@@ -420,7 +419,7 @@ export function registerPublicCheckRoutes(app: Hono<Env>, deps: PublicChecksDeps
       try {
         stored = await publicCheckResult(deps.db, publicId, secretSha256);
       } catch (e) {
-        deps.logger?.error(`public check: the read failed (${e instanceof Error ? e.name : "?"})`);
+        deps.logger?.error(`public check: the read failed (${errorClassName(e, "?")})`);
         return unavailable(30);
       }
       if (stored === null) return notFound(c);
@@ -440,9 +439,7 @@ export function registerPublicCheckRoutes(app: Hono<Env>, deps: PublicChecksDeps
       try {
         done = await withdrawPublicCheck(deps.db, publicId, secretSha256);
       } catch (e) {
-        deps.logger?.error(
-          `public check: the withdrawal failed (${e instanceof Error ? e.name : "?"})`,
-        );
+        deps.logger?.error(`public check: the withdrawal failed (${errorClassName(e, "?")})`);
         return unavailable(30);
       }
       return done ? answer(new Response(null, { status: 204 })) : notFound(c);

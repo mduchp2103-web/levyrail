@@ -11,6 +11,7 @@ import type { Hono } from "hono";
 import type { Env } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
 import { sendProblem } from "../problems.js";
+import { errorClassName } from "../error-class-name.js";
 
 const PUBLIC_CACHE = { "Cache-Control": "public, max-age=300" } as const;
 const NO_STORE = { "Cache-Control": "no-store" } as const;
@@ -36,7 +37,7 @@ export function registerReceiptKeysRoute(app: Hono<Env>, deps: ApiDeps): void {
       return c.json(body.data, 200, PUBLIC_CACHE);
     } catch (e) {
       // The class only: the driver's message names the query and its parameters (the issuer).
-      deps.logger?.error(`receipt keys: the read failed (${e instanceof Error ? e.name : "?"})`);
+      deps.logger?.error(`receipt keys: the read failed (${errorClassName(e, "?")})`);
       return sendProblem(problem("internal"), NO_STORE);
     }
   });

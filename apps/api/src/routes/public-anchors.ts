@@ -18,6 +18,7 @@ import type { Env } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse, sendProblem } from "../problems.js";
 import { notFound } from "./actions.js";
+import { errorClassName } from "../error-class-name.js";
 
 /** One chain's record of a day, as the database function returns it (jsonb of `anchor_records`). */
 export interface PublicAnchorChain {
@@ -107,7 +108,7 @@ export function registerPublicAnchorsRoutes(app: Hono<Env>, deps: ApiDeps): void
 
   const failed = (what: string, e: unknown): Response => {
     // The class only: the driver's message names the query and its parameters.
-    deps.logger?.error(`public anchors: ${what} (${e instanceof Error ? e.name : "?"})`);
+    deps.logger?.error(`public anchors: ${what} (${errorClassName(e, "?")})`);
     return sendProblem(problem("internal"), NO_STORE);
   };
 
