@@ -1,7 +1,6 @@
 -- Hand-written. F13-17 (f2 spec §2 step 3): the hourly count of wrong link codes over all accounts is
--- kept per provider, at most 20,000 instead of 200 for all providers together, so that a few dozen
--- accounts cannot pause linking for everyone, and wrong codes on one provider never pause the other.
--- The count per account stays at 5. A code has 50 bits, so guessing stays out of reach at this rate.
+-- kept per provider, at most 20,000 for each instead of 200 for all providers together: linking on one
+-- provider does not depend on the other. The count per account stays at 5.
 -- The scope `global` stays for the rows written before and for a provider that is not known: its codes
 -- are `invalid`, counted there, as before.
 -- A count has no reader once its hour is over, and nothing deleted it: now each wrong code, which adds

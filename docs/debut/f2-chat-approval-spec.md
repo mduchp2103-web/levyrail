@@ -45,8 +45,9 @@ bind an attacker's chat account.
    the destination. Nothing but the code comes from the text. The code links only when its org has
    a live installation of that workspace (§6). The bot sends no reply: no token is read before the
    code names the org, and the person confirms in the dashboard anyway (step 4).
-3. Guessing is limited: at most 5 wrong codes per external id per hour and 200 per hour for the
-   whole system, then the bot answers nothing. The provider's identity (`telegram_user_id`, or
+3. Guessing is limited: at most 5 wrong codes per external id per hour, and 20,000 per hour for
+   all accounts of one provider together, then the bot answers nothing (accepted by the maintainer,
+   31/12/2026; before, 200 for the whole system). The provider's identity (`telegram_user_id`, or
    Slack `team_id` + `user_id`) comes from the provider's update, never from the message text.
 4. A valid code creates a **pending** identity
    `chat_identities (org_id, user_id, provider, external_id, destination, state, linked_at,
@@ -54,14 +55,10 @@ revoked_at)` and shows the handle in the dashboard; the person **confirms it the
    and only then does it go `live`. The user also gets an e-mail "a Telegram account was linked".
    The code is burnt at step 4, not before.
 5. One live identity per `(provider, external_id)` in the whole system (one chat account decides
-   for one org only) and one per `(user, provider)`. A person revokes it in the dashboard. An
-   identity is also dead when its user row is deleted or the org is deleted. Agent keys have no
+   for one org only) and one per `(user, provider)`. A person revokes it in the dashboard; `/unlink` in the
+   private Telegram chat revokes every pending or live identity of the sending account, always
+   answered in the same words (accepted by the maintainer, 31/12/2026). An identity is also dead when its user row is deleted or the org is deleted. Agent keys have no
    user and can neither link nor revoke.
-
-Proposed, needs maintainer approval: the hourly count of wrong codes over all accounts (step 3) is
-kept per provider, at most 20,000 for each instead of 200 for all together, and `/unlink` in the
-private Telegram chat revokes every pending or live identity of the sending account (step 5), always
-answered in the same words.
 
 A press from an external id with no live identity is answered in the chat ("link your account in
 the dashboard") and writes nothing (§4 step 2 on the audit).
