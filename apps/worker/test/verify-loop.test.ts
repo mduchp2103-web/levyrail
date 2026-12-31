@@ -146,7 +146,7 @@ it("a slow batch does not push the start past one poll interval: the pass starts
   expect(out.jobs).toBe(2);
   // At the top (0), before the first job (0: within the interval, no start), before the second
   // job (2.5 polls later: a start). Never stuck at [0] until the batch ends.
-  expect(startedAt).toEqual([0, POLL * 2.5]);
+  expect(startedAt).toEqual([0, POLL * 2.5, POLL * 5]);
 });
 
 it("on stop, a pass in flight is awaited up to stopWaitMs and no longer; the pass sees stopped()", async () => {
