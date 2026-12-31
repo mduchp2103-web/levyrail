@@ -7,6 +7,7 @@ import {
   revokeConnectorAccount,
   withOrg,
 } from "../src/index.js";
+import { connectFlow } from "./connector-flow-fixtures.js";
 import { type DelegatedTenant, delegatedTenant } from "./delegated-fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres } from "./pg.js";
 
@@ -24,6 +25,7 @@ describePg("connectorAccountForTeam (real Postgres)", () => {
   let b: DelegatedTenant;
   const bind = async (t: DelegatedTenant, host: string, objectIds: readonly string[]) => {
     const r = await connectConnectorBinding(pgx.app, t.org, {
+      stateHash: await connectFlow(pgx, t.org, t.user, "teams"),
       id: crypto.randomUUID(),
       userId: t.user,
       provider: "teams",

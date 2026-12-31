@@ -17,6 +17,7 @@ import {
   delegatedTenant,
   startDelegated,
 } from "../../../packages/db/test/delegated-fixtures.js";
+import { connectFlow } from "../../../packages/db/test/connector-flow-fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres } from "../../../packages/db/test/pg.js";
 import { connectorReadPort } from "../src/verify/connector-read.js";
 import { readAccountOf } from "../src/verify/read-account.js";
@@ -91,8 +92,9 @@ describePg("connector_read port, Teams (real Postgres)", () => {
     },
     action_id: s.action,
   });
-  const bind = (t: DelegatedTenant, tenant: string, teams: string[]) =>
+  const bind = async (t: DelegatedTenant, tenant: string, teams: string[]) =>
     connectConnectorBinding(pgx.app, t.org, {
+      stateHash: await connectFlow(pgx, t.org, t.user, "teams"),
       id: crypto.randomUUID(),
       userId: t.user,
       provider: "teams",

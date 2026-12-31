@@ -1443,6 +1443,13 @@
       "when": 1798494262910,
       "tag": "0205_wallet_lock_order",
       "breakpoints": true
+    },
+    {
+      "idx": 206,
+      "version": "7",
+      "when": 1798534123346,
+      "tag": "0206_f10_1_connector_binding_flow",
+      "breakpoints": true
     }
   ]
 }

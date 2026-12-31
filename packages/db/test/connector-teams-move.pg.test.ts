@@ -7,6 +7,7 @@
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { type Db, connectConnectorBinding, revokeConnectorAccount, withOrg } from "../src/index.js";
+import { connectFlow } from "./connector-flow-fixtures.js";
 import { type DelegatedTenant, delegatedTenant } from "./delegated-fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 
@@ -39,8 +40,9 @@ describePg("connector bindings: the Teams and Discord move (0141, real Postgres)
       out.push(await delegatedTenant(pgx, `Mv${"ABCD"[i]}${k}`, 1_000_000n));
     return out as Four;
   };
-  const bind = (t: DelegatedTenant, host: string, objectIds: readonly string[]) =>
+  const bind = async (t: DelegatedTenant, host: string, objectIds: readonly string[]) =>
     connectConnectorBinding(app, t.org, {
+      stateHash: await connectFlow(pgx, t.org, t.user, "teams"),
       id: crypto.randomUUID(),
       userId: t.user,
       provider: "teams",
@@ -205,12 +207,13 @@ describePg("connector bindings: the Teams and Discord move (0141, real Postgres)
   it("a teams bind runs only in READ COMMITTED, and nothing is written otherwise", async () => {
     const [a, b] = await tenants(2);
     await live(a, TENANT(1), [TEAM(1)]);
+    const flow = await connectFlow(pgx, b.org, b.user, "teams");
     await expectDbError(
       app.transaction(
         async (tx) => {
           await tx.execute(sql`select set_config('app.org_id', ${b.org}, true)`);
           await tx.execute(
-            sql`select connect_connector_binding(gen_random_uuid(), ${b.user}::uuid, 'teams', 'Bot',
+            sql`select connect_connector_binding(${flow}, gen_random_uuid(), ${b.user}::uuid, 'teams', 'Bot',
                 ${TENANT(1)}, array[${TEAM(1)}]::text[])`,
           );
         },
@@ -235,11 +238,12 @@ describePg("connector bindings: the Teams and Discord move (0141, real Postgres)
     const cMoved = new Promise<void>((r) => {
       moved = r;
     });
+    const cFlow = await connectFlow(pgx, c.org, c.user, "teams");
     const cTx = app.transaction(async (tx) => {
       await tx.execute(sql`select set_config('app.org_id', ${c.org}, true)`);
       const [r] = await queryRows<{ id: string | null; flag: string }>(
         tx,
-        sql`select (connect_connector_binding(gen_random_uuid(), ${c.user}::uuid, 'teams', 'Bot',
+        sql`select (connect_connector_binding(${cFlow}, gen_random_uuid(), ${c.user}::uuid, 'teams', 'Bot',
               ${TENANT(1)}, array[${TEAM(1)}, ${TEAM(2)}]::text[])).id as id,
               current_setting('levyrail.connector_move', true) as flag`,
       );
@@ -274,8 +278,9 @@ describePg("connector bindings: the Teams and Discord move (0141, real Postgres)
     expect(await events(c)).toHaveLength(1);
   });
 
-  const guild = (t: DelegatedTenant, host: string) =>
+  const guild = async (t: DelegatedTenant, host: string) =>
     connectConnectorBinding(app, t.org, {
+      stateHash: await connectFlow(pgx, t.org, t.user, "discord"),
       id: crypto.randomUUID(),
       userId: t.user,
       provider: "discord",
@@ -324,11 +329,12 @@ describePg("connector bindings: the Teams and Discord move (0141, real Postgres)
     const aHeld = new Promise<void>((r) => {
       held = r;
     });
+    const aFlow = await connectFlow(pgx, a.org, a.user, "discord");
     const aTx = app.transaction(async (tx) => {
       await tx.execute(sql`select set_config('app.org_id', ${a.org}, true)`);
       const [r] = await queryRows<{ id: string }>(
         tx,
-        sql`select (connect_connector_binding(gen_random_uuid(), ${a.user}::uuid, 'discord', 'Bot',
+        sql`select (connect_connector_binding(${aFlow}, gen_random_uuid(), ${a.user}::uuid, 'discord', 'Bot',
               ${GUILD(1)}, null)).id as id`,
       );
       held();
@@ -363,10 +369,14 @@ describePg("connector bindings: the Teams and Discord move (0141, real Postgres)
       const first = new Promise<void>((r) => {
         held = r;
       });
+      const [flow1, flow2] = [
+        await connectFlow(pgx, a.org, a.user, provider),
+        await connectFlow(pgx, a.org, a.user, provider),
+      ];
       const tx = app.transaction(async (t) => {
         await t.execute(sql`select set_config('app.org_id', ${a.org}, true)`);
         await t.execute(
-          sql`select connect_connector_binding(gen_random_uuid(), ${a.user}::uuid, ${provider}, 'Bot',
+          sql`select connect_connector_binding(${flow1}, gen_random_uuid(), ${a.user}::uuid, ${provider}, 'Bot',
                 ${host}, ${ids === null ? sql`null` : sql`array[${ids[0]}]`}::text[])`,
         );
         held();
@@ -374,6 +384,7 @@ describePg("connector bindings: the Teams and Discord move (0141, real Postgres)
       });
       await first;
       const second = connectConnectorBinding(app, a.org, {
+        stateHash: flow2,
         id: crypto.randomUUID(),
         userId: a.user,
         provider,

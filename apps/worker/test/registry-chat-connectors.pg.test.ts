@@ -36,6 +36,7 @@ import {
   hex,
   tenant,
 } from "../../../packages/db/test/action-fixtures.js";
+import { connectFlow } from "../../../packages/db/test/connector-flow-fixtures.js";
 import { createOrg } from "../../../packages/db/test/fixtures.js";
 import {
   type FreshPostgres,
@@ -120,6 +121,7 @@ describePg("verify job of a delegated Discord or Teams message: no binding (real
       createdByUserId: ten.A.user,
     });
     await connectConnectorBinding(pgx.app, ten.A.org, {
+      stateHash: await connectFlow(pgx, ten.A.org, ten.A.user, "teams"),
       id: crypto.randomUUID(),
       userId: ten.A.user,
       provider: "teams",
