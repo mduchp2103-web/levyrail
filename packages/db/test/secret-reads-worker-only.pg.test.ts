@@ -21,8 +21,8 @@ describePg("the stored secrets are the worker's (real Postgres)", () => {
       const org = await createOrg(pgx.admin, name);
       const t = await withOrg(pgx.app, org, (tx) => tenant(tx, name, 1, org));
       await withOrg(pgx.app, org, (tx) =>
-        tx.execute(sql`select connect_connector_account(gen_random_uuid(), ${t.user}::uuid, 'notion', ${name},
-          ${`${name}.notion.test`}, ${`key-${name}`}, decode(repeat('01', 12), 'hex'), decode(repeat('0a', 20), 'hex'))`),
+        tx.execute(sql`select connect_connector_account(gen_random_uuid(), ${t.user}::uuid, 'shopify', ${name},
+          ${`${name.toLowerCase()}-shop.myshopify.com`}, ${`key-${name.toLowerCase()}`}, decode(repeat('01', 12), 'hex'), decode(repeat('0a', 20), 'hex'))`),
       );
       orgs.push(org);
     }
@@ -36,11 +36,11 @@ describePg("the stored secrets are the worker's (real Postgres)", () => {
       const as = (f: Parameters<typeof withOrg<unknown>>[2]) => withOrg(pgx.app, org, f);
       const site = crypto.randomUUID();
       await expectDbError(
-        as((tx) => connectorSecretFor(tx, "notion")),
+        as((tx) => connectorSecretFor(tx, "shopify")),
         /permission denied/,
       );
       await expectDbError(
-        as((tx) => connectorSecretFor(tx, "notion", "x.test")),
+        as((tx) => connectorSecretFor(tx, "shopify", "x.test")),
         /permission denied/,
       );
       await expectDbError(
@@ -58,10 +58,13 @@ describePg("the stored secrets are the worker's (real Postgres)", () => {
     const key = async (org: string) =>
       (
         await withOrg(pgx.worker, org, (tx) =>
-          queryRows<{ key_id: string }>(tx, sql`select key_id from connector_secret_for('notion')`),
+          queryRows<{ key_id: string }>(
+            tx,
+            sql`select key_id from connector_secret_for('shopify')`,
+          ),
         )
       ).map((r) => r.key_id);
-    expect([await key(orgs[0] ?? ""), await key(orgs[1] ?? "")]).toEqual([["key-Sa"], ["key-Sb"]]);
+    expect([await key(orgs[0] ?? ""), await key(orgs[1] ?? "")]).toEqual([["key-sa"], ["key-sb"]]);
     expect(
       await withOrg(pgx.worker, orgs[0] ?? "", (tx) => slackInstallationSecretFor(tx)),
     ).toBeNull();
