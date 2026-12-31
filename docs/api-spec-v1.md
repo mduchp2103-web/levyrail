@@ -316,9 +316,9 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/actions/{id}/result`                      | agent   | `actions:write`                                     | `implemented` | C1 · ADR-007 §2.5 (§4.3)                  |
 | `POST /v1/actions/{id}/resolution`                  | human   | `approvals:decide`                                  | `implemented` | C1 · ADR-007 §2.4 (§4.7)                  |
 | `GET /v1/budget`                                    | any     | `actions:read`                                      | `implemented` | C3 · ADR-007 §2.7 (§4.4)                  |
-| `GET /v1/budget/open`                               | session | role `owner`                                        | `implemented` | C15 · ADR-004d (§4.4a)                    |
-| `POST /v1/budget/held/{operation_id}/settle`        | session | role `owner`                                        | `implemented` | C15 · ADR-004d (§4.4a)                    |
-| `POST /v1/budget/blocks/{block_id}/clear`           | session | role `owner`                                        | `implemented` | C15 · ADR-004d (§4.4a)                    |
+| `GET /v1/budget/open`                               | session | role `owner`                                        | `implemented` | ADR-004d (§4.4a)                          |
+| `POST /v1/budget/held/{operation_id}/settle`        | session | role `owner`                                        | `implemented` | ADR-004d (§4.4a)                          |
+| `POST /v1/budget/blocks/{block_id}/clear`           | session | role `owner`                                        | `implemented` | ADR-004d (§4.4a)                          |
 | `GET /v1/policy`                                    | any     | `actions:read`                                      | `implemented` | C1 · ADR-008 (§4.5)                       |
 | `POST /v1/policy/versions`                          | human   | `policies:write`                                    | `implemented` | C1 · ADR-008 §2.1 (§4.5)                  |
 | `PUT /v1/policy`                                    | human   | `policies:write`                                    | `implemented` | C1 · ADR-026 §2.5 (§4.5b)                 |
@@ -967,7 +967,7 @@ an admin gets `403 insufficient_role`, and another org's id is the generic `404`
   `block_id`, `currency`, `sandbox`, `since`, `reason`, and the `operation_id` and `action_id` that caused
   it (null for none, or for a block older than this record). `held` is the page, oldest first:
   `operation_id`, `action_id` and `action_type` (null for a generation step), `currency`, `sandbox`,
-  `held_micros` (**an estimate, never a cost**), `metered_micros` (what was reported so far; null when
+  `held_micros` (**an estimate, never a cost**), `metered` (`{ "amount_micros", "currency" }`, what was reported so far; null when
   nothing was, which is not `0`), `since`, and
   `reason`: `no_cost_reported` or `usage_held_elsewhere`. An action whose execution is open is not in it,
   nor a generation step within one hour of its call.

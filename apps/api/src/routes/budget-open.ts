@@ -16,18 +16,20 @@ import {
   SettlementError,
   clearBudgetBlock,
   heldCosts,
+  holdNotStarted,
   openBudgetBlocks,
   settleUnknown,
   storedSettlement,
   withOrg,
 } from "@levyrail/db";
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import { z } from "zod";
 import type { Env } from "../auth.js";
 import { requireRole } from "../auth/member-role.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import { notFound, parseBody } from "./actions.js";
+import { busyAnswer, databaseBusy } from "./database-busy.js";
 import { signedInPerson } from "./person-session.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -67,6 +69,16 @@ const REFUSED: Partial<Record<SettlementError["code"], ProblemCode>> = {
   hold_not_pending: "cost_already_settled",
 };
 
+/** What `run` gives, or the retryable `503` of a busy database: its one transaction wrote nothing. */
+async function orBusy<T>(c: Context<Env>, run: () => Promise<T>): Promise<T | Response> {
+  try {
+    return await run();
+  } catch (e) {
+    if (databaseBusy(e)) return busyAnswer(c);
+    throw e;
+  }
+}
+
 export function registerBudgetOpenRoutes(app: Hono<Env>, deps: ApiDeps): void {
   app.get("/v1/budget/open", async (c) => {
     const state = await signedInPerson(c, deps, { csrf: false });
@@ -84,11 +96,15 @@ export function registerBudgetOpenRoutes(app: Hono<Env>, deps: ApiDeps): void {
     if (after === null)
       return problemResponse(c, "validation_failed", { detail: "invalid cursor" });
     const limit = q.data.limit === undefined ? DEFAULT_LIMIT : Number(q.data.limit);
-    const { blocks, held } = await withOrg(deps.db, state.session.orgId, async (tx) => ({
-      blocks: await openBudgetBlocks(tx),
-      // One more than asked says whether another page exists.
-      held: await heldCosts(tx, { limit: limit + 1, after }),
-    }));
+    const read = await orBusy(c, () =>
+      withOrg(deps.db, state.session.orgId, async (tx) => ({
+        blocks: await openBudgetBlocks(tx),
+        // One more than asked says whether another page exists.
+        held: await heldCosts(tx, { limit: limit + 1, after }),
+      })),
+    );
+    if (read instanceof Response) return read;
+    const { blocks, held } = read;
     const page = held.slice(0, limit);
     const last = page.at(-1);
     const body: OpenBudget = OpenBudget.parse({
@@ -108,7 +124,10 @@ export function registerBudgetOpenRoutes(app: Hono<Env>, deps: ApiDeps): void {
         currency: h.currency,
         sandbox: h.sandbox,
         held_micros: h.heldMicros.toString(),
-        metered_micros: h.meteredMicros?.toString() ?? null,
+        metered:
+          h.meteredMicros === null
+            ? null
+            : { amount_micros: h.meteredMicros.toString(), currency: h.currency },
         since: new Date(h.since).toISOString(),
         reason: h.reason,
       })),
@@ -134,6 +153,7 @@ export function registerBudgetOpenRoutes(app: Hono<Env>, deps: ApiDeps): void {
         settleUnknown(tx, { operationId, userId, decision, note: normalizeText(body.note) }),
       );
     } catch (e) {
+      if (databaseBusy(e)) return busyAnswer(c);
       if (!(e instanceof SettlementError)) throw e;
       settled = e.code;
     }
@@ -143,9 +163,18 @@ export function registerBudgetOpenRoutes(app: Hono<Env>, deps: ApiDeps): void {
     // Settled before: the same decision is the stored answer, anything else is `409`.
     const stored =
       settled === null || settled === "hold_not_pending"
-        ? await withOrg(deps.db, orgId, (tx) => storedSettlement(tx, operationId))
+        ? await orBusy(c, () => withOrg(deps.db, orgId, (tx) => storedSettlement(tx, operationId)))
         : null;
+    if (stored instanceof Response) return stored;
     if (stored?.decision !== decision) {
+      // A hold whose call has not started is not settled: its cost is still to come.
+      if (settled === "hold_not_pending" && stored === null) {
+        const waiting = await orBusy(c, () =>
+          withOrg(deps.db, orgId, (tx) => holdNotStarted(tx, operationId)),
+        );
+        if (waiting instanceof Response) return waiting;
+        if (waiting) return problemResponse(c, "execution_open");
+      }
       const code = settled === null ? undefined : REFUSED[settled];
       if (code === undefined) throw new Error(`budget settle: ${settled ?? "no stored decision"}`);
       return problemResponse(c, code);
@@ -158,7 +187,7 @@ export function registerBudgetOpenRoutes(app: Hono<Env>, deps: ApiDeps): void {
       decided_at: stored.decidedAt.toISOString(),
       decided_by_user_id: stored.decidedByUserId,
     });
-    return c.json(res, 200);
+    return c.json(res, 200, { "Cache-Control": "no-store" });
   });
 
   app.post("/v1/budget/blocks/:block_id/clear", async (c) => {
@@ -182,8 +211,9 @@ export function registerBudgetOpenRoutes(app: Hono<Env>, deps: ApiDeps): void {
         cleared_by_user_id: cleared.clearedByUserId,
         budget_open: cleared.budgetOpen,
       });
-      return c.json(res, 200);
+      return c.json(res, 200, { "Cache-Control": "no-store" });
     } catch (e) {
+      if (databaseBusy(e)) return busyAnswer(c);
       if (e instanceof SettlementError && e.code === "block_not_found") return notFound();
       if (e instanceof SettlementError && e.code === "not_owner")
         return problemResponse(c, "insufficient_role", { required_role: "owner" });

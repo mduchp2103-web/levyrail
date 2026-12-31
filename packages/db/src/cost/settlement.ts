@@ -130,6 +130,16 @@ export async function storedSettlement(
   };
 }
 
+/** Whether the hold of an operation of the session's org is reserved for a call that has not started. */
+export async function holdNotStarted(tx: Db, operationId: string): Promise<boolean> {
+  const r: unknown = await tx.execute(
+    sql`select 1 from cost_reservations h
+         where h.operation_id = ${operationId}::uuid and h.org_id = app_current_org_id()
+           and h.status = 'RESERVED'`,
+  );
+  return (r as { rows: unknown[] }).rows.length > 0;
+}
+
 export interface ClearedBlock {
   readonly blockId: string;
   readonly clearedAt: Date;

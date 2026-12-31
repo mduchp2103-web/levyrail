@@ -46,7 +46,7 @@ export const HeldCost = z
     sandbox: z.boolean(),
     held_micros: OutMicros,
     /** What was metered so far; null when nothing was reported, which is not `0` (hard rule 7). */
-    metered_micros: OutMicros.nullable(),
+    metered: z.object({ amount_micros: OutMicros, currency: Currency }).strict().nullable(),
     since: OutRfc3339,
     reason: z.enum(HELD_COST_REASONS),
   })

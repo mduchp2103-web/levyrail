@@ -2348,7 +2348,10 @@ export interface components {
                 currency: string;
                 sandbox: boolean;
                 held_micros: string;
-                metered_micros: string | null;
+                metered: {
+                    amount_micros: string;
+                    currency: string;
+                } | null;
                 /** Format: date-time */
                 since: string;
                 /** @enum {string} */
