@@ -26,6 +26,10 @@
 .confirm-card dd {
   margin: 0;
 }
+/* A host may be one long word: it breaks inside the card, never past its edge (WCAG 1.4.10). */
+.confirm-host {
+  overflow-wrap: anywhere;
+}
 /* A real table as wide as the card: the global `table` rule makes every table a fit-content block,
    so the row lines stopped short of the card's edge (C12 N1). No frame, like the list above. */
 .confirm-checks {
