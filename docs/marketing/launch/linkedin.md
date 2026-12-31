@@ -32,8 +32,8 @@ instead of "Today I'm launching Levyrail."
 > and data service for Vietnamese people in the EU. Running agents at EuroVN every day is where the
 > idea for Levyrail came from.
 >
-> I run Levyrail as an AI-native engineering operation: six to seven coding agents from Anthropic and
-> OpenAI working in parallel under separation of duties, independent review, adversarial testing and
+> I run Levyrail as an AI-native engineering operation: many coding agents, each with its own
+> purpose, working in parallel under separation of duties, independent review, adversarial testing and
 > database-level tenant isolation. I wrote about how that works: [BLOG_URL]
 >
 > Levyrail is free during launch, with a daily limit on new actions. If your team runs AI agents on
