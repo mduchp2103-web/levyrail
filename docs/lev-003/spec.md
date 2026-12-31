@@ -30,6 +30,9 @@ is `DEADLINE = max(CMS_TIMEOUT_MS, 10 000)`, the WordPress adapter having its ow
 Startup refuses `LEASE_SECONDS * 1000 < 3 * DEADLINE` and applies the `LEVYRAIL_ENV` checks of
 ADR-001c §4. A job of a claimed batch starts only if `2 * DEADLINE + 5 s` of its lease is left;
 otherwise it is left untouched (no read, no attempt) and handed out again when the lease ends.
+An undo waits 2 s between its recorded attempt and its write (F14-28). During that wait the loop
+runs the other jobs of the batch (F16-49); it waits for every such undo to end before it claims again
+or stops.
 On SIGTERM the running job finishes, so the stop grace period must be at least the job budget,
 `2 * DEADLINE + 5 s` (35 s with the defaults; the container setting is infra's). The remaining-lease
 check uses the worker's clock, which `claim_jobs` and `assert_job_claim` also use: workers' clocks

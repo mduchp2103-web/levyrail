@@ -81,6 +81,13 @@ export interface WorkerDeps {
   /** The wait of an undo between its recorded attempt and its write (F14-28); replaced in tests. */
   readonly settle?: (ms: number) => Promise<void>;
   /**
+   * F16-49: takes the rest of an undo (its settle wait, the claim re-check, the one write, the
+   * outcome) off the caller's hands once the attempt is recorded, so that other jobs run during
+   * the wait. The caller must run it at once and wait for its end before it claims again or stops.
+   * Absent: `runDispatch` does it itself.
+   */
+  readonly later?: (rest: () => Promise<DispatchRun>) => void;
+  /**
    * Settings of the public-page check (LEV-003c). A worker without them does not claim `verify`
    * jobs, which then wait for one that has them; the entry point always sets them.
    */
@@ -281,7 +288,9 @@ export type DispatchRun =
   | "skipped"
   | "claim_lost"
   | "read_failed"
-  | "paused";
+  | "paused"
+  /** An undo whose rest was handed to `later`: attempt recorded, nothing written yet (F16-49). */
+  | "settling";
 
 async function claimIsLive(deps: WorkerDeps, job: ClaimedJob): Promise<boolean> {
   try {
@@ -309,6 +318,7 @@ export async function runDispatch(deps: WorkerDeps, job: ClaimedJob): Promise<Di
   // No adapter that can execute this type: nothing is read, recorded or sent.
   const adapter = managedAdapter(deps, t.type);
   if (adapter?.execute === undefined) return "skipped";
+  const execute = adapter.execute.bind(adapter);
   if (t.erased) {
     // The dispatch check stops at the marker before it would read the draft: the reader given
     // here is never called.
@@ -353,29 +363,36 @@ export async function runDispatch(deps: WorkerDeps, job: ClaimedJob): Promise<Di
     throw e;
   }
   if (decision.outcome !== "dispatch") return decision.outcome;
-  if (t.type === "cms.unpublish_post")
-    await (deps.settle ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))))(UNDO_SETTLE_MS);
-  if (deps.beforeWrite !== undefined) await deps.beforeWrite(job);
-  // Last check before the write, in its own short transaction: if the lease was reclaimed
-  // since T1 (claim_jobs has turned the action UNKNOWN), this worker must not write
-  // (Codex adversarial test, #105). The CMS call below then runs with no transaction open.
-  if (!(await claimIsLive(deps, job))) return "claim_lost";
-  // The one write, through the adapter, with the snapshot the dispatch decision just verified
-  // against the approval (not the copy read before T1).
-  let result: CmsWriteResult;
-  try {
-    result = writeResult(
-      await adapter.execute(context(cms, job, t, decision.snapshot as unknown as AnySnapshot)),
+  const attempt = decision;
+  const undo = t.type === "cms.unpublish_post";
+  const rest = async (): Promise<DispatchRun> => {
+    if (undo)
+      await (deps.settle ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))))(UNDO_SETTLE_MS);
+    if (deps.beforeWrite !== undefined) await deps.beforeWrite(job);
+    // Last check before the write, in its own short transaction: if the lease was reclaimed
+    // since T1 (claim_jobs has turned the action UNKNOWN), this worker must not write
+    // (Codex adversarial test, #105). The CMS call below then runs with no transaction open.
+    if (!(await claimIsLive(deps, job))) return "claim_lost";
+    // The one write, through the adapter, with the snapshot the dispatch decision just verified
+    // against the approval (not the copy read before T1).
+    let result: CmsWriteResult;
+    try {
+      result = writeResult(
+        await execute(context(cms, job, t, attempt.snapshot as unknown as AnySnapshot)),
+      );
+    } catch {
+      // Only the adapter can prove that nothing was written.
+      result = { kind: "unknown", reason: "adapter_error" };
+    }
+    const r = await withOrg(deps.db, job.orgId, (tx) =>
+      recordDispatchOutcome(tx, job, attempt.attemptNo, result, deps.now()),
     );
-  } catch {
-    // Only the adapter can prove that nothing was written.
-    result = { kind: "unknown", reason: "adapter_error" };
-  }
-  const r = await withOrg(deps.db, job.orgId, (tx) =>
-    recordDispatchOutcome(tx, job, decision.attemptNo, result, deps.now()),
-  );
-  if (r === "claim_lost") return "claim_lost";
-  return result.kind === "succeeded" ? "published" : result.kind;
+    if (r === "claim_lost") return "claim_lost";
+    return result.kind === "succeeded" ? "published" : result.kind;
+  };
+  if (!undo || deps.later === undefined) return rest();
+  deps.later(rest);
+  return "settling";
 }
 
 /** R1 read (no transaction) → R2 conclusion. Has no writer. */
