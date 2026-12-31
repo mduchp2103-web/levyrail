@@ -1785,6 +1785,8 @@ export interface components {
             scope?: string;
             /** @description Of an `insufficient_role`: the least role the route needs, `viewer`, `approver`, `admin` or `owner` (ADR-017 §2.2; spec §6.3b). */
             required_role?: string;
+            /** @description Of a `receipt_version_changed`, and always there: the receipt's version now (ADR-034 §3.2; spec §6.6j). */
+            current_receipt_version?: number;
             /** @description Of a `wallet_limit_exceeded`: which limit the payment broke, `per_payment`, `per_day` or `per_month`. */
             limit?: string;
             /**

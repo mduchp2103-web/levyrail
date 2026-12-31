@@ -169,7 +169,8 @@ cancel are idempotent by their natural key (the action): they take no `Idempoten
 RFC 9457 `application/problem+json`. Members: `type` (`https://levyrail.com/problems/<code>`),
 `title`, `status`, `code`, `retryable`, optional `detail`, `instance`, `remediation`,
 `errors[]` (`{path, message}`, for `validation_failed`), `required_role` (for
-`insufficient_role`, §6.3b) and `reason` (for `not_undoable`, §4.1b). Clients branch on `code`,
+`insufficient_role`, §6.3b), `current_receipt_version` (for `receipt_version_changed`, §6.6j) and
+`reason` (for `not_undoable`, §4.1b). Clients branch on `code`,
 never on `title` or `detail`, except as below.
 
 | Code                       | Status | Retryable | Meaning                                                           |

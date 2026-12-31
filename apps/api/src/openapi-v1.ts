@@ -422,6 +422,12 @@ const PROBLEM: Json = {
       description:
         "Of an `insufficient_role`: the least role the route needs, `viewer`, `approver`, `admin` or `owner` (ADR-017 §2.2; spec §6.3b).",
     },
+    current_receipt_version: {
+      type: "integer",
+      minimum: 1,
+      description:
+        "Of a `receipt_version_changed`, and always there: the receipt's version now (ADR-034 §3.2; spec §6.6j).",
+    },
     limit: {
       type: "string",
       description:

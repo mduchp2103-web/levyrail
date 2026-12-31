@@ -35,6 +35,16 @@ describe("receipt_version_changed", () => {
     expect(Problem.safeParse(other).success).toBe(false);
   });
 
+  it("the OpenAPI problem has the member, for typed clients", () => {
+    const { schemas } = loadDoc().components as {
+      schemas: { Problem: { properties: Record<string, unknown> } };
+    };
+    expect(schemas.Problem.properties["current_receipt_version"]).toMatchObject({
+      type: "integer",
+      minimum: 1,
+    });
+  });
+
   it.each(["/v1/actions/{id}/confirmations", "/v1/verifications/{id}/confirmations"])(
     "%s says so in its 409",
     (path) => {
