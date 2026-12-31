@@ -49,6 +49,11 @@ export interface PublicReceipt {
   readonly unsigned_reason?: unknown;
   /** Spec §6.6e, `planned` (ADR-023 §4.1): read as `unknown` by `anchorLines`. */
   readonly anchors?: unknown;
+  /**
+   * ADR-020 A6 item 2, `planned`: unsigned, `null` or `{ at }`, when Levyrail verified an undo of
+   * the action. Read as `unknown` by `undoneAtOf`.
+   */
+  readonly undone?: unknown;
 }
 
 /**
@@ -72,6 +77,8 @@ function providerOf(r: PublicReceipt): string | null {
 }
 
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/;
+/** `undone.at` as the contract reads it (`z.iso.datetime()`): any number of fraction digits. */
+const UNDONE_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
 /**
  * What each check read, in words (C3's wording 8010028802, spec §3): the line describes the check,
  * not its outcome, since every listed check passed. An unknown code shows as itself.
@@ -82,11 +89,24 @@ function checkLine(check: string, at: string): string {
 }
 
 /** A strict UTC instant that `absoluteUtc()` can write for people; anything else shows as given. */
-function isInstant(t: string): boolean {
-  if (!INSTANT.test(t) || Number.isNaN(Date.parse(t))) return false;
+function isInstant(t: string, pattern: RegExp = INSTANT): boolean {
+  if (!pattern.test(t) || Number.isNaN(Date.parse(t))) return false;
   // A date the calendar does not have (30 Feb, 31 Apr, T24:00) is rolled over by `Date.parse`,
   // not refused: it must read back as itself (C10 T18), as in receipt-verdict.ts.
   return new Date(Date.parse(t)).toISOString().slice(0, 19) === t.slice(0, 19);
+}
+/**
+ * R4-4 / F14-19 (ADR-020 A6 item 4): when Levyrail verified an undo of the action, the time it did,
+ * from `undone.at`; anything that is not a strict UTC instant there gives no line (rule 6).
+ */
+function undoneAtOf(r: PublicReceipt): string | null {
+  // As strict as the contract (`{ at }` and nothing else, #2870): a value it would refuse, such as
+  // one that also names a person, shows no line.
+  const u = r.undone;
+  if (typeof u !== "object" || u === null || Array.isArray(u) || Object.keys(u).join() !== "at")
+    return null;
+  const t = field(u, "at");
+  return typeof t === "string" && isInstant(t, UNDONE_INSTANT) ? t : null;
 }
 function closedAtOf(r: PublicReceipt): string | null {
   const t = field(r.execution, "closed_at");
@@ -115,6 +135,13 @@ function connectorLimit(r: PublicReceipt, signaturePassed: boolean): string | nu
 /** A time for a stranger: "23 Dec 2026, 10:00 UTC", with the exact instant in `dateTime`. */
 function UtcTime({ at }: { at: string }) {
   return <time dateTime={at}>{absoluteUtc(at)}</time>;
+}
+
+/** The UTC date of an instant only ("29 Dec 2026"): ADR-020 §13 item 2 shows no time of an undo. */
+function UtcDate({ at }: { at: string }) {
+  const text = absoluteUtc(at);
+  // The date only, in the markup too: the time of the undo never reaches the page.
+  return <time dateTime={at.slice(0, 10)}>{text.slice(0, text.indexOf(","))}</time>;
 }
 
 type State =
@@ -266,6 +293,7 @@ export function PublicReceiptPage({
   const signature = unsignedNote(receipt);
   const provider = providerOf(receipt);
   const closedAt = closedAtOf(receipt);
+  const undoneAt = undoneAtOf(receipt);
   const signed = Array.isArray(receipt.signatures) && receipt.signatures.length > 0;
   const limit = connectorLimit(receipt, signatureCheck !== undefined && passedFor === receipt);
   return (
@@ -278,6 +306,14 @@ export function PublicReceiptPage({
         A record of one action an AI agent took: who allowed it, what happened, and how it was
         checked.
       </p>
+      {/* R4-4 (ADR-020 A6 item 4): above the verified line, which stays: it is still true of
+          what was done. Unsigned, so it names only the date of the verified undo. */}
+      {undoneAt !== null && (
+        <p className="public-receipt-undone">
+          Undone on <UtcDate at={undoneAt} />; Levyrail verified the undo. This receipt shows what
+          was done and checked before it.
+        </p>
+      )}
       <VerifiedBadge checks={passed} />
 
       <dl>
