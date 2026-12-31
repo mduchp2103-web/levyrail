@@ -43,6 +43,8 @@ export interface ApiKey {
   readonly scopes: readonly string[];
   readonly created_at: string;
   readonly revoked_at: string | null;
+  /** A trial key only (ADR-005 §10): when it stops working. Absent or null for every other key. */
+  readonly expires_at?: string | null;
 }
 /** Scopes are fixed by kind, never chosen. */
 export type NewApiKey = Schemas["CreateApiKeyRequest"];

@@ -199,6 +199,8 @@ interface KeyRow {
   userName: string | null;
   /** A sandbox key (ADR-014 §2.1); a person's key never is (the table's check). */
   sandbox: boolean;
+  /** A trial key only (ADR-005 §10): when it stops working; null for every other key. */
+  expiresAt: Date | null;
 }
 
 /** A key as it is listed: never the secret or its hash (they are not even selected). */
@@ -209,6 +211,9 @@ function view(r: KeyRow) {
     scopes: r.scopes,
     created_at: r.createdAt.toISOString(),
     revoked_at: r.revokedAt === null ? null : r.revokedAt.toISOString(),
+    // Only a key that has an expiry shows it: the view of every other key is as it was before F7-3
+    // (the contract's field is optional; a merged test pins the exact field list of a revoke answer).
+    ...(r.expiresAt === null ? {} : { expires_at: r.expiresAt.toISOString() }),
   };
   return r.userId !== null
     ? { ...common, kind: "human", user: { id: r.userId, display_name: nameOrNull(r.userName) } }
@@ -234,6 +239,7 @@ const keysOf = (tx: Db) =>
       userId: apiKeys.userId,
       userName: users.displayName,
       sandbox: apiKeys.sandbox,
+      expiresAt: apiKeys.expiresAt,
     })
     .from(apiKeys)
     .leftJoin(actionAgents, eq(actionAgents.id, apiKeys.agentId))
@@ -359,7 +365,7 @@ export function registerApiKeyRoutes(app: Hono, deps: ApiKeyRouteDeps): void {
     }
     if (typeof body !== "object" || body === null || Array.isArray(body))
       return refused("validation_failed", "body must be an object");
-    const { kind, agent_name: agentName, sandbox } = body as Record<string, unknown>;
+    const { kind, agent_name: agentName, sandbox, trial } = body as Record<string, unknown>;
     const names = Object.keys(body);
     // Strict: a body naming an org, a user or scopes is refused, not ignored (hard rule 2).
     if (kind === "human") {
@@ -367,12 +373,16 @@ export function registerApiKeyRoutes(app: Hono, deps: ApiKeyRouteDeps): void {
     } else {
       if (
         kind !== "agent" ||
-        names.some((k) => k !== "kind" && k !== "agent_name" && k !== "sandbox")
+        names.some((k) => k !== "kind" && k !== "agent_name" && k !== "sandbox" && k !== "trial")
       )
         return refused("validation_failed", "kind must be agent or human, with its own fields");
       // Only `true` (ADR-014 §2.1): absent is a real key; false, null or a string is not a flag.
       if ("sandbox" in body && sandbox !== true)
         return refused("validation_failed", "sandbox is only ever true");
+      // ADR-005 §10 item 1: a boolean; independent of `sandbox` (ADR-014 B-Q4); `false` is an
+      // ordinary key. A person's key never gets here with it: its only field is `kind`.
+      if ("trial" in body && typeof trial !== "boolean")
+        return refused("validation_failed", "trial must be true or false");
       if (typeof agentName !== "string" || !AGENT_NAME.test(agentName))
         return refused("validation_failed", "agent_name is not valid");
     }
@@ -414,6 +424,7 @@ export function registerApiKeyRoutes(app: Hono, deps: ApiKeyRouteDeps): void {
             ...owner,
             createdBy: { userId, maxLiveKeys },
             ...(sandbox === true ? { sandbox: true } : {}),
+            ...(trial === true ? { trial: true } : {}),
           },
         );
         const [row] = await keysOf(tx).where(and(ownKey(orgId), eq(apiKeys.id, key.id)));

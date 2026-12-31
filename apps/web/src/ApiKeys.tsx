@@ -27,12 +27,22 @@ export const KEY_LEAVE_QUESTION =
 const REVOKE_AGENT_KEY =
   "Requests with this key are refused at once, and the actions it proposed that have not started are cancelled. Check the Actions list afterwards. This cannot be undone.";
 
+/** "23 h 59 min" / "12 min": how long until `at` (ADR-005 §10 item 6); never negative. */
+function untilText(at: string, from: Date): string {
+  const minutes = Math.max(1, Math.ceil((Date.parse(at) - from.getTime()) / 60_000));
+  return minutes >= 60
+    ? `${String(Math.floor(minutes / 60))} h ${String(minutes % 60)} min`
+    : `${String(minutes)} min`;
+}
+
 export function ApiKeys({
   api,
   confirmLeave = (question: string) => window.confirm(question),
+  now = () => new Date(),
 }: {
   api: Api;
   confirmLeave?: (question: string) => boolean;
+  now?: () => Date;
 }) {
   const [keys, setKeys] = useState<readonly ApiKey[]>([]);
   const [load, setLoad] = useState<Load>("loading");
@@ -349,15 +359,27 @@ export function ApiKeys({
                   {k.revoked_at !== null ? (
                     `revoked ${utcText(k.revoked_at)}`
                   ) : (
-                    <button
-                      type="button"
-                      disabled={busy || confirming !== null}
-                      onClick={() => {
-                        setConfirming(k.id);
-                      }}
-                    >
-                      Revoke
-                    </button>
+                    <>
+                      {k.expires_at != null && (
+                        <p>
+                          {Date.parse(k.expires_at) <= now().getTime()
+                            ? `expired ${utcText(k.expires_at)}`
+                            : `expires in ${untilText(k.expires_at, now())}`}
+                        </p>
+                      )}
+                      {/* An expired key is not revoked and has nothing left to revoke (ADR-005 §10). */}
+                      {(k.expires_at == null || Date.parse(k.expires_at) > now().getTime()) && (
+                        <button
+                          type="button"
+                          disabled={busy || confirming !== null}
+                          onClick={() => {
+                            setConfirming(k.id);
+                          }}
+                        >
+                          Revoke
+                        </button>
+                      )}
+                    </>
                   )}
                 </td>
               </tr>
