@@ -23,8 +23,8 @@ import {
   type CmsFactory,
   CredentialError,
   cmsForJob,
-  envCredentialResolver,
   sealedFirstSource,
+  unsealedSiteResolver,
   siteCms,
 } from "./credentials.js";
 import { editPassLogged, telegramEditor } from "./chat-edit.js";
@@ -162,13 +162,11 @@ export async function main(
   const factory = cmsFactory ?? wordPressFactory(undefined, env);
   const connectorKey = connectorKeyFromEnv(env);
   // The process-wide client is what a job falls back to only when it has no `cmsFor`; the
-  // entry point always gives one: the site's sealed row first, the environment only without
-  // a row (#1234 step 1, ADR-006 §2.2).
-  const cms = siteCms(envCredentialResolver(env), factory);
-  const cmsFor = cmsForJob(
-    sealedFirstSource(db, connectorKey, envCredentialResolver(env)),
-    factory,
-  );
+  // entry point always gives one: the site's sealed row first; without a row, the
+  // environment in development and nothing anywhere else (ADR-006 §2.2).
+  const unsealed = unsealedSiteResolver(config.env, env);
+  const cms = siteCms(unsealed, factory);
+  const cmsFor = cmsForJob(sealedFirstSource(db, connectorKey, unsealed), factory);
   const publicCheck = publicCheckSettings(config, env);
   // Absent key: nothing is decrypted and a connector check ends `no_credential`.
   // Absent Google pair: a Search Console read ends `no_credential` too (ADR-011b §2.2).

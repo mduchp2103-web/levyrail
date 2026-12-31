@@ -100,7 +100,7 @@ or of both runtime roles)`;
 | `MIGRATION_DATABASE_URL`                                                            | migration job    | yes    | owner role                                                               |
 | `LEVYRAIL_API_KEY_PEPPER`                                                           | api              | yes    | 32 random bytes, base64; rotating it invalidates every API key           |
 | `LEVYRAIL_SESSION_SECRET`                                                           | api              | yes    | 32 random bytes, base64; signs the dashboard session cookie (§3.3)       |
-| `LEVYRAIL_CRED_<REF>`                                                               | worker           | yes    | WordPress Application Password per `credential_ref` (until LEV-007)      |
+| `LEVYRAIL_CRED_<REF>`                                                               | worker           | yes    | WordPress Application Password; read in development only (ADR-006 §2.2)  |
 | `ANTHROPIC_API_KEY`                                                                 | worker           | yes    | founder's key; only the worker calls the model (ADR-004b §5)             |
 | `LEVYRAIL_MODEL_ID`                                                                 | worker           | no     | `claude-haiku-5-5` (pinned price version)                                |
 | `LEVYRAIL_GEN_MAX_INPUT_TOKENS`                                                     | worker           | no     | 90000 (spec LEV-004 §2)                                                  |
@@ -173,7 +173,7 @@ TABLE`, `ALTER`, `DROP` → permission denied).
   the chain; the worker connects with default certificate verification (ADR-003 check 4).
 - **Technical account:** a dedicated WordPress user `levyrail-bot` with the **Author** role (can
   publish its own posts, no plugin/theme/user rights). Its **Application Password** is created
-  by the founder and stored only as `LEVYRAIL_CRED_<REF>` in Render.
+  by the founder and sealed with `packages/db/src/ops/seal-cms-site.ts` (ADR-006 §2.2).
 - **Draft pool:** drafts owned by `levyrail-bot`, seeded with `infra/seed-wordpress.sh`
   adapted to the public site; post IDs registered in `cms_drafts` by a one-off SQL script run by
   the migration job (until LEV-007 automates it).

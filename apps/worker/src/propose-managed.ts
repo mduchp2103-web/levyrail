@@ -40,8 +40,8 @@ import { ConfigError } from "./config.js";
 import {
   CredentialError,
   cmsForJob,
-  envCredentialResolver,
   sealedFirstSource,
+  unsealedSiteResolver,
 } from "./credentials.js";
 import { createWorkerPool } from "./main.js";
 import { awaitRuntimeLogin, oneShot } from "./role-guard.js";
@@ -253,8 +253,8 @@ export interface ManagedWiring {
 }
 
 /**
- * The worker's own wiring: its pool, and its CMS reader (the site's sealed credential first, the
- * environment only without a row, as dispatch reads it).
+ * The worker's own wiring: its pool, and its CMS reader (the site's sealed credential, the
+ * environment only in development and without a row, as dispatch reads it).
  */
 export const workerWiring: ManagedWiring = {
   readFile: (p) => readFileSync(p, "utf8"),
@@ -263,7 +263,7 @@ export const workerWiring: ManagedWiring = {
     const pool = createWorkerPool(url, undefined, 2, mode);
     const db = drizzle(pool, { schema }) as unknown as Db;
     const cmsFor = cmsForJob(
-      sealedFirstSource(db, connectorKeyFromEnv(env), envCredentialResolver(env)),
+      sealedFirstSource(db, connectorKeyFromEnv(env), unsealedSiteResolver(mode, env)),
       wordPressFactory(undefined, env),
     );
     return {

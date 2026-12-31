@@ -6,6 +6,7 @@ import type {
   CmsSiteRef,
   CmsWriteResult,
   CmsWriter,
+  RuntimeEnv,
 } from "@levyrail/contracts";
 import {
   type ConnectorKey,
@@ -61,8 +62,8 @@ const splitCredential = (raw: string): SiteCredential | null => {
 };
 
 /**
- * First resolver (LEV-003b): `LEVYRAIL_CRED_<REF>` = `username:application password`. The
- * encrypted store replaces it in LEV-007. Errors carry a code and the ref, never the value.
+ * `LEVYRAIL_CRED_<REF>` = `username:application password` (LEV-003b): development and tests only,
+ * see `unsealedSiteResolver`. Errors carry a code and the ref, never the value.
  */
 export function envCredentialResolver(
   env: Readonly<Record<string, string | undefined>> = process.env,
@@ -74,6 +75,24 @@ export function envCredentialResolver(
       const credential = splitCredential(raw);
       if (credential === null) throw new CredentialError("credential_malformed", ref);
       return credential;
+    },
+  };
+}
+
+/**
+ * What a site without a sealed row falls back to (F10-2): `LEVYRAIL_CRED_<REF>` in development only.
+ * Elsewhere such a site has no credential at all, even with the variable set: a reference is a name
+ * that any organization's site can carry, so a process-wide secret must never answer to it.
+ */
+export function unsealedSiteResolver(
+  mode: RuntimeEnv,
+  env: Readonly<Record<string, string | undefined>>,
+): CredentialResolver {
+  if (mode === "development") return envCredentialResolver(env);
+  return {
+    resolveCredential(ref) {
+      credentialVariable(ref); // the same refusal of a malformed reference
+      throw new CredentialError("credential_not_found", ref);
     },
   };
 }
@@ -125,8 +144,8 @@ export interface SiteCredentialSource {
 
 /**
  * The sealed row of the site first (`cms_site_secrets`, 0104), read under the job's org: another
- * org's site reads as no row. `LEVYRAIL_CRED_<ref>` is used only when there is NO row (#1234
- * step 1). A row that exists and does not open (no key, another key, sealed for another org, site
+ * org's site reads as no row. The fallback is asked only when there is NO row (#1234 step 1;
+ * `unsealedSiteResolver`: outside development it has nothing to give). A row that exists and does not open (no key, another key, sealed for another org, site
  * or host, not `user:password`) is a refusal, `credential_unopenable`: never the environment.
  * The error names the site id only, never a value.
  */

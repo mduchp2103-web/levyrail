@@ -22,7 +22,7 @@ do.
 --title <text> --content-file <path> [--expires-in-hours <1..168>, default 24]`
 
 Run in the shell of the `levyrail-worker` service: same image, same `DATABASE_URL` (runtime
-login), the same site credentials as dispatch (the sealed row first, `LEVYRAIL_CRED_<REF>` only without one). No new environment variable (the daily quota is the API's own `LEVYRAIL_FREE_DAILY_ACTIONS`, set on the worker group to the API's value), no migration, no API,
+login), the same site credentials as dispatch (the sealed row; `LEVYRAIL_CRED_<REF>` only in development and without one). No new environment variable (the daily quota is the API's own `LEVYRAIL_FREE_DAILY_ACTIONS`, set on the worker group to the API's value), no migration, no API,
 contract or receipt change.
 
 1. `checkRuntimeEnv`, then the worker's role guard (`awaitRuntimeLogin`): a privileged login is
