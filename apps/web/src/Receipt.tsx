@@ -37,11 +37,14 @@ import { Timeline } from "./ui/Timeline.js";
 import { APPROVALS_PATH } from "./routes.js";
 
 type Receipt = ActionReceipt & ReceiptAdditions;
+/** How long the receipt waits for the action's status to tell whether it is an undo (F14-16). */
+const UNDO_WAIT_MS = 2000;
+
 type State =
   | { readonly kind: "loading" }
   | { readonly kind: "missing" }
   | { readonly kind: "failed" }
-  | { readonly kind: "ready"; readonly receipt: Receipt };
+  | { readonly kind: "ready"; readonly receipt: Receipt; readonly undo: boolean | null };
 
 /**
  * The receipt keeps its one "Target" row for a site and post (as merged); other targets as
@@ -138,7 +141,10 @@ export function ReceiptPage({
   keysClient,
   pack,
 }: {
-  api: Pick<LevyrailApi, "getActionReceipt"> & Partial<PublicationApi> & Partial<ConfirmationsApi>;
+  api: Pick<LevyrailApi, "getActionReceipt"> &
+    Partial<Pick<LevyrailApi, "getAction">> &
+    Partial<PublicationApi> &
+    Partial<ConfirmationsApi>;
   id: string;
   /**
    * The verifier of ADR-018 §6 and the issuer it must accept, as on the public receipt. Without
@@ -176,9 +182,32 @@ export function ReceiptPage({
   const load = useCallback(() => {
     const mine = ++latest.current;
     setState({ kind: "loading" });
+    // F14-16 (ADR-020 A6 item 5): whether it is an undo comes from the action's status until
+    // `ReceiptV1` carries `undoes`; a status that fails to load leaves the receipt as it was.
+    // At most UNDO_WAIT_MS: a status that never answers must not hold the receipt back. A status
+    // that fails or is late gives `null` (unknown), never `false`.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const undoOf: Promise<boolean | null> =
+      api.getAction === undefined
+        ? Promise.resolve(false)
+        : Promise.race([
+            api.getAction(id).then(
+              (status) => typeof (status as { undoes?: unknown }).undoes === "string",
+              () => null,
+            ),
+            new Promise<null>((done) => {
+              timer = setTimeout(() => {
+                done(null);
+              }, UNDO_WAIT_MS);
+            }),
+          ]).finally(() => {
+            clearTimeout(timer);
+          });
     api.getActionReceipt(id).then(
       (receipt) => {
-        if (mine === latest.current) setState({ kind: "ready", receipt });
+        void undoOf.then((undo) => {
+          if (mine === latest.current) setState({ kind: "ready", receipt, undo });
+        });
       },
       (err: unknown) => {
         if (mine !== latest.current) return;
@@ -296,7 +325,10 @@ export function ReceiptPage({
           {/* The steps at a glance (redesign spec v1); the sections under it hold the detail. */}
           <section aria-label="Steps" className="lr-card receipt-card">
             <h2>Steps</h2>
-            <Timeline label="Steps of this action" steps={receiptSteps(receipt, erasedAt)} />
+            <Timeline
+              label="Steps of this action"
+              steps={receiptSteps(receipt, erasedAt, state.undo)}
+            />
           </section>
           <section aria-label="Authorization" className="lr-card receipt-card">
             <h2>Authorization</h2>
