@@ -24,13 +24,15 @@ describe("the public words claim no more than the product does", () => {
     );
   });
 
-  it("R11-4: the MCP page and the README name the three tools that check results", () => {
+  it("R11-4: the MCP page and the README name two tools that check results and one that reads confirmations", () => {
     const t = text("docs-mcp.html");
     for (const tool of ["verify", "get_verification", "get_confirmations"]) {
       expect(t, tool).toContain(tool);
       expect(readme, tool).toContain(`\`${tool}\``);
     }
-    expect(raw("docs-mcp.html")).toContain("three more to check results. None can approve.");
+    expect(raw("docs-mcp.html")).toContain(
+      "two check results; one reads confirmations. None can approve.",
+    );
   });
 
   it("R11-6: the README says what is checked in beta and how far the n8n node was tried", () => {
@@ -45,11 +47,11 @@ describe("the public words claim no more than the product does", () => {
 
   it("F8-11: no line says every action gets an independent check, without 'where it can'", () => {
     expect(raw("index.html")).toContain("checks the result at the source where it can,");
-    expect(raw("llms.txt")).toContain(
-      "Levyrail checks the result itself where it can read it back.",
-    );
+    expect(raw("llms.txt")).toContain("Levyrail checks the result at the source where it can.");
     const faq = raw("faq.html");
-    expect(faq.match(/then verified where Levyrail can read the result back\./g)).toHaveLength(2);
+    expect(
+      text("faq.html").match(/then verified where Levyrail can read the result back\./g),
+    ).toHaveLength(2);
     expect(faq).not.toMatch(/token, then verified\. /);
     expect(raw("levyrail-vs-agent-observability.html")).not.toMatch(
       /checks the result at the source, keeps/,
@@ -58,9 +60,11 @@ describe("the public words claim no more than the product does", () => {
 
   it("R11-10: approval is by a person, not tied to the dashboard alone", () => {
     expect(text("docs-mcp.html")).toContain(
-      "must not be able to approve itself; a person approves when needed.",
+      "must not be able to approve itself; when needed, a person approves the action in the dashboard",
     );
-    expect(text("docs-api.html")).toContain("With REQUIRE_APPROVAL, a person approves it.");
+    expect(text("docs-api.html")).toContain(
+      "With REQUIRE_APPROVAL, a person approves the action in the dashboard",
+    );
     const faq = raw("faq.html");
     expect(faq).not.toMatch(/approved in the dashboard when needed/);
     expect(faq.match(/approved by a person when needed/g)).toHaveLength(2);

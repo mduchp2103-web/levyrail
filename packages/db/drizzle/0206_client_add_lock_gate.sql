@@ -3,7 +3,7 @@
 -- account as unlocked, so the client stayed open under a locked account. The lock now takes the
 -- account's gate before it lists the clients, and add_client_org takes that gate before
 -- its own row lock and its lock check. Both bodies are otherwise those of 0058 and 0202 (the lines
--- marked 0203); grants stay (REPLACE).
+-- marked 0206); grants stay (REPLACE).
 CREATE OR REPLACE FUNCTION set_account_lock(p_account uuid, p_state text, p_actor_label text, p_reason text)
 RETURNS SETOF public.kill_switches
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
@@ -22,7 +22,7 @@ BEGIN
   IF p_account IS NULL OR NOT EXISTS (SELECT 1 FROM public.organizations g WHERE g.id = p_account) THEN
     RAISE EXCEPTION 'account lock: organization not found' USING ERRCODE = 'no_data_found';
   END IF;
-  -- 0203 (F16-50): the account's own gate first, before its clients are listed. add_client_org
+  -- 0206 (F16-50): the account's own gate first, before its clients are listed. add_client_org
   -- takes the same gate before it reads the lock: a client added meanwhile is either
   -- committed before the list below is read (and locked with the others), or sees this lock.
   INSERT INTO public.kill_switch_locks (scope_key) VALUES ('org:' || p_account::text) ON CONFLICT DO NOTHING;
@@ -114,7 +114,7 @@ BEGIN
     RETURN QUERY SELECT 'invalid_session'::text, NULL::uuid, NULL::text;
     RETURN;
   END IF;
-  -- 0203 (F16-50): the account's lock gate before its row (FOR UPDATE, not SHARE: adds of one account
+  -- 0206 (F16-50): the account's lock gate before its row (FOR UPDATE, not SHARE: adds of one account
   -- already take turns on its row, and a waiting lock is not passed by a stream of shares) (set_account_lock holds the gate
   -- while its switch rows take a key share of that row): an account lock that has begun is waited
   -- for and seen by org_locked below; one that begins later waits for this insert and locks it.
