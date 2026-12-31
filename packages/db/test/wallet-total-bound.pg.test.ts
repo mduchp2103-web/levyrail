@@ -22,8 +22,8 @@ import { hex } from "./action-fixtures.js";
 import { type DelegatedTenant, delegatedTenant } from "./delegated-fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres, queryRows } from "./pg.js";
 
-const BASE = "eip155:8453";
-const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+const BASE = "eip155:84532";
+const USDC = "0x036cbd53842c5426634e7929541ec2318f3dcf7e";
 const W1 = "0x1111111111111111111111111111111111111111";
 const SHOP = "0x2222222222222222222222222222222222222222";
 const registry = createRegistry([x402PaymentAdapter]);

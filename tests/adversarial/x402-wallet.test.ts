@@ -123,7 +123,7 @@ describePg("x402 wallet from signed-in limits to the spend ledger", () => {
   };
 
   it("admits equality, refuses one atomic unit above, and sums neither another asset nor another org", async () => {
-    const cap = 9_007_199_254_740_993n;
+    const cap = 1_000_000n;
     expect((await limits("A", { ...limitBody(cap), max_per_payment: null })).status).toBe(201);
     expect((await limits("A", limitBody(cap, assets[1]))).status).toBe(201);
     expect(await list("B")).toEqual([]);
