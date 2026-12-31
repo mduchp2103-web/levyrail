@@ -27,6 +27,8 @@
   - **C2:** the routes (C3 writes their spec);
   - **C5/C8:** the receipt page's history and confirmation parts, and the client's link page;
   - **C13:** gates the signing, timestamp and anchoring claims, and writes no product code.
+- Proposed amendment (28/12/2026): §3.2, `target_host` on the client's link page, for
+  `cms.publish_post`. Not in force until accepted.
 - Signing amendment (§7 item 2, 25/12/2026): ADR-018's header lists `levyrail.confirmation.v1`
   and `levyrail.evidence_pack.v1`; ADR-018a §2.5 their builders, queues and stores; ADR-023 §2.1
   the confirmation leaf and §4.1 `levyrail.verification_anchor.v1` and
@@ -402,7 +404,18 @@ receipt need not be published:
 - these lines are of the version the click acts on: the confirmed one when
   `client_confirmed_version` is set, else the current one. Either way it is `VERIFIED` and signed;
 - the agency's display name;
-- `client_confirmed_version` (step 5).
+- `client_confirmed_version` (step 5);
+- `target_host` (proposed 28/12/2026), for a receipt of type `cms.publish_post` only: the site the
+  post was published on, so that the client sees which of their sites the link is about.
+  - It is `target.host` of the signed payload of the version shown, never read again from the site's
+    settings: a site that moved later still reads as it was signed.
+  - It is plain text, never a link. The path, the post's id and its title are not shown.
+  - It is absent when the payload names no host, and for every other type. A connector's host is
+    either the provider's own, which tells no two receipts apart, or the owner's shop, which
+    ADR-037 §4 keeps off a page unless the owner chooses otherwise. A verification's payload names
+    no host (ADR-032 §3.6).
+  - No second time is added. The page may show the latest `checked_at` of the checks it already has
+    as the time of the check; that one is signed. Two posts on one site are told apart by it.
 
 **The agency's display name** (amended 26/12/2026), in the e-mail and on the page: the name the
 agency chose for this client's reports (`report_branding`), else "An agency that uses Levyrail", as
@@ -927,6 +940,9 @@ audience)`.
     - a link of client A never opens a receipt of client B;
     - a change of `confirmation_email` voids open requests;
     - the page shows only its allowlist;
+    - `target_host` (proposed 28/12/2026) is the signed payload's `target.host` for a
+      `cms.publish_post`, also after the site's address changed, and is absent for a connector's
+      receipt, for a verification and for a payload that names no host;
     - a second link after a client confirmation shows `client_confirmed_version` and its click
       writes a withdrawal; a third link confirms again; a body with any other field is
       `400 validation_failed` and writes nothing;
