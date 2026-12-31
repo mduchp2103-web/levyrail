@@ -1,5 +1,5 @@
-// REAL POSTGRES: coordinator 29/12 item 7 (ADR-005b §2.1 line pending): a sign-in code is voided
-// only by a new request of the same asker (ip_hmac). Two addresses, two askers.
+// REAL POSTGRES (ADR-005b §9): a sign-in code is voided only by a new request of the same asker
+// (ip_hmac). Two addresses, two askers.
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
