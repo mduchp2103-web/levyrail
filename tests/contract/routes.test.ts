@@ -209,6 +209,9 @@ describe("the routes of the app, every dependency wired", () => {
         "checkConfirmationEmail",
         "viewConfirmation",
         "confirmConfirmation",
+        "listOpenBudget",
+        "settleHeldCost",
+        "clearBudgetBlock",
       ].sort(),
     );
     // a dashboard operation answers to a session or to no one (a magic link is asked for signed out)
