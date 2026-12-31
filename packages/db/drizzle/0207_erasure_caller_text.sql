@@ -207,7 +207,11 @@ BEGIN
       -- §3.7: a full verification's re-checks link to it, never to another re-check.
       IF orig.state IS DISTINCT FROM 'done' OR orig.rechecks_of IS NOT NULL
          OR orig.tier <> 'full' OR NEW.tier <> 'full'
-         OR (orig.org_id, orig.type, orig.provider, orig.account_id, orig.object_id, orig.since,
+         OR (orig.org_id, orig.type, orig.provider, orig.account_id,
+             -- of an erased org the original keeps only its tombstone (ADR-010 §2.11 point 4)
+             CASE WHEN orig.object_id = 'erased:' || orig.id::text AND EXISTS (
+                    SELECT 1 FROM public.org_content_erasures e WHERE e.org_id = orig.org_id)
+                  THEN NEW.object_id ELSE orig.object_id END, orig.since,
              orig.expected_sha256, orig.agent_id, orig.api_key_id, orig.created_by_user_id)
             IS DISTINCT FROM
             (NEW.org_id, NEW.type, NEW.provider, NEW.account_id, NEW.object_id, NEW.since,
