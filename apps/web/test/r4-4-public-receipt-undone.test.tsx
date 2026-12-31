@@ -4,7 +4,7 @@ import { createApiClient } from "../src/api.js";
 import { PublicReceiptPage } from "../src/PublicReceipt.js";
 
 /**
- * R4-4 / F14-19, ADR-020 A6 item 4 (decided 29/12, ops #6 8178195422 item 5): when Levyrail
+ * R4-4 / F14-19, ADR-020 A6 item 4: when Levyrail
  * verified an undo of the action, the public receipt says so above its verified line, with the
  * date, and keeps everything else; the verified line stays, since it is still true of what was done.
  * `undone` is unsigned and optional: `null`, absent, or anything not `{ at: <strict UTC instant> }`
@@ -57,7 +57,7 @@ describe("R4-4: the public receipt of an undone action", () => {
     expect(screen.getByText(ORG_A_ACTION)).toBeTruthy();
   });
 
-  // ADR-020 §13 item 2 (C14 8179483145, C9 8179644952): the date only, in UTC, never the time; an
+  // ADR-020 §13 item 2: the date only, in UTC, never the time; an
   // instant with fractions (the contract's OutRfc3339, as #2870 shows) is read as well.
   it.each([
     ["with fractions", "2026-12-29T07:30:12.000Z", "29 Dec 2026"],

@@ -5,7 +5,7 @@ import { createApiClient } from "../src/api.js";
 import { PublicReceiptPage } from "../src/PublicReceipt.js";
 
 /**
- * R4-4 against the merged contract (#2870, coordinator 8182402823): for each `undone` value the
+ * R4-4 against the merged contract (#2870): for each `undone` value the
  * page shows the "Undone on" line exactly when the contract's own `PublicReceiptV1.undone` accepts
  * it, so the page never claims an undo the contract would refuse, nor hides one it serves. Two
  * orgs' receipts: org B's stays without the line whatever org A's carries.
