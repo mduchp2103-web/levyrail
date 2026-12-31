@@ -1,4 +1,4 @@
--- ADR-034 §3.2, the proposed amendment F4-8 (held until it is accepted): the agency's confirmation can
+-- ADR-034 §3.2, the version the agency saw: the agency's confirmation can
 -- name the version of the receipt the person saw. If the receipt has another version now, nothing is
 -- written and the answer is `receipt_version_changed` with the current one. Without it, as before.
 -- 0195's body; the new argument, the new branch and the last column of the answer are what is new. The

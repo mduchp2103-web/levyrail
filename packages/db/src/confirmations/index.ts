@@ -69,7 +69,7 @@ const timeOf = (fn: string, v: unknown): Date => {
 };
 
 /**
- * The person saw another version than the receipt has now (F4-8). Nothing was written. Show the receipt
+ * The person saw another version than the receipt has now. Nothing was written. Show the receipt
  * again and let the person decide again: never send the current version back without a new click.
  */
 export interface AgencyVersionChanged {

@@ -32,8 +32,8 @@
   the confirmation leaf and §4.1 `levyrail.verification_anchor.v1` and
   `levyrail.confirmation_anchor.v1`. Here: §3.2's answers, the token's form, the client's
   withdrawal and the read path; the tests in §6 items 11 to 13.
-- Proposed amendment (29/12/2026, F4-8): §3.2 and §6 item 11, the agency's confirmation names the
-  receipt version the person saw. Not in force until accepted.
+- Amended (accepted by the maintainer, 31/12/2026): §3.2 and §6 item 11, the agency's confirmation
+  names the receipt version the person saw.
 
 ## 1. Context
 
@@ -290,8 +290,8 @@ A role just below each minimum gets `403 insufficient_role` (test 11).
   refused for the receipt's state: `not_confirmable` gates only what would confirm (§3.3, "Who may
   withdraw").
 
-**The version the agency saw** (proposed 29/12/2026, F4-8; not in force until accepted). An agency
-confirmation names the version the receipt has when the call is made (§3.3). An approver who opened
+**The version the agency saw** (accepted by the maintainer, 31/12/2026). An agency confirmation
+names the version the receipt has when the call is made (§3.3). An approver who opened
 version 2 can therefore confirm version 3, signed while the page stayed open, and the signed row
 says version 3 although nobody looked at it. The client's link has no such gap: its request stores
 the version, and the click confirms that one.
@@ -331,9 +331,8 @@ the version, and the click confirms that one.
   body and before any of them.
 - **What does not change:** the signed payload already holds `receipt_version` and
   `receipt_payload_sha256` (§3.3). No schema, no signature, no verifier and no table changes.
-- **What does change** (each part its own PR, with the gate its files call for; a migration, a route
-  and a contract are `core`):
-  - **The function** (C15, a migration in a January window). It takes the version as a new
+- **What does change** (each part its own PR):
+  - **The function** (a migration). It takes the version as a new
     argument, returns a new outcome word and the current version (every refusal returns `NULL` for
     it today), and its TypeScript wrapper's list of refusals and its result type change. As a new
     signature it has its own `REVOKE ALL … FROM PUBLIC` and `GRANT EXECUTE` to the API role, as the
@@ -343,21 +342,19 @@ the version, and the click confirms that one.
     long as a running API instance can still call it, and becomes a call of the new form with
     `NULL`, so there are not two copies of the body; a later migration drops it. A test proves that
     the four-argument call still works after the migration.
-  - **The contract and the spec** (C3). The closed lists take the new code: `PROBLEMS`,
+  - **The contract and the spec.** The closed lists take the new code: `PROBLEMS`,
     `problem.json` and the strict `Problem` schema, with `current_receipt_version` allowed only on
     this code, as `required_role` is on its own; the spec's problem table (§6.6j) gets the row, and
-    so does the answers table above. `tests/contract/confirmation-problem-codes.test.ts` asserts
-    the exact list of codes, so extending it is an edit of a merged test (rule 9) and needs its
-    approval first.
-  - **The route** (C2) passes the field through. **The dashboard** (C5 and C8) sends the version it
+    so does the answers table above.
+  - **The route** passes the field through. **The dashboard** sends the version it
     shows, and after the `409` reloads and sends nothing until a new click. With no signed version
     on the screen it offers no confirm button, so it never omits the field.
   - **The order of the roll-out:** the function, then the contract and the route, then the
     dashboard, and the dashboard only once the API that accepts the field is live: the request is
     strict today, so a dashboard that sends the field to an older API gets `400 validation_failed`
     on every confirmation. A roll-back of the API needs the dashboard rolled back first.
-- Needs maintainer approval. Proposed text: the field stays optional in this version; it can be
-  made required only after a release in which the dashboard sends it.
+- The field stays optional in this version; it can be made required only after a release in which the
+  dashboard sends it.
 
 **The client's address.** `confirmation_email`, one per client org, in a table of its own
 (`client_confirmation_emails`, amended 25/12/2026) with the code's HMAC. The app role cannot read
@@ -984,7 +981,7 @@ audience)`.
     - an agency person withdraws an agency confirmation; the list shows it `withdrawn`;
     - a withdrawal naming a withdrawn, foreign or client confirmation is `409 not_withdrawable`;
     - a second `{ "as": "agency" }` while one is active is `409 already_confirmed`;
-    - the version the agency saw (proposed 29/12/2026, F4-8), two client orgs and two sites:
+    - the version the agency saw (31/12/2026), two client orgs and two sites:
       - `{ "as": "agency", "receipt_version": 2 }` on a receipt at version 2 confirms version 2, as
         a request without the field does;
       - the receipt gained version 3 after the person saw 2: `409 receipt_version_changed` with

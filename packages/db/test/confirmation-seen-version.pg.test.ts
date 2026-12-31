@@ -1,4 +1,4 @@
-// REAL POSTGRES, F4-8 (ADR-034 §3.2, proposed amendment): the agency's confirmation names the version
+// REAL POSTGRES (ADR-034 §3.2): the agency's confirmation names the version
 // the person saw. Two agencies, each with a client org and its own site; both kinds of receipt.
 import { createHash, randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
