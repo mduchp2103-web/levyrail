@@ -30,6 +30,21 @@ const codeOf = (e: unknown): string => {
 describePg("a wallet limit saved while its account is erased (real Postgres)", () => {
   let pgx: FreshPostgres;
   let [a, b] = [] as unknown as [DelegatedTenant, DelegatedTenant];
+  /** A tenant with one person: a second one would share the account, and the erasure refuses that. */
+  const owned = async (name: string): Promise<DelegatedTenant> => {
+    const t = await delegatedTenant(pgx, name, 1_000_000n);
+    const [u] = await queryRows<{ id: string }>(
+      pgx.admin,
+      sql`with own as (select id from users where id = ${t.user}::uuid and person_id is not null),
+               p as (insert into people (id, email)
+                     select gen_random_uuid(), ${`${t.user}@example.com`} where not exists (select 1 from own)
+                     returning id),
+               n as (insert into users (id, org_id, display_name, person_id)
+                     select gen_random_uuid(), ${t.org}::uuid, 'Approver', p.id from p returning id)
+          select id from own union all select id from n`,
+    );
+    return { ...t, user: u?.id ?? t.user };
+  };
   const save = (t: DelegatedTenant, wallet: string, perDay: bigint, ifVersion: number | null) =>
     putWalletLimit(
       pgx.app,
@@ -54,8 +69,8 @@ describePg("a wallet limit saved while its account is erased (real Postgres)", (
 
   beforeAll(async () => {
     pgx = await freshPostgres();
-    a = await delegatedTenant(pgx, "GateA", 1_000_000n, { personOwner: true });
-    b = await delegatedTenant(pgx, "GateB", 1_000_000n, { personOwner: true });
+    a = await owned("GateA");
+    b = await owned("GateB");
     for (const t of [a, b]) await save(t, W1, 1_000n, null);
   });
   afterAll(async () => {
