@@ -1,4 +1,4 @@
--- ADR-034 §9 point 2 (R4-6), held until it is accepted: the channel of a confirmation is a stored column,
+-- ADR-034 §9 point 2: the channel of a confirmation is a stored column,
 -- not derived from the party when it is read. The signed bytes of a row written before stay the same, also
 -- when it is signed again after a key's revocation, whatever the writer says later.
 -- The column is made as a generated one, so each row that exists gets the value it is signed with today

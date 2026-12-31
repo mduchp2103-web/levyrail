@@ -1,4 +1,4 @@
-// REAL POSTGRES, R4-6 (ADR-034 §9 point 2, proposed): the channel of a confirmation is stored. The
+// REAL POSTGRES (ADR-034 §9 point 2): the channel of a confirmation is stored. The
 // migration runs on a database that has confirmations and withdrawals of both sides, of two orgs; what
 // each of them is signed with stays the same, byte for byte, also after the writer says another word.
 import { randomBytes, randomUUID } from "node:crypto";
