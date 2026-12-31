@@ -5,7 +5,7 @@
 -- that nobody uses is never closed by anything else, so the sweep closes it as `expired`.
 CREATE INDEX "confirmation_requests_retire_idx" ON "confirmation_requests" USING btree ("expires_at") WHERE "confirmation_requests"."email" IS NOT NULL OR "confirmation_requests"."token_hash" IS NOT NULL;
 --> statement-breakpoint
--- HELD: the number of days is a maintainer decision. It stands here and nowhere else.
+-- The number of days (ADR-034 §3.3). It stands here and nowhere else.
 CREATE FUNCTION confirmation_address_retention() RETURNS interval
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$ SELECT interval '30 days' $$;
 --> statement-breakpoint
