@@ -1,7 +1,9 @@
 # ADR-034 — Re-checks at 7 and 30 days, confirmations by agency and client, and the evidence pack
 
 - Status: **Accepted** on 23/12/2026 (levyrail-ops #4, 7987562826); §8 records the maintainer's
-  decisions, one of which changes §2.4. Proposed on 23/12/2026. This is pre-debut must-haves 5, 6 and 7 (levyrail-ops #4, 7886360251).
+  decisions, one of which changes §2.4. §9 (29/12/2026, F4-8 and R4-6) is proposed and needs
+  maintainer approval. Proposed on 23/12/2026. This is pre-debut must-haves 5, 6 and 7
+  (levyrail-ops #4, 7886360251).
 - Date: 2026-12-23
 - Ticket: pre-Product-Hunt items 5 (re-check), 6 (co-signed receipts) and 7 (evidence pack) · hard
   rules 2, 3, 5, 6, 7, 10 and 16
@@ -1087,3 +1089,92 @@ charged yet; (2) a follow-up amendment; (3) no public re-checks in this version;
    must-have 4's qualified services.
 7. **Full verifications' 30-day re-check** keeps the payload for 31 days (ADR-032 §3.5). Keep that
    (proposed), or re-check full verifications at 7 days only.
+
+## 9. Amendment (proposed 29/12/2026): the version the agency saw, and the client's channel
+
+- Status: **Proposed** on 29/12/2026; needs maintainer approval. Raised by the audit findings
+  F4-8, R4-6 and C-7 (levyrail-ops #6, 8170815466, group "before the first invited person").
+- Owners: C3 this text, the contract and the spec; C15 the functions and the builder; C2 the route;
+  C8 the receipt page and the link page; C16 the SDK verifiers; C13 the signing read; C9 the words.
+
+**Why.**
+
+- **F4-8.** `{ "as": "agency" }` confirms the receipt's **current** version at the moment of the
+  call (§3.2). A person who reads version 1 and presses the button after the receipt gained version
+  2 confirms version 2, which they never saw. The client's link is already bound: a receipt that
+  gained a version after the request is the generic `404` (§3.2, step 4).
+- **R4-6.** Every client confirmation comes through the address the agency registered (§3.2, "The
+  client's address"), yet the signed record says `channel: "email_link"`, which reads as if it came
+  simply from the client. Levyrail cannot tell a client from an agency that registered an address
+  it reads (§3.3 already says so for withdrawals).
+- **C-7.** With these two, the agency alone can still make both "confirmed by the agency" and a
+  client confirmation, by registering its own address. The record should say how each was made,
+  not hide it.
+
+**Decision proposed.**
+
+1. **The agency confirms the version it saw** (F4-8).
+   - The body of `POST /v1/{actions|verifications}/{id}/confirmations` gains an optional
+     `receipt_version` (a positive integer) beside `{ "as": "agency" }`; it is refused beside
+     `withdraws`. A value that is not a positive integer is `400 validation_failed`.
+   - When it is sent and the receipt's current version differs, the answer is
+     `409 receipt_version_changed`, with `current_version` in the problem body, and nothing is
+     written. Its place in the order of §3.2: after the generic `404`, before `not_confirmable`,
+     `already_confirmed` and `rate_limited`. A new row of §3.2's answers table.
+   - `confirm_receipt_as_agency` (C15) takes the version as a fifth parameter (a new signature:
+     the four-argument one is dropped and the grants are given again) and compares it with the
+     same version it then writes, in its transaction. So the confirmation written is always of
+     the version compared; a version made after the call is a later version, not a slipped one.
+   - A verification has one version (`1`, §3.3); any other value is `409 receipt_version_changed`.
+     A verification with no signature is `409 not_confirmable` first, as today.
+   - The dashboard always sends it, from the version on the screen. A call without it confirms the
+     current version as today (an API caller that read the receipt first), and the spec says that
+     sending it is the safe form.
+2. **The client's channel says how the address was chosen** (R4-6).
+   - **`channel` becomes a stored column** of `receipt_confirmations` (C1 gives the number, C15
+     writes the migration). Today it is derived from `as` in `confirmation_payload_core` and in the
+     list route, so changing the derivation would change the bytes of rows signed before, and of
+     every re-signing after a key's revocation (ADR-018a §2.7). The column is added as a generated
+     column computed from `as` (the rule `confirmation_payload_core` uses today: `session` for the
+     agency, `email_link` for the client), then made an ordinary column (`DROP EXPRESSION`); every
+     existing row gets the value it is signed with, with no `UPDATE` (hard rule 3). A
+     `BEFORE INSERT` trigger fills new rows. The builder, the list, the public list and the pack
+     read the column, never `as`.
+   - Rows written after the switch: a client confirmation or withdrawal gets
+     `agency_registered_email`; the agency's stays `session`. A row pending signature at the
+     switch keeps the value it was written with.
+   - **Rollout, because the verifiers' list is closed today** (the TypeScript and Python SDKs, the
+     standard, OpenAPI's `ConfirmationChannel`): the new value ships first in the contract, both
+     SDK verifiers, the shared vectors and `receipt-standard.md`; the writer starts using it only
+     after a release of both SDKs. An older verifier answers `malformed` for a new client JWS, so
+     the standard says which release first accepts it. `levyrail.confirmation.v1` keeps its name:
+     one key's set of values grows, the shape does not change. (A `v2` was weighed: it makes every
+     verifier carry two schemas for one value.)
+   - The contract's rule becomes: `agency` is `session`; `client` is `email_link` or
+     `agency_registered_email`; `agency` with `agency_registered_email`, or `client` with
+     `session`, is refused.
+3. **What the pages say** (C-7, C9's words): §3.3's words stay ("Confirmed through a link sent to
+   the address the agency registered for the client"), now for every client confirmation and
+   withdrawal on the receipt page, the public receipt (the state-only list of a `host_private`
+   receipt included, which shows no `channel`) and the PDF. Never "Confirmed by the client"
+   alone. `address_changed_since_confirmation` (§3.3) keeps its own line.
+4. **Amended by this section:** §3.2 (the body and the answers table), §3.3 (the `channel` row of
+   the schema table, and the column), spec §6.6j, `ConfirmationChannel` and its rule in
+   `packages/contracts/src/api/confirmations.ts`, both SDK verifiers and the standard.
+5. **Not changed:** who may confirm (§3.2), the limits, the token, the link page's allowlist, and
+   the evidence pack's form (a confirmation's JWS is carried as it is).
+
+**Tests** (red first, two account orgs, two client orgs each, two sites): an agency confirmation
+with `receipt_version` 1 after the receipt gained version 2 is `409` and writes nothing, in org A,
+while org B's confirmation of its own version 1 succeeds; a confirmation with the current version
+succeeds; `receipt_version` beside `withdraws` is `400`; a new client confirmation's JWS has
+`agency_registered_email`; a JWS with `email_link` still verifies in both SDKs; `agency` with
+`agency_registered_email`, and `client` with `session`, are refused by the contract and both SDKs;
+a row signed before the column, re-signed after a key's revocation, gives the same bytes.
+
+**Rejected.** Making `receipt_version` required at once (it breaks every API caller today; the
+dashboard is the case that matters). A second schema name for the client channel (every verifier
+would need two code paths for one key's value). Dropping client confirmations until a client can
+prove itself (a passkey, §8 point 4 option (b)): it stays the later path. **C-7 is labelled, not
+closed:** the agency can still make both kinds; the record and the pages now say how each was
+made.
