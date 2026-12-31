@@ -483,10 +483,6 @@ BEGIN
     RAISE EXCEPTION 'outcome_not_unknown: the call started less than an hour ago; its usage may still come'
       USING ERRCODE = 'check_violation';
   END IF;
-  -- ADR-004d: a hold whose call has not started is not settled; nothing about it is unknown yet.
-  IF r.status = 'RESERVED' THEN
-    RAISE EXCEPTION 'outcome_not_unknown: the call has not started' USING ERRCODE = 'check_violation';
-  END IF;
   IF r.status <> 'PENDING' THEN
     RAISE EXCEPTION 'hold_not_pending: the hold is %', r.status USING ERRCODE = 'check_violation';
   END IF;
