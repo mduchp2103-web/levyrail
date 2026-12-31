@@ -138,7 +138,19 @@ export function renderAlertSlack(a: AlertMessage) {
   };
 }
 
+// SMTP (RFC 5321 §4.5.3.1.6) allows 1000 octets a line with its CRLF, and an alert's link may be 2048
+// characters. A long link moves to a line of its own; one that still does not fit is left out, never
+// the alert.
+const MAX_EMAIL_LINE = 998;
+
 export function renderAlertEmail(a: AlertMessage): { subject: string; text: string } {
+  const inline = `The receipt: ${a.receiptUrl}`;
+  const link =
+    inline.length <= MAX_EMAIL_LINE
+      ? [inline]
+      : a.receiptUrl.length <= MAX_EMAIL_LINE
+        ? ["The receipt:", a.receiptUrl]
+        : null;
   return {
     subject: `Levyrail: ${a.title.charAt(0).toLowerCase()}${a.title.slice(1)}`,
     text: [
@@ -147,8 +159,9 @@ export function renderAlertEmail(a: AlertMessage): { subject: string; text: stri
       ...a.lines,
       THAT_RUN,
       "",
-      `The receipt: ${a.receiptUrl}`,
-      "(The link opens only for a signed-in person of the org.)",
+      ...(link === null
+        ? ["The receipt's link is too long for an e-mail. Open the receipt in the dashboard."]
+        : [...link, "(The link opens only for a signed-in person of the org.)"]),
     ].join("\n"),
   };
 }
