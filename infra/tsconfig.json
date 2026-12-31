@@ -3,5 +3,14 @@
   "compilerOptions": {
     "types": ["node"]
   },
-  "include": ["alerts", "ci", "landing/functions", "seed", "seo", "test", "vitest.config.ts"]
+  "include": [
+    "alerts",
+    "ci",
+    "forwarder",
+    "landing/functions",
+    "seed",
+    "seo",
+    "test",
+    "vitest.config.ts"
+  ]
 }
