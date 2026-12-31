@@ -239,6 +239,17 @@ export const PROBLEMS = {
     retryable: false,
   },
   cms_unavailable: { status: 502, title: "The CMS could not be read", retryable: true },
+  // ADR-004d §2.2: an owner settles a held cost.
+  cost_already_settled: {
+    status: 409,
+    title: "The cost is settled already",
+    retryable: false,
+  },
+  execution_open: {
+    status: 409,
+    title: "The execution is open or has not started, so its cost is not known yet",
+    retryable: true,
+  },
   // Connector accounts (docs/api-spec-v1.md §6.6a; docs/debut/f1-connectors-spec.md §5b).
   credential_can_write: {
     status: 422,
