@@ -1042,6 +1042,30 @@ back to their defaults; until the measurement is done and that is set, sign-ups 
    not declared in `render.yaml`). **Not chosen:** a per-key limit after a valid key instead of the per-address one,
    because the key lookup would run before the count that protects it.
 
+7. **The measurement of item 1 was made on 28/12/2026 (staging, the release `c32d993b`), and it
+   chooses variant (b) of item 2. Accepted on 31/12/2026 by the maintainer.** Four calls with the
+   diagnostic gave these results:
+   - **On the direct host** the visitor is second from the right in the chain, and both header
+     sources name the visitor. `LEVYRAIL_TRUSTED_PROXY_HOPS=2` counts the visitor there, as before.
+   - **Through the web** the chain has five entries and the visitor is fifth from the right. The
+     counted entry (second from the right) is the web's own proxy, so every visitor of the app
+     shares its bucket, as this section's problem says. Both header sources name that proxy too, not
+     the visitor. A second visitor on another network was counted as the same proxy.
+   - **Variant (a) is out:** the headers do not carry the visitor on both paths.
+   - **A fixed position from the right (the visitor's place on the web path) is not an option.**
+     Nothing in a request proves that it came through the web, so one position cannot be right on both
+     paths. It is the case item 2 (c) refuses for a bigger hops value.
+   - **Only the trusted forwarder of item 2 (b) can say that a request came through the web.**
+     `LEVYRAIL_CLIENT_ADDRESS_SOURCE` stays unset (`chain`) until that front exists, its secret is
+     set on both ends, and the call with invented headers of item 5 shows that a caller cannot
+     choose its own address on any path; until then the interim production exception above stays, and
+     sign-ups stay closed as it says. Nothing is changed by this item itself: the API side exists
+     (item 5), and the front is separate work.
+   - **Where the front runs:** it is a Cloudflare Worker route on `app.levyrail.com`, and it never stands
+     behind the web's rewrite.
+   - **The diagnostic route** stays off except during a measurement; it is used once more for the check
+     of item 5 with the front in place, and is removed (or left off) when the fix is in, as item 1 says.
+
 **Acceptance (C2, two tenants/visitors).** The probe answers `404` with the flag off; with it on, its
 output holds no address and no header value (a canary address sent in each header never appears).
 After the fix: visitors A and B behind two addresses through the web are counted apart (A at its
