@@ -1,6 +1,5 @@
--- F14-4 (low). The sign-in callback called the provider before it knew a flow existed: an
--- invented state spent a provider call with our client secret. The auth role can now ask, read
--- only, whether a login flow of that provider is live. The consume in oauth_complete_login still
+-- The auth role can ask, read only, whether a login flow of that provider is live, so that the
+-- sign-in callback calls the provider only for a flow that exists. The consume in oauth_complete_login still
 -- decides (ADR-011 §2.2, sentence added by the route's owner); a flow can end between the two.
 -- Unknown, used, expired, another provider's and a connect flow all answer false, so the answer
 -- tells a caller nothing the consume would not.
