@@ -11,6 +11,7 @@
   "devDependencies": {
     "@types/pg": "^8.23.1",
     "ajv": "^8.20.0",
+    "workerd": "1.20261217.1",
     "yaml": "^2.9.1"
   },
   "dependencies": {
