@@ -185,7 +185,7 @@ export function ReceiptPage({
     // F14-16 (ADR-020 A6 item 5): whether it is an undo comes from the action's status until
     // `ReceiptV1` carries `undoes`; a status that fails to load leaves the receipt as it was.
     // At most UNDO_WAIT_MS: a status that never answers must not hold the receipt back. A status
-    // that fails or is late gives `null` (unknown), never `false` (C7 8180376456 Q2).
+    // that fails or is late gives `null` (unknown), never `false`.
     let timer: ReturnType<typeof setTimeout> | undefined;
     const undoOf: Promise<boolean | null> =
       api.getAction === undefined

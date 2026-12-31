@@ -51,7 +51,7 @@ function approval(r: Receipt, undo: boolean | null): TimelineStep {
   const { status, approval: decision } = r.authorization;
   const step = { id: "approval", label: "Approval" };
   // F14-16 (ADR-020 A6 item 5): an undo is never authorized by a policy ALLOW (§2.4). When the page
-  // cannot tell (`null`), the step claims neither: true of both (C7 8180376456 Q2).
+  // cannot tell (`null`), the step claims neither: true of both.
   if (status === "AUTHORIZED" && decision === null && undo === null)
     return { ...step, state: "done", detail: "Authorized; no approval record" };
   if (status === "AUTHORIZED" && decision === null && undo)
