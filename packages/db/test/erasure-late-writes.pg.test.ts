@@ -1,4 +1,4 @@
-// REAL POSTGRES. F16-4 (ADR-010 §2.8 point 2): what a request that was already running writes about a
+// REAL POSTGRES. ADR-010 §2.8 point 2: what a request that was already running writes about a
 // person or their account does not outlive the account's erasure. Each write is tried twice: after the
 // erasure, and in a transaction that is open when the erasure starts. Two accounts; the other one's writes go on.
 import { randomUUID } from "node:crypto";
@@ -16,7 +16,7 @@ interface Account {
   readonly identity: string;
 }
 
-describePg("writes that are late for an erasure (F16-4, real Postgres)", () => {
+describePg("writes that are late for an erasure (real Postgres)", () => {
   let pgx: FreshPostgres;
   let n = 0;
   beforeAll(async () => {

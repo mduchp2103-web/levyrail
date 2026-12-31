@@ -225,6 +225,9 @@ The rule:
    by the tombstone, so the ledger still shows that the step happened and holds nothing of the
    customer's; for a table where a new row has no meaning after erasure (a snapshot, a draft, a
    policy version) it **refuses** (`content_erased`). Propose is already refused by the account lock.
+   Rows that `erase_account` deletes are refused too (31/12/2026): `chat_link_codes`, `email_checks`,
+   `notification_settings` (every save of a destination writes it first), `report_branding`,
+   `slack_installations`, and an `oauth_flows` row that has an org.
 3. **A test, red first:** one connection reports a result (or inserts a verification result) for an
    org while another runs `erase_account` for it, interleaved so that the write commits after the
    check and before the `UPDATE`s, and again after them: in both orders the row is either refused or
