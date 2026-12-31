@@ -1,0 +1,31 @@
+// The Worker of the trusted forwarder (ADR-005 §13 item 7). Nothing in CI deploys it.
+{
+  "$schema": "https://unpkg.com/wrangler@4.177.0/config-schema.json",
+  "name": "levyrail-forwarder",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-17",
+  // The paths that the web rewrites to the API (render.yaml), and nothing else. Without a route the web's
+  // own rewrite answers.
+  "routes": [
+    { "pattern": "app.levyrail.com/v1/*", "zone_name": "levyrail.com" },
+    { "pattern": "app.levyrail.com/public/*", "zone_name": "levyrail.com" },
+    {
+      "pattern": "app.levyrail.com/.well-known/levyrail-receipt-keys.json",
+      "zone_name": "levyrail.com",
+    },
+  ],
+  // Reached through the routes only.
+  "workers_dev": false,
+  "preview_urls": false,
+  // No log of any kind: a request holds the visitor's address and the shared secret.
+  "observability": {
+    "enabled": false,
+    "logs": { "enabled": false, "invocation_logs": false },
+    "traces": { "enabled": false },
+  },
+  "logpush": false,
+  "tail_consumers": [],
+  "send_metrics": false,
+  // Names only; the values are set as secrets of the Worker (README.md).
+  "secrets": { "required": ["UPSTREAM_ORIGIN", "FORWARD_SECRET"] },
+}

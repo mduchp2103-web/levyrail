@@ -1,7 +1,7 @@
 // The trusted forwarder of ADR-005 §13 item 2 (b): the front that the browser talks to for `/v1/*`,
 // `/public/*` and the one receipt keys path. It names the visitor's address to the API and proves with a
 // shared secret that it did. Off by default: without both variables it answers 503 and calls nothing.
-// Nothing here is deployed.
+// The Worker around it is worker.ts.
 //
 // It must run behind an edge that sets `CF-Connecting-IP` itself and overwrites a caller's value; that
 // header is the only source of the address. It writes no log, and no answer of its own holds a value.

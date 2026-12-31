@@ -3,11 +3,11 @@
 The front that the browser talks to for `/v1/*`, `/public/*` and the one path
 `/.well-known/levyrail-receipt-keys.json`: the paths that the web sends to the API. It tells the API
 which address the visitor has, so that the per-address limits count visitors and not the web's own proxy.
-It is one function, `forward(request, env, upstream)` in `src/forwarder.ts`, in the style of a Cloudflare
-Worker and with no platform dependency.
+`forward(request, env, upstream)` in `src/forwarder.ts` holds the rules and has no platform dependency;
+`src/worker.ts` is the Cloudflare Worker around it, and `wrangler.jsonc` its routes and settings.
 
-**Nothing is deployed, and it is off by default.** There is no entry point, route or deploy
-configuration here. Without both variables below it answers `503` and calls nothing.
+**Nothing is deployed, and it is off by default.** No workflow deploys it. Without both variables below it
+answers `503` and calls nothing. Both are set as secrets of the Worker, so no value is in this repository.
 
 | Variable          | Value                                                                                                            |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -30,7 +30,14 @@ direct host) shows that a caller cannot choose its own address.
 values differ, and the API ignores the two headers and counts the proxy chain; calls are still answered,
 but visitors share one bucket until both ends match.
 
-## Before an entry point is written
+## The Worker
 
-- **Caching and encoding.** The platform's `fetch` may cache or re-encode the exchange. The entry point must pass `cache: "no-store"` on a Worker, or drop `accept-encoding` on Node, and a test must show that a gzip answer, a `304` and a `HEAD` come through unchanged.
-- **Paths.** Doubly encoded dots, `%00` and `;` segments stay under `/v1/` or `/public/`; a front that decodes twice must refuse them first.
+- It is a route on `app.levyrail.com` for the paths that the web rewrites to the API. It never stands
+  behind that rewrite: there the edge names the web's proxy, not the visitor.
+- Workers Logs, Logpush, `workers.dev` and preview addresses are off.
+- `fetch` runs with `cache: "no-store"`. `test/worker.test.ts` runs the Worker on workerd and shows that a
+  gzip answer, a `304`, a `HEAD`, a `302` and a 5 MiB body in each direction come through unchanged.
+- **Only a deployed Worker can show** that the edge overwrites a caller's `CF-Connecting-IP`, and what a
+  client that does not ask for gzip receives.
+- Doubly encoded dots, `%00` and `;` segments stay under `/v1/` or `/public/`; a front that decodes twice
+  must refuse them first.
