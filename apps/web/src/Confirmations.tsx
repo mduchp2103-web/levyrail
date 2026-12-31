@@ -35,6 +35,13 @@ export const ADDRESS_CHANGED = "The agency changed that address after the confir
 export const OUTCOME_UNKNOWN =
   "No answer came back, so it is not known whether this was saved. The card was read again to show what is.";
 
+/** `409 receipt_version_changed` (ADR-034 §3.2): nothing was saved, and the page shows the new one. */
+const NEWER_LOADED =
+  "Not confirmed: this receipt has a newer signed version. This page shows it now. Read it, then confirm.";
+const NEWER_NOT_LOADED =
+  "Not confirmed: this receipt has a newer signed version, and it could not be loaded. Reload the page to see it.";
+const NO_SIGNED_VERSION = "This page shows no signed version of the receipt to confirm.";
+
 type Load =
   | { readonly kind: "loading" }
   | { readonly kind: "failed" }
@@ -155,11 +162,14 @@ export function Confirmations({
   api,
   actionId,
   currentVersion,
+  reloadReceipt,
 }: {
   api: ConfirmationsApi;
   actionId: string;
   /** The newest signed version of the receipt shown; a confirmation of another says so. */
   currentVersion: number | null;
+  /** Reads the receipt again and draws it: its newest signed version, null when it has or gave none. */
+  reloadReceipt?: () => Promise<number | null>;
 }) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [busy, setBusy] = useState<"agency" | "withdraw" | "client" | null>(null);
@@ -249,7 +259,12 @@ export function Confirmations({
       if (isDefiniteRefusal(err) && err.problem.code === "confirmation_email_unchecked")
         setClient({ kind: "no_address" });
       else if (isDefiniteRefusal(err) && err.problem.code === "already_confirmed") read();
-      else {
+      else if (isDefiniteRefusal(err) && err.problem.code === "receipt_version_changed") {
+        // The newer version is drawn and nothing more is sent: only a new click may confirm it.
+        const drawn = (await reloadReceipt?.()) ?? null;
+        const newer = drawn !== null && drawn !== currentVersion;
+        setErrors((e) => ({ ...e, [row]: newer ? NEWER_LOADED : NEWER_NOT_LOADED }));
+      } else {
         setErrors((e) => ({ ...e, [row]: refusalLine(err) }));
         // The write may have landed: read again (a GET), never send it twice (hard rule 5).
         if (!isDefiniteRefusal(err)) read();
@@ -324,22 +339,28 @@ export function Confirmations({
           <Row
             name="Agency"
             badge={<Badge>Not confirmed</Badge>}
-            line="Confirming says you have seen this receipt. It checks nothing new."
+            line={
+              currentVersion === null
+                ? NO_SIGNED_VERSION
+                : "Confirming says you have seen this receipt. It checks nothing new."
+            }
             action={
-              <Button
-                icon={<Icon name="user-check" />}
-                loading={busy === "agency"}
-                onClick={() => {
-                  if (busy === null)
-                    void act(
-                      "agency",
-                      () => api.confirmAsAgency(actionId),
-                      "Confirmed. It is on this receipt and in new evidence packs.",
-                    );
-                }}
-              >
-                Confirm as the agency
-              </Button>
+              currentVersion === null ? undefined : (
+                <Button
+                  icon={<Icon name="user-check" />}
+                  loading={busy === "agency"}
+                  onClick={() => {
+                    if (busy === null)
+                      void act(
+                        "agency",
+                        () => api.confirmAsAgency(actionId, currentVersion),
+                        "Confirmed. It is on this receipt and in new evidence packs.",
+                      );
+                  }}
+                >
+                  Confirm as the agency
+                </Button>
+              )
             }
             error={errors.agency}
             history={<History party={agency} current={currentVersion} />}

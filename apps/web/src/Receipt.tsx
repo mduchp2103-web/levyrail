@@ -188,6 +188,17 @@ export function ReceiptPage({
     );
   }, [api, id]);
   useEffect(load, [load]);
+  /** Reads the receipt again without taking the page away; a failed read leaves it as it is. */
+  const reload = useCallback(async () => {
+    const mine = ++latest.current;
+    try {
+      const receipt = await api.getActionReceipt(id);
+      if (mine === latest.current) setState((s) => (s.kind === "ready" ? { ...s, receipt } : s));
+      return newestSignedVersion(receipt.signatures);
+    } catch {
+      return null;
+    }
+  }, [api, id]);
 
   // The page keeps its one h1 in every state (#1033).
   if (state.kind === "loading")
@@ -414,6 +425,7 @@ export function ReceiptPage({
                 api={confirmations}
                 actionId={receipt.action_id}
                 currentVersion={newestSignedVersion(receipt.signatures)}
+                reloadReceipt={reload}
               />
             )}
         </div>

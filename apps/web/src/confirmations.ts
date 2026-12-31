@@ -2,7 +2,7 @@
  * Confirmations of an action receipt (ADR-034 §3, api-spec §6.6j): the list, the agency's own
  * confirmation and its withdrawal, and the request for a link to the client. Session only, CSRF
  * from the client. The org, the client and the person are never parameters (hard rule 2): the
- * body is `{ as: "agency" }`, `{ withdraws }` or `{}`.
+ * body is `{ as: "agency", receipt_version }`, `{ withdraws }` or `{}`.
  */
 import type { ApiClient } from "./api.js";
 import type { components, paths } from "./generated/openapi.js";
@@ -14,7 +14,12 @@ export type ConfirmationLinkRequest = components["schemas"]["ConfirmationLinkReq
 
 export interface ConfirmationsApi {
   listConfirmations(actionId: string): Promise<ConfirmationList>;
-  confirmAsAgency(actionId: string): Promise<ConfirmationV1>;
+  /**
+   * `receiptVersion`: the signed version the person sees, from the response that drew the page.
+   * When the receipt has a newer one the answer is `409 receipt_version_changed` and nothing is
+   * written (ADR-034 §3.2).
+   */
+  confirmAsAgency(actionId: string, receiptVersion: number): Promise<ConfirmationV1>;
   withdrawConfirmation(actionId: string, confirmationId: string): Promise<ConfirmationV1>;
   requestConfirmationLink(actionId: string): Promise<ConfirmationLinkRequest>;
 }
@@ -28,8 +33,11 @@ export function createConfirmationsApi(client: ApiClient): ConfirmationsApi {
   return {
     listConfirmations: (actionId) =>
       client.request<ConfirmationList>("GET", fillPath(LIST, { id: actionId })),
-    confirmAsAgency: (actionId) =>
-      client.request<ConfirmationV1>("POST", fillPath(LIST, { id: actionId }), { as: "agency" }),
+    confirmAsAgency: (actionId, receiptVersion) =>
+      client.request<ConfirmationV1>("POST", fillPath(LIST, { id: actionId }), {
+        as: "agency",
+        receipt_version: receiptVersion,
+      }),
     withdrawConfirmation: (actionId, confirmationId) =>
       client.request<ConfirmationV1>("POST", fillPath(LIST, { id: actionId }), {
         withdraws: confirmationId,
