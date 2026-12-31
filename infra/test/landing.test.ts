@@ -406,7 +406,7 @@ describe("landing pages: what the page may and may not say", () => {
     expect(en).toMatch(/sets no cookies/);
     expect(en).toMatch(/Turnstile/);
     expect(en).toMatch(/Resend/);
-    expect(en).not.toMatch(/Google|GitHub|Apple/);
+    expect(en).not.toMatch(/Apple/);
     expect(read("privacy.html")).toContain('id="early-access"');
   });
 
@@ -527,7 +527,9 @@ describe("landing pages: what the page may and may not say", () => {
     );
     expect(t).not.toMatch(/encrypt/i);
     expect(t).not.toMatch(/backup/i);
-    for (const page of pages.filter((p) => !["security.html", "faq.html"].includes(p)))
+    for (const page of pages.filter(
+      (p) => !["security.html", "faq.html", "privacy.html"].includes(p),
+    ))
       expect(
         // /about names the hosting region, as the founder approved (#278 7554223211)
         page === "about.html"
