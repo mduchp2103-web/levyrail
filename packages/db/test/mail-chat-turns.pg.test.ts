@@ -125,11 +125,24 @@ describePg("the turns of the orgs in the mail and chat queues (R7-9, real Postgr
     expect(performance.now() - start).toBeLessThan(5_000); // was minutes: the turn was read again for each mail
   });
 
-  it("confirmation mails: one that waits for another try does not count as taken", async () => {
+  it("confirmation mails: one that waits for another try was a turn too", async () => {
     await mails(0, 2, 9_000);
     await mails(1, 1, 1);
     await raw(sql`update confirmation_request_mails set status = 'retry', attempt = 1, claimed_at = now(),
       next_attempt_at = now() + interval '1 hour' where next_attempt_at = (select min(next_attempt_at) from confirmation_request_mails)`); // prettier-ignore
-    expect([await nextMail(), await nextMail(), await nextMail()]).toEqual([0, 1, -1]);
+    expect([await nextMail(), await nextMail(), await nextMail()]).toEqual([1, 0, -1]);
+  });
+
+  it("confirmation mails: an org whose every mail must be tried again leaves the others their turn", async () => {
+    await mails(0, 12, 9_000);
+    await mails(1, 3, 10);
+    const got: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      got.push(await nextMail());
+      // the provider puts each mail of the first org off; those of the other are sent
+      await raw(sql`update confirmation_request_mails set status = 'retry', finished_at = null, next_attempt_at = now() + interval '1 minute'
+        where status = 'sent' and org_id = ${orgs[0]}::uuid`); // prettier-ignore
+    }
+    expect(got).toEqual([0, 1, 0, 1, 0, 1, 0, 0]);
   });
 });
