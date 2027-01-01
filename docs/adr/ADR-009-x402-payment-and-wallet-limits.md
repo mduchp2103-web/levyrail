@@ -160,6 +160,27 @@ Stated limit: once a token is issued the agent may pay; a limit lowered after th
 recall it. The kill switch does not either, for the same reason. Token lifetimes are short
 (ADR-007).
 
+### 2.4b An amount counts on the day it may be paid (proposed, needs maintainer approval)
+
+The daily and monthly limits bound what a wallet pays in a UTC day and month, not what is proposed in
+them. Levyrail does not see the payment; the agent may pay from the moment its execution token is
+issued, for at most ten minutes, so the day of the token is the day of the payment.
+
+- **Before the token**, a held amount counts in the current day and month, whatever day it was
+  proposed on. It is released as today: rejected, cancelled, expired or invalidated.
+- **At the token**, the database writes the UTC day on the token's row, under the wallet's lock. From
+  then on the amount counts in that day only, spent or still unknown.
+- **No new refusal.** An amount that waits is already part of today's total, so the token adds nothing
+  to it. A lowered daily limit still stops new proposals only (§2.4a).
+- **The receipt's `counted_day`** is the day of the token once there is one, and the day of the hold
+  before that. A payment whose token was issued before this change keeps the day of its hold, so no
+  receipt already issued changes.
+- **Stated limits.** A payment approved on Monday and not started uses Tuesday's limit as well, until
+  it starts or expires (at most seven days). A token issued just before midnight and paid just after it
+  counts in the earlier day.
+- **Rejected: count in the day of the proposal and check the total again at the token.** A payment a
+  person has approved would then be refused because newer proposals took the day.
+
 ### 2.5 When a hold ends
 
 One function, `wallet_settle()`, a trigger on the action's events: it runs in the transaction of

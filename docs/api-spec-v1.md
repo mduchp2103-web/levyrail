@@ -1600,7 +1600,9 @@ no hold, no event. It is a `409`, and never shows another wallet's or tenant's f
 - `wallet_recipient_not_allowed`: the wallet has a list of recipients and `pay_to` is not on it;
 - `wallet_limit_exceeded`: the problem has `limit` (`per_payment`, `per_day` or `per_month`) and, for
   the last two, `held`: how much of that limit pending proposals hold, an atomic string. A day and a
-  month are UTC; an amount counts in the day and month of its hold and never moves.
+  month are UTC; an amount counts in the day and month of its hold and never moves. **Proposed**
+  (ADR-009 §2.4b, not in force): an amount counts in the current day until its token is issued, and
+  from then on in the day of the token.
 
 The limit is checked again at the approval and at the token, against the row as it is then: a
 recipient removed, a lower per-payment limit or a closed wallet (every limit zero) invalidates the
