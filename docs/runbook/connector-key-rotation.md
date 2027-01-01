@@ -49,7 +49,7 @@ pnpm exec tsx packages/db/src/ops/reseal-connector-secrets.ts
 **Read the first line of the dry run.** It must say `current key id=` the **new** id and `secondary key id=` the **old**
 one. The other way round is step 1: the command would seal everything under the old key and call that finished.
 
-Do not run `seal-cms-site.ts` between step 2 and the end of step 3. The command trusts a secret that a **service** sealed
+Do not run `seal-cms-site.ts` between step 2 and the first real run of step 3 that re-sealed the other rows. The command trusts a secret that a **service** sealed
 with the new key. One sealed from your own shell with a mistyped key would prove that wrong key.
 
 The dry run opens every row and writes nothing. It ends with `not finished` while there is something to seal. The real run
@@ -59,13 +59,17 @@ writes one row per transaction, and running it again is safe.
 | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `nothing written: no stored secret opens …`   | The current key is not the one the services use, or no secret was made since step 2. Check the key, or make one secret through a service |
 | `connector_pending_secrets: … =1` or more     | A WooCommerce connection that was started and not finished. It goes by itself in a little over an hour. Run the command again            |
-| `not written <id>`                            | The row is fine: a lock or a lost connection. Run the command again                                                                      |
+| `not written <id>`                            | A lock or a lost connection; the row is as it was. Run the command again. If it stays, stop and ask                                      |
 | `does not open <id>` or `unknown key id <id>` | **First suspect your own four values, not the row.** See below                                                                           |
 
 **Before you touch a row that does not open**, compare the secondary key and its id with the services' values, and use that
-account or site through a running service. If the service can use it, the row is healthy and your values are wrong: change
-nothing and correct them. Only when the services cannot use it either is the row unusable. Then revoke and connect the
-account again, or, once the rest of step 3 is finished, seal the site again with `seal-cms-site.ts`.
+account, site or Slack workspace through a running service. If the service can use it, the row is healthy and your values
+are wrong: change nothing and correct them. Only when the services cannot use it either is the row unusable. Then:
+
+1. Run the command until rows of this kind are the only ones left. Every other row is then under the new key.
+2. Revoke and connect the account or workspace again. For a site, run `seal-cms-site.ts` with the values of step 2.
+   If the customer does not answer, the row can be cleared by a reviewed statement (ADR-040 §2.6).
+3. Run the command again until it says `finished`.
 
 Keep the old key off-line until the last backup made before step 3 has expired, unless it leaked. After restoring such a
 backup, load the old key as secondary, make one new secret through a service, and run the command again.
