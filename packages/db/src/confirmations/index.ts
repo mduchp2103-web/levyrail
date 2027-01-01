@@ -319,6 +319,8 @@ export interface ConfirmationLinkView {
   readonly agencyName: string;
   /** Set: the click withdraws the confirmation of this version. Null: it confirms. */
   readonly clientConfirmedVersion: number | null;
+  /** The site a `cms.publish_post` was published on, as signed (ADR-034 §3.2); null for every other type. */
+  readonly targetHost: string | null;
 }
 
 const checkOf = (fn: string, c: unknown): ConfirmationLinkView["checks"][number] => {
@@ -339,11 +341,14 @@ export async function viewConfirmationLink(
   const row = await one(tx, fn, sql`select * from confirmation_view(${tokenHash})`);
   if (row === undefined) return null;
   const { type, checks, agency_name: agencyName, client_confirmed_version: version } = row;
+  // absent while the database is older than this app
+  const targetHost = row["target_host"] ?? null;
   if (
     typeof type !== "string" ||
     !Array.isArray(checks) ||
     typeof agencyName !== "string" ||
-    (version !== null && typeof version !== "number")
+    (version !== null && typeof version !== "number") ||
+    (targetHost !== null && typeof targetHost !== "string")
   )
     throw new Error(`${fn}: unexpected answer`);
   return {
@@ -351,6 +356,7 @@ export async function viewConfirmationLink(
     checks: checks.map((c) => checkOf(fn, c)),
     agencyName,
     clientConfirmedVersion: version,
+    targetHost,
   };
 }
 
