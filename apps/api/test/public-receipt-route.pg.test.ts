@@ -271,6 +271,7 @@ describePg("GET /public/receipts/{public_id} (ADR-005 §2.11, real Postgres)", (
         verification: {
           checks: [{ check: "http_check", result: "pass", checked_at: T0.toISOString() }],
         },
+        undone: null,
       });
       expect(body.action_id).toBe(m.action);
       for (const secret of [...(await privateIds(t, m)), ...(await privateIds(other, m))])
