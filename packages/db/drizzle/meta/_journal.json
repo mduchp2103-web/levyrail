@@ -1513,6 +1513,13 @@
       "when": 1798540847890,
       "tag": "0215_wallet_limit_gate",
       "breakpoints": true
+    },
+    {
+      "idx": 216,
+      "version": "7",
+      "when": 1798540848890,
+      "tag": "0216_mainnet_ceiling",
+      "breakpoints": true
     }
   ]
 }
