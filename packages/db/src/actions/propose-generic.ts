@@ -60,6 +60,11 @@ export interface GenericProposalInput {
    */
   readonly vat?: VatFacts | undefined;
   /**
+   * VAT information is off (ADR-012 §6): a new proposal with `vat` is `invalid_payload`
+   * `vat_not_available`. After the replay, so that a key that was accepted still gets its action.
+   */
+  readonly refuseVat?: boolean;
+  /**
    * What `buildApprovalMessage(...).buttons` of `@levyrail/notify` says for this proposal
    * (ADR-013 §2.4): whether the chat message of the approval may carry buttons. Absent: no
    * buttons. Read only when the action is left PENDING.
@@ -191,6 +196,9 @@ export async function proposeGenericAction(
 
   const covering = await killSwitchCovers(db, principal.orgId, input.apiKeyId);
   if (covering !== null) throw new KillSwitchActive(covering);
+
+  if (vat !== undefined && input.refuseVat === true)
+    throw new ActionError("invalid_payload", "vat_not_available");
 
   // ADR-014 §2.4, before the registry is asked: for a sandbox key every other type is the same
   // refusal, known or not.

@@ -151,8 +151,9 @@ it, so a caller could take its facts for recorded.
 - One setting of the API, **`LEVYRAIL_VAT_INFO`**, `off` (the default) or `on`. Another word stops
   the start-up. It is for the deployment, not for an organisation.
 - **Off:** a proposal that carries `vat` is `400 validation_failed`, with the path `$.vat` and "VAT
-  information is not available". It is refused with the shape errors, before a replay of its key is
-  looked up. Nothing is written, and the same key can be used again without `vat`.
+  information is not available". Nothing is written, and the same key can be used again without `vat`.
+  The refusal comes after the replay and the kill switch: a key that was accepted while the setting was
+  on still gets its own action, so that a retry never leads to a second one.
 - **On:** §2 as written: the facts go into the snapshot, and settlement queues the job.
 - The setting looks at new proposals only. An action proposed while it was on keeps its facts, its
   job and its block, and a receipt that was issued never changes.

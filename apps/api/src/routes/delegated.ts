@@ -126,6 +126,10 @@ export function chatButtonsFor(body: ProposeGenericActionRequest): boolean {
 const fail = (c: Context<Env>, code: ProblemCode, detail?: string) =>
   problemResponse(c, code, detail === undefined ? {} : { detail });
 
+/** `400` on the `vat` of a proposal, in the form of a shape error (spec §4.1, §4.13). */
+export const vatRefused = (c: Context<Env>, message: string): Response =>
+  problemResponse(c, "validation_failed", { errors: [{ path: "$.vat", message }] });
+
 /**
  * `POST /v1/actions`, delegated body. Agent key with `actions:write` (checked by the caller's
  * route); the tenant and the agent come from the key, never the body.
@@ -161,8 +165,8 @@ export async function proposeDelegated(
           ...(body.execution_mode === undefined ? {} : { executionMode: body.execution_mode }),
           payload: body.payload,
           estimate: body.estimate,
-          // ADR-012 §2.1. The route has refused it already when VAT information is off (§6).
-          ...(body.vat === undefined ? {} : { vat: body.vat }),
+          // ADR-012 §2.1 and §6: off by default, and then refused, never dropped in silence.
+          ...(body.vat === undefined ? {} : { vat: body.vat, refuseVat: deps.vatInfo !== true }),
           expiresAt: new Date(body.expires_at),
           maxExpiresAt: new Date(opts.now.getTime() + MAX_OFFER_MS),
           registry: deps.registry ?? DEFAULT_REGISTRY,
@@ -212,6 +216,8 @@ export async function proposeDelegated(
       case "expired":
         return fail(c, "invalid_expiry");
       case "invalid_payload":
+        if (e.message === "vat_not_available")
+          return vatRefused(c, "VAT information is not available");
         // The refusals whose reason is not in the payload itself are named: F1 §5, and a reverse
         // type, which only the undo path proposes (ADR-020 amendment A1).
         return e.message === "account_mismatch" || e.message === "undo_only_type"

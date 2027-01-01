@@ -1542,7 +1542,7 @@ absent the key is absent, so the snapshot hash of an action without facts does n
 
 **Off by default** (ADR-012 §6): unless the deployment sets `LEVYRAIL_VAT_INFO=on`, a proposal that
 carries `vat` is `400 validation_failed` with the path `$.vat` and "VAT information is not available",
-before the replay of its key. Nothing is written. Receipts that carry a block already keep it.
+after the replay (a key accepted earlier still gets its action) and the kill switch. Nothing is written. Receipts that carry a block already keep it.
 
 **The receipt** gains one additive field `vat` (§4.9): `null` when the action has no facts or never
 executed; `{ "status": "pending" }` between settlement and the first block (a pending result is never

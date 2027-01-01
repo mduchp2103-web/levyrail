@@ -47,7 +47,7 @@ import type { ApiDeps } from "../deps.js";
 import { requireRole } from "../auth/member-role.js";
 import { problemResponse } from "../problems.js";
 import { readCapped } from "../read-capped.js";
-import { isGenericProposal, proposeDelegated } from "./delegated.js";
+import { isGenericProposal, proposeDelegated, vatRefused } from "./delegated.js";
 import { agentPrincipal } from "./agent-principal.js";
 import { busyAnswer, databaseBusy } from "./database-busy.js";
 
@@ -237,12 +237,8 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
     if (isGenericProposal(raw.json)) {
       const generic = checkBody(ProposeGenericActionRequest, raw.json);
       if (generic instanceof Response) return generic;
-      // ADR-012 §6: off by default. Refused with the shape errors, before a replay, and never
-      // dropped in silence: the caller would take the facts for recorded.
-      if (generic.vat !== undefined && deps.vatInfo !== true)
-        return problemResponse(c, "validation_failed", {
-          errors: [{ path: "$.vat", message: "VAT information is not available" }],
-        });
+      if (generic.vat !== undefined && generic.execution_mode === "managed")
+        return vatRefused(c, "only a delegated proposal carries vat");
       return proposeDelegated(c, deps, generic, raw.text, {
         now: now(),
         dailyActionLimit,
