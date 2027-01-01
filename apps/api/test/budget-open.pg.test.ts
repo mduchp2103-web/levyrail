@@ -1,5 +1,5 @@
 // REAL POSTGRES: the three routes of ADR-004d (docs/api-spec-v1.md §4.4a) under role levyrail_app. Two
-// tenants, each with two agents' keys. A person with the role `owner` sees the budget blocks and the held
+// tenants, each with an agent. A person with the role `owner` sees the budget blocks and the held
 // costs, settles one and clears another; everybody else is refused and nothing changes.
 import { randomUUID } from "node:crypto";
 import {
@@ -16,6 +16,7 @@ import {
   withOrg,
 } from "@levyrail/db";
 import { sql } from "drizzle-orm";
+import type { PgTransactionConfig } from "drizzle-orm/pg-core";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { T0, hex } from "../../../packages/db/test/action-fixtures.js";
 import {
@@ -36,6 +37,7 @@ import {
 } from "../src/auth/session-cookie.js";
 import { createApp } from "../src/index.js";
 import { PEPPER } from "./actions-harness.js";
+import { awaitSafeWindow } from "./auth/window-guard.js";
 
 const SECRET = "s".repeat(40);
 const OPEN = "/v1/budget/open";
@@ -92,8 +94,8 @@ describePg("what waits for an owner in the budget (§4.4a, real Postgres)", () =
       org: t.org,
     };
   };
-  const call = (p: Person, method: string, path: string, body?: unknown) =>
-    app.request(path, {
+  const call = (p: Person, method: string, path: string, body?: unknown, on = app) =>
+    on.request(path, {
       method,
       headers: {
         Cookie: p.cookie,
@@ -182,7 +184,7 @@ describePg("what waits for an owner in the budget (§4.4a, real Postgres)", () =
           currency: "USD",
           sandbox: false,
           held_micros: "700",
-          metered_micros: null,
+          metered: null,
           reason: "no_cost_reported",
         },
       ],
@@ -411,5 +413,73 @@ describePg("what waits for an owner in the budget (§4.4a, real Postgres)", () =
       forged("0000-01-01T00:00:00.000000Z"),
     ])
       expect((await call(owner.B, "GET", `${OPEN}${q}`)).status).toBe(400);
+  });
+
+  it("a lock that is not free in time is 503 with Retry-After for both decisions; nothing is written", async () => {
+    const [h, over] = [await held("B", 10n), await held("B", 10n)];
+    await report("B", over.op, "25");
+    const block = (await open(owner.B)).blocks[0]?.block_id ?? "";
+    const before = await written();
+    // The app's transactions give up on a lock after 200 ms (in production, after the pool's limit).
+    const db = new Proxy(pgx.app, {
+      get: (t, p) =>
+        p === "transaction"
+          ? (body: Parameters<typeof t.transaction>[0], config?: PgTransactionConfig) =>
+              t.transaction(async (tx) => {
+                await tx.execute(sql`set local lock_timeout = '200ms'`);
+                return body(tx);
+              }, config)
+          : (Reflect.get(t, p, t) as unknown),
+    });
+    const hurried = createApp({
+      db,
+      apiKey: { pepper: PEPPER },
+      session: { sessionSecret: SECRET },
+    });
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`select 1 from budgets where id = ${ten.B.budget}::uuid for update`);
+      for (const [path, body] of [
+        [`held/${h.op}/settle`, { decision: "not_charged", note: NOTE }],
+        [`blocks/${block}/clear`, { note: NOTE }],
+      ] as const) {
+        const r = await call(owner.B, "POST", `/v1/budget/${path}`, body, hurried);
+        expect([r.status, r.headers.get("Retry-After"), await code(r)], path).toEqual([
+          503,
+          "1",
+          "service_unavailable",
+        ]);
+      }
+    });
+    expect(await written()).toBe(before);
+    expect((await clear(owner.B, block)).status).toBe(200);
+  });
+
+  it("each route counts the session's limit once: the third call is 429, another org's session is not limited", async () => {
+    const limited = createApp({
+      db: pgx.app,
+      apiKey: { pepper: PEPPER },
+      session: { sessionSecret: SECRET },
+      rateLimit: {
+        keyPerMinute: 2,
+        ipPerMinute: 100_000,
+        ipHashKey: "k".repeat(40),
+        socketAddress: () => "203.0.113.9",
+      },
+    });
+    const none = randomUUID();
+    await awaitSafeWindow();
+    for (const [method, path, body] of [
+      ["GET", OPEN, undefined],
+      ["POST", `/v1/budget/held/${none}/settle`, {}],
+      ["POST", `/v1/budget/blocks/${none}/clear`, {}],
+    ] as const) {
+      const [mine, other] = [await signIn(ten.A, "owner"), await signIn(ten.B, "owner")];
+      const answers: number[] = [];
+      for (let i = 0; i < 3; i++)
+        answers.push((await call(mine, method, path, body, limited)).status);
+      expect(answers.slice(0, 2), path).not.toContain(429);
+      expect(answers[2], path).toBe(429);
+      expect((await call(other, method, path, body, limited)).status, path).not.toBe(429);
+    }
   });
 });

@@ -2,6 +2,7 @@
 // documented rejection and the operator's decision about an unknown outcome. Both run inside
 // the caller's transaction, with the org already set (withOrg). Reconciliation has no wrapper:
 // no runtime role may call it.
+import { rational, roundToScale, sum } from "@levyrail/money";
 import { sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 
@@ -130,6 +131,19 @@ export async function storedSettlement(
   };
 }
 
+/**
+ * Whether the hold of an operation of the session's org is still open. After `hold_not_pending` it is
+ * one whose call has not started, or started since that answer: in both nothing was settled.
+ */
+export async function holdStillOpen(tx: Db, operationId: string): Promise<boolean> {
+  const r: unknown = await tx.execute(
+    sql`select 1 from cost_reservations h
+         where h.operation_id = ${operationId}::uuid and h.org_id = app_current_org_id()
+           and h.status IN ('RESERVED', 'PENDING')`,
+  );
+  return (r as { rows: unknown[] }).rows.length > 0;
+}
+
 export interface ClearedBlock {
   readonly blockId: string;
   readonly clearedAt: Date;
@@ -227,7 +241,7 @@ export interface HeldCost {
   readonly currency: string;
   readonly sandbox: boolean;
   readonly heldMicros: bigint;
-  /** What was metered so far, in whole micro-units; null when nothing was, which is not zero (rule 7). */
+  /** The exact sum metered so far, rounded up to a whole micro-unit for display; null when nothing was, which is not zero (rule 7). */
   readonly meteredMicros: bigint | null;
   /** ISO, to the microsecond: with `operationId` the place of the next page. */
   readonly since: string;
@@ -251,7 +265,7 @@ export async function heldCosts(
       : sql`(p.since, o.id) > (${page.after.since}::timestamptz, ${page.after.operationId}::uuid)`;
   const r: unknown = await tx.execute(
     sql`select o.id, o.action_id, a.type, b.currency, b.sandbox, r.amount_micros::text as held,
-               (select sum(ce.amount_num)::text from cost_entries ce
+               (select json_agg(json_build_array(ce.amount_num::text, ce.amount_den::text)) from cost_entries ce
                  where ce.operation_id = o.id and ce.kind = 'metered') as metered,
                to_char(p.since at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as since,
                exists (select 1 from cost_alerts ca
@@ -277,7 +291,7 @@ export async function heldCosts(
         currency: string;
         sandbox: boolean;
         held: string;
-        metered: string | null;
+        metered: [num: string, den: string][] | null;
         since: string;
         elsewhere: boolean;
       }[];
@@ -289,7 +303,10 @@ export async function heldCosts(
     currency: x.currency,
     sandbox: x.sandbox,
     heldMicros: BigInt(x.held),
-    meteredMicros: x.metered === null ? null : BigInt(x.metered),
+    meteredMicros:
+      x.metered === null
+        ? null
+        : roundToScale(sum(x.metered.map(([n, d]) => rational(BigInt(n), BigInt(d)))), 0, "up").num,
     since: x.since,
     reason: x.elsewhere ? "usage_held_elsewhere" : "no_cost_reported",
   }));

@@ -1278,7 +1278,7 @@ const DEFS: readonly Def[] = [
   {
     method: "get",
     path: "/v1/budget/open",
-    id: "getOpenBudget",
+    id: "listOpenBudget",
     status: "implemented",
     summary:
       "The budget blocks in force and the held costs a person can settle, oldest first, paged (session, owner; spec §4.4a)",

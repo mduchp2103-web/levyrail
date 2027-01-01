@@ -5713,7 +5713,7 @@
     },
     "/v1/budget/open": {
       "get": {
-        "operationId": "getOpenBudget",
+        "operationId": "listOpenBudget",
         "summary": "The budget blocks in force and the held costs a person can settle, oldest first, paged (session, owner; spec §4.4a)",
         "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
@@ -23794,11 +23794,21 @@
                   "type": "string",
                   "pattern": "^(0|[1-9][0-9]*)$"
                 },
-                "metered_micros": {
+                "metered": {
                   "anyOf": [
                     {
-                      "type": "string",
-                      "pattern": "^(0|[1-9][0-9]*)$"
+                      "type": "object",
+                      "properties": {
+                        "amount_micros": {
+                          "type": "string",
+                          "pattern": "^(0|[1-9][0-9]*)$"
+                        },
+                        "currency": {
+                          "type": "string",
+                          "pattern": "^[A-Z]{3}$"
+                        }
+                      },
+                      "required": ["amount_micros", "currency"]
                     },
                     {
                       "type": "null"
@@ -23822,7 +23832,7 @@
                 "currency",
                 "sandbox",
                 "held_micros",
-                "metered_micros",
+                "metered",
                 "since",
                 "reason"
               ]
@@ -28462,6 +28472,24 @@
                   },
                   "required": ["as", "confirmed_at", "status", "address_changed_since_confirmation"]
                 }
+              }
+            ]
+          },
+          "undone": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  }
+                },
+                "required": ["at"]
+              },
+              {
+                "type": "null"
               }
             ]
           }

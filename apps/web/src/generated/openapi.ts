@@ -372,7 +372,7 @@ export interface paths {
             cookie?: never;
         };
         /** The budget blocks in force and the held costs a person can settle, oldest first, paged (session, owner; spec §4.4a) */
-        get: operations["getOpenBudget"];
+        get: operations["listOpenBudget"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2348,7 +2348,10 @@ export interface components {
                 currency: string;
                 sandbox: boolean;
                 held_micros: string;
-                metered_micros: string | null;
+                metered: {
+                    amount_micros: string;
+                    currency: string;
+                } | null;
                 /** Format: date-time */
                 since: string;
                 /** @enum {string} */
@@ -3333,6 +3336,10 @@ export interface components {
                 status: "active" | "withdrawn";
                 address_changed_since_confirmation: boolean;
             }[];
+            undone?: {
+                /** Format: date-time */
+                at: string;
+            } | null;
         };
         VerificationPublicationResponse: {
             /** Format: uuid */
@@ -6764,7 +6771,7 @@ export interface operations {
             };
         };
     };
-    getOpenBudget: {
+    listOpenBudget: {
         parameters: {
             query?: {
                 limit?: number;
