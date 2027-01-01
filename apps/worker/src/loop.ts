@@ -182,6 +182,11 @@ export interface LoopSettings {
   readonly pollMs: number;
   readonly batch: number;
   /**
+   * L2-3: how many orgs' jobs of a claimed batch run at once (default 1: one job at a time, in
+   * claim order). One org's jobs never run side by side.
+   */
+  readonly concurrency?: number;
+  /**
    * Called at every step of the loop: a poll and each job. The watchdog of the process
    * (`watchdog.ts`) ends it when the steps stop. Not the passes beside the loop: they gate nothing.
    */
@@ -298,6 +303,43 @@ function report(
  * started are left alone, and their leases expire (ADR-001a §3: no attempt → the same dispatch
  * is handed out again). No new claim is made after the signal.
  */
+/**
+ * L2-3: runs `jobs` with at most `limit` orgs at once. Each org's jobs run one at a time, in the
+ * order given; `run` answers false to stop (no later job of any org is started). With a limit of 1
+ * the jobs run in the order given, one at a time.
+ */
+export async function runByOrg<J extends { readonly orgId: string }>(
+  jobs: readonly J[],
+  limit: number,
+  run: (job: J) => Promise<boolean>,
+): Promise<void> {
+  if (limit <= 1) {
+    for (const job of jobs) if (!(await run(job))) return;
+    return;
+  }
+  const groups = new Map<string, J[]>();
+  for (const job of jobs) {
+    const g = groups.get(job.orgId);
+    if (g === undefined) groups.set(job.orgId, [job]);
+    else g.push(job);
+  }
+  const queue = [...groups.values()];
+  // Shared by the lanes: once one stops, none starts another job.
+  const stop = { halted: false };
+  const lane = async () => {
+    for (let g = queue.shift(); g !== undefined; g = queue.shift()) {
+      for (const job of g) {
+        if (stop.halted) return;
+        if (!(await run(job))) {
+          stop.halted = true;
+          return;
+        }
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, queue.length) }, lane));
+}
+
 export async function runLoop(
   deps: WorkerDeps,
   settings: LoopSettings,
@@ -701,14 +743,13 @@ export async function runLoop(
     }
     // Per lease: each org's time in site reads.
     const siteMs = new Map<string, number>();
-    for (const job of claimed) {
-      if (stopped()) break;
+    const runClaimed = async (job: Awaited<ReturnType<typeof claimJobs>>[number]) => {
       settings.progress?.();
       startSwitchPass();
       startReadPasses();
       // Not enough lease left for this job: leave it untouched; it is handed out again when the
       // lease ends (no attempt was made).
-      if (!enoughLeaseLeft(deps, claimedAt, settings.leaseSeconds)) continue;
+      if (!enoughLeaseLeft(deps, claimedAt, settings.leaseSeconds)) return;
       // F14-26, F16-48, L1-1: an org whose site reads took more than SLOW_ORG_MS in this lease
       // (its site hangs) has its other site jobs left alone for the rest of the lease, and while
       // it stays slow only one site job of all slow orgs is read per lease, oldest first (claim
@@ -723,8 +764,8 @@ export async function runLoop(
       if (slow) {
         // Still slow, slow in this lease already, or this lease's probe made: left untouched.
         const leaseMs = settings.leaseSeconds * 1000;
-        if (until > started || (siteMs.get(job.orgId) ?? 0) > SLOW_ORG_MS) continue;
-        if (started - lastProbe < leaseMs) continue;
+        if (until > started || (siteMs.get(job.orgId) ?? 0) > SLOW_ORG_MS) return;
+        if (started - lastProbe < leaseMs) return;
         lastProbe = started;
       }
       // Only a dispatch that wrote nothing counts: its draft read failed (its claim left in
@@ -749,7 +790,7 @@ export async function runLoop(
         // its first transaction, before any attempt.
         report("job", e, job.kind);
       }
-      if (!site) continue;
+      if (!site) return;
       // A dispatch that wrote something has moved on (published, failed, UNKNOWN): its time is
       // not a hang. A reconcile or a check is a read: its time counts, but only when it took
       // longer than a working site needs (QUICK_READ_MS), so many quick reads never add up to a
@@ -774,6 +815,23 @@ export async function runLoop(
         // The probe read nothing: its slot goes to the next suspect job.
         lastProbe = probeBefore;
       }
+    };
+    // L2-3: up to `concurrency` orgs at once; each org's own jobs one at a time, in claim order,
+    // so its slow-org accounting above stays per org. At 1 (the default) the batch runs in claim
+    // order, one job at a time, as before. Every job records its own attempt before any call
+    // (runJob), so running orgs side by side sends nothing twice (hard rule 5).
+    const concurrency = settings.concurrency ?? 1;
+    if (concurrency <= 1) {
+      for (const job of claimed) {
+        if (stopped()) break;
+        await runClaimed(job);
+      }
+    } else {
+      await runByOrg(claimed, concurrency, async (job) => {
+        if (stopped()) return false;
+        await runClaimed(job);
+        return true;
+      });
     }
     // ADR-032 §3.6, ADR-034 §3.3: the signing queues, only while the signing gate is on.
     let signed = 0;

@@ -30,6 +30,11 @@ is `DEADLINE = max(CMS_TIMEOUT_MS, 10 000)`, the WordPress adapter having its ow
 Startup refuses `LEASE_SECONDS * 1000 < 3 * DEADLINE` and applies the `LEVYRAIL_ENV` checks of
 ADR-001c §4. A job of a claimed batch starts only if `2 * DEADLINE + 5 s` of its lease is left;
 otherwise it is left untouched (no read, no attempt) and handed out again when the lease ends.
+`LEVYRAIL_WORKER_CONCURRENCY` (default 1, at most 16 and below `LEVYRAIL_DB_POOL_MAX`) is how
+many orgs' jobs of a claimed batch run at once (L2-3). At 1 the batch runs in claim order, one job
+at a time. Above 1 the batch is grouped by org: one org's jobs still run one at a time, in claim
+order, so its slow-site accounting stays its own, and every job records its attempt before any
+call, as before (hard rule 5).
 On SIGTERM the running job finishes, so the stop grace period must be at least the job budget,
 `2 * DEADLINE + 5 s` (35 s with the defaults; the container setting is infra's). The remaining-lease
 check uses the worker's clock, which `claim_jobs` and `assert_job_claim` also use: workers' clocks
