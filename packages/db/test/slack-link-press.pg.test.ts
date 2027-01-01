@@ -68,7 +68,7 @@ describePg("Slack link and press inside the org's installation (0088, real Postg
     withOrg(app, ten[k].org, (tx) => listChatIdentities(tx, { userId }));
   const wrong = async () =>
     Number(
-      (await admin<{ n: string }>(sql`select coalesce(sum(wrong), 0)::text as n from chat_link_throttle where scope = 'global'`))[0]?.n, // prettier-ignore
+      (await admin<{ n: string }>(sql`select coalesce(sum(wrong), 0)::text as n from chat_link_throttle where scope = 'global:slack'`))[0]?.n, // prettier-ignore
     );
   const emptyThrottle = () => pgx.admin.execute(sql`delete from chat_link_throttle`);
   const usedCodes = async (codeHmac: string) =>

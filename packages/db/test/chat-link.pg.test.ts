@@ -180,7 +180,7 @@ describePg("chat link codes and identities (real Postgres)", () => {
     await expectDbError(start("A", ten.A.user, c), /chat_link_codes_code_hmac_key/);
   });
 
-  it("wrong codes are throttled per provider account and for the whole system; a throttled good code is not used up", async () => {
+  it("wrong codes are throttled per provider account and for the whole provider; a throttled good code is not used up", async () => {
     await emptyThrottle();
     await pgx.admin.execute(sql`delete from chat_link_codes`);
     for (let i = 0; i < 5; i++) expect(await redeem(code(), "3001")).toBe("invalid");
@@ -197,11 +197,15 @@ describePg("chat link codes and identities (real Postgres)", () => {
       sql`select scope, wrong from chat_link_throttle order by wrong desc, scope`,
     );
     expect(rows.map((r) => r.wrong)).toEqual([6, 5, 1]);
-    expect(rows[0]?.scope).toBe("global");
-    expect(rows.every((r) => r.scope === "global" || /^[0-9a-f]{64}$/.test(r.scope))).toBe(true);
+    expect(rows[0]?.scope).toBe("global:telegram");
+    expect(rows.every((r) => r.scope === "global:telegram" || /^[0-9a-f]{64}$/.test(r.scope))).toBe(
+      true,
+    );
 
-    // 200 wrong codes of the whole system in the hour: then nobody is answered.
-    await pgx.admin.execute(sql`update chat_link_throttle set wrong = 199 where scope = 'global'`);
+    // 20,000 wrong codes of the provider in the hour: then nobody is answered.
+    await pgx.admin.execute(
+      sql`update chat_link_throttle set wrong = 19999 where scope = 'global:telegram'`,
+    );
     expect(await redeem(code(), "3003")).toBe("invalid");
     const late = code();
     await start("B", ten.B.user, late);
