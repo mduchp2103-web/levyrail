@@ -1604,6 +1604,20 @@
       "when": 1798755877464,
       "tag": "0228_secret_reads_worker_only",
       "breakpoints": true
+    },
+    {
+      "idx": 229,
+      "version": "7",
+      "when": 1798797352187,
+      "tag": "0229_chat_link_limits",
+      "breakpoints": true
+    },
+    {
+      "idx": 230,
+      "version": "7",
+      "when": 1798797355649,
+      "tag": "0230_chat_release",
+      "breakpoints": true
     }
   ]
 }
