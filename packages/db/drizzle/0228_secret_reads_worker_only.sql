@@ -1,4 +1,5 @@
--- ADR-015 §2.7: the stored secrets are read by the worker's role only. No route reads one, and the API's
+-- ADR-015 §2.7: the secrets of a site, a connector and a Slack installation are read
+-- by the worker's role only. No route reads one of them, and the API's
 -- process also holds the key that opens them. As 0107 did for record_verification: levyrail_app loses
 -- the right, levyrail_worker has it by itself. The worker must log in as levyrail_worker (§2.4) before
 -- this runs. The bodies do not change.
