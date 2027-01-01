@@ -24,6 +24,7 @@ import {
 import {
   type FreshPostgres,
   describePg,
+  expectDbError,
   freshPostgres,
   queryRows,
 } from "../../../packages/db/test/pg.js";
@@ -263,5 +264,18 @@ describePg("Telegram webhook, /unlink (real Postgres)", () => {
       await c.query("reset role");
       c.release();
     }
+  });
+
+  it("is refused in a session that acts for an organization, and releases nothing", async () => {
+    await link("B", 551, "live");
+    const before = await states("B", 551);
+    expect(before).toHaveLength(1);
+    await expectDbError(
+      withOrg(pgx.app, ten.A.org, (tx) =>
+        tx.execute(sql`select release_chat_identity('telegram', '551')`),
+      ),
+      /acts for no organization/,
+    );
+    expect(await states("B", 551)).toEqual(before);
   });
 });
