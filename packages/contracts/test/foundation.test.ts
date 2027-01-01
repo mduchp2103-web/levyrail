@@ -215,6 +215,7 @@ describe("Problem details (RFC 9457)", () => {
       const p = problem(code, {
         detail: "x",
         ...(code === "not_undoable" ? { reason: "is_undo" } : {}),
+        ...(code === "receipt_version_changed" ? { current_receipt_version: 2 } : {}),
       });
       expect(Problem.parse(p)).toEqual(p);
       expect(p.status).toBe(PROBLEMS[code].status);
