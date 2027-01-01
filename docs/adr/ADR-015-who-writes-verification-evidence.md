@@ -133,6 +133,17 @@ login. A test proves each refusal as `levyrail_worker`, under `SET ROLE` and und
 `check_event_org_visible` (0026) and `guard_users_person` (0027) are `SECURITY INVOKER` and
 compare `current_user` with the table's owner: they already hold for `levyrail_worker`.
 
+### 2.7 The secrets of a site, a connector and a Slack installation are read by the worker only (accepted by the maintainer, 31/12/2026)
+
+No route reads a site's WordPress credential, a connector's secret or a Slack installation's once it
+is stored. The API's process also holds the key that opens them, so its role does not need the
+right to read them. `levyrail_app` loses `EXECUTE` on `cms_site_secret_for`, both forms of
+`connector_secret_for` and `slack_installation_secret_for`; `levyrail_worker` gets it by itself. Two
+kinds stay readable by the API: the key a WooCommerce store sends back during its connect, which the
+route checks before it stores it, and the signing secrets of webhook endpoints. The
+other functions that only the worker calls follow in a second migration. The worker logs in as
+`levyrail_worker` (§2.4) before the migration runs.
+
 ## 3. What this does and does not protect
 
 - **Does:** SQL as `levyrail_app` can no longer write a verification event or an evidence row,
