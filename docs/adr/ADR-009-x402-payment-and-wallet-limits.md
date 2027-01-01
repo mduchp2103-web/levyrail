@@ -227,8 +227,8 @@ it is stored as reported. `transaction` is also the `external_action_id`.
   `unknown` (or a token that expired) leaves the execution `UNKNOWN`, and the resolution
   `confirmed_executed` counts the approved amount, with `reported: null` on the receipt until a
   late report arrives.
-- **A late report after the hold is closed** (amendment **proposed** on 29/12/2026, needs
-  maintainer approval; no code before it). A hold has one closing event, `SPENT` or `RELEASED`.
+- **A late report after the hold is closed** (accepted by the maintainer,
+  31/12/2026). A hold has one closing event, `SPENT` or `RELEASED`.
   When a person has resolved the execution, that event exists before the report. The report is
   stored and shown, and changes neither the day nor the month count of the wallet: the person's
   decision stands, and no event is rewritten (hard rule 3). `cost` items in the same report go to

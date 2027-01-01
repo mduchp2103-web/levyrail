@@ -1631,9 +1631,9 @@ and stored as reported, even when it names an asset or a network Levyrail does n
 the same value; another is `400 validation_failed`, as is the block on any other type). A report that differs from the approved snapshot is
 shown on the receipt (`mismatch`); one that names another `network`, `asset`, `payer` or `pay_to`
 also raises an anomaly alert (`x402_report_mismatch`).
-**Proposed** (ADR-009 §2.6, amendment of 29/12/2026, not in force): a report that comes after a person
+A report that comes after a person
 resolved the action raises the same alert when the hold was released and the report says money may
-have left, or when it states more than the wallet counted. The counts are not corrected.
+have left, or when it states more than the wallet counted. The counts are not corrected (ADR-009 §2.6).
 
 A `failed` report of an `x402.payment` that **names a transaction** (the stored report has a
 non-null `external_action_id`, which the block's `transaction` always fills) is not a release
