@@ -5,7 +5,8 @@
 // generic 404, byte for byte; every answer is `Cache-Control: no-store`. The public id is a
 // bearer link: it never reaches a log line, an error or an answer other than the one it opens.
 import { problem } from "@levyrail/contracts";
-import { findPublicReceiptAction, withOrgSnapshot } from "@levyrail/db";
+import type { PublicReceiptV1 } from "@levyrail/contracts/api";
+import { findPublicReceiptAction, readUndoneAt, withOrgSnapshot } from "@levyrail/db";
 import type { Hono } from "hono";
 import type { Env } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
@@ -30,17 +31,21 @@ export function registerPublicReceiptRoute(app: Hono<Env>, deps: ApiDeps): void 
     const id = c.req.param("public_id");
     // Only the length and a NUL are checked before the database (no branch on the format).
     if (id.length !== 22 || id.includes("\0")) return refused();
-    let body: ReturnType<typeof projectPublicReceipt>;
+    let body: PublicReceiptV1 | null;
     try {
       const found = await findPublicReceiptAction(deps.db, id);
       if (found === null) return refused();
       const { orgId, actionId } = found;
-      const receipt = await withOrgSnapshot(deps.db, orgId, (tx) =>
-        buildReceipt(tx, orgId, actionId, currency, deps.receiptIssuer ?? null, () => {
+      // The undo first: a signing read that fails ends the transaction, and the receipt is still served.
+      const [undoneAt, receipt] = await withOrgSnapshot(deps.db, orgId, async (tx) => [
+        await readUndoneAt(tx, orgId, actionId),
+        await buildReceipt(tx, orgId, actionId, currency, deps.receiptIssuer ?? null, () => {
           deps.logger?.error("public receipt: the signing fields could not be read");
         }),
-      );
-      body = projectPublicReceipt(receipt);
+      ]);
+      const shown = projectPublicReceipt(receipt);
+      // ADR-020 §13 A6: unsigned, and not part of the projection that the evidence pack shares.
+      body = shown && { ...shown, undone: undoneAt && { at: undoneAt.toISOString() } };
     } catch {
       // The driver's error names the query and its parameters, the public id among them: neither
       // the error nor its message is logged or passed on, and the answer names no `instance`.
