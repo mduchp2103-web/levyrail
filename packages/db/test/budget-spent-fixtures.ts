@@ -87,16 +87,26 @@ export function spentKit<K extends string>(
   const meter = (k: K, op: string, num: bigint, at: Date) =>
     db().admin.transaction(async (tx) => {
       const id = crypto.randomUUID();
-      await tx.insert(costEntries).values({
-        orgId: ten[k].org,
-        operationId: op,
-        kind: "metered",
-        amountNum: num,
-        amountDen: 1n,
-        currency: "USD",
-        sourceRef: `operator:${id}`,
-        occurredAt: at,
-      });
+      // What was metered already counts once: the entry is the rest of the cap, none at 0 (ADR-004d §2.4).
+      const [m] = await queryRows<{ num: string; den: string }>(
+        tx,
+        sql`with s as (select coalesce(sum(amount_num * (27720 / amount_den)), 0) as n from cost_entries
+              where operation_id = ${op}::uuid and kind = 'metered')
+            select (n / gcd(n, 27720))::bigint::text as num, (27720 / gcd(n, 27720))::bigint::text as den from s`,
+      );
+      const den = BigInt(m?.den ?? "1");
+      const rest = num * den - BigInt(m?.num ?? "0");
+      if (rest > 0n)
+        await tx.insert(costEntries).values({
+          orgId: ten[k].org,
+          operationId: op,
+          kind: "metered",
+          amountNum: rest,
+          amountDen: den,
+          currency: "USD",
+          sourceRef: `operator:${id}`,
+          occurredAt: at,
+        });
       await tx.insert(costEvents).values({
         id,
         orgId: ten[k].org,
