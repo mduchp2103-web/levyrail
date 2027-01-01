@@ -237,6 +237,12 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
     if (isGenericProposal(raw.json)) {
       const generic = checkBody(ProposeGenericActionRequest, raw.json);
       if (generic instanceof Response) return generic;
+      // ADR-012 §6: off by default. Refused with the shape errors, before a replay, and never
+      // dropped in silence: the caller would take the facts for recorded.
+      if (generic.vat !== undefined && deps.vatInfo !== true)
+        return problemResponse(c, "validation_failed", {
+          errors: [{ path: "$.vat", message: "VAT information is not available" }],
+        });
       return proposeDelegated(c, deps, generic, raw.text, {
         now: now(),
         dailyActionLimit,

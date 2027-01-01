@@ -35,6 +35,7 @@ import { dbConnectFlowStore } from "./db-connect-flow-store.js";
 import { dbWoocommerceConnectStore } from "./db-woocommerce-connect-store.js";
 import { ownerFromEnv } from "./owner/wiring.js";
 import { mailchimpConnectEnabled } from "./mailchimp-connect-config.js";
+import { vatInfoEnabled } from "./vat-info-config.js";
 import { woocommerceConnectEnabled } from "./woocommerce-connect/config.js";
 import { dbReportExportStore } from "./db-report-export-store.js";
 import { dbSlackInstallStore } from "./db-slack-install-store.js";
@@ -435,6 +436,8 @@ async function startApi(
   const woocommerceConnect = woocommerceConnectEnabled(env);
   // The Mailchimp connect (spec §6.6g): off until a real key is connected on a test account (runbook).
   const mailchimpConnect = mailchimpConnectEnabled(env);
+  // VAT information (ADR-012 §6): off unless it is switched on by hand.
+  const vatInfo = vatInfoEnabled(env);
   // The Slack app (api-spec §4.15), by the same rule: half a pair stops the start-up here.
   const slackClient = slackClientFromEnv(env);
   // The pair set but the install routes absent (no sign-in, or in app.ts no connector key): one
@@ -564,6 +567,7 @@ async function startApi(
     },
     ...(roleGate === null ? {} : { roleGate: () => roleGate.open() }),
     session: { sessionSecret: auth.sessionSecret },
+    vatInfo,
     ...(owner === undefined ? {} : { owner }),
     ...(auth.chatCodeKey === null ? {} : { chat: { codeKey: auth.chatCodeKey } }),
     // The login providers (ADR-011 §2.7) work through the sign-in routes: without them, none.

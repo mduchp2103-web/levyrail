@@ -161,6 +161,8 @@ export async function proposeDelegated(
           ...(body.execution_mode === undefined ? {} : { executionMode: body.execution_mode }),
           payload: body.payload,
           estimate: body.estimate,
+          // ADR-012 §2.1. The route has refused it already when VAT information is off (§6).
+          ...(body.vat === undefined ? {} : { vat: body.vat }),
           expiresAt: new Date(body.expires_at),
           maxExpiresAt: new Date(opts.now.getTime() + MAX_OFFER_MS),
           registry: deps.registry ?? DEFAULT_REGISTRY,
