@@ -33,6 +33,24 @@ export async function oauthBeginLogin(db: Db, flow: OauthBeginLogin): Promise<vo
   );
 }
 
+/**
+ * F14-4: whether a login flow of `provider` with this state is live (not used, not expired), read
+ * only, so the callback can stop before it calls the provider. The consume in
+ * `oauthCompleteLogin` still decides (ADR-011 §2.2): a flow can end between the two. Unknown,
+ * used, expired, another provider's and a connect flow all answer `false`. Auth role only.
+ */
+export async function oauthLoginFlowLive(
+  db: Db,
+  stateHash: string,
+  provider: LoginProvider,
+): Promise<boolean> {
+  const [r] = await rows<{ live: boolean }>(
+    db,
+    sql`select oauth_login_flow_live(${stateHash}, ${provider}) as live`,
+  );
+  return r?.live === true;
+}
+
 export interface OauthCompleteLogin {
   readonly stateHash: string;
   readonly provider: LoginProvider;

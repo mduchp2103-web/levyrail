@@ -14,6 +14,7 @@ export const AUTH_ROLE_FUNCTIONS: readonly string[] = Object.freeze([
   "public.create_magic_link(text, text, text, interval, integer, bytea)",
   "public.oauth_begin_login(text, text, text, interval)",
   "public.oauth_complete_login(text, text, text, text, text, text, text, interval)",
+  "public.oauth_login_flow_live(text, text)",
   "public.sign_in_with_magic_link(text, text, text, interval, integer, numeric, text, text)",
   "public.switch_session_client(uuid, text, uuid, text, text)",
   "public.verify_sign_in_code(text, bytea, text, text, text, interval, integer, numeric, text)",
