@@ -14,7 +14,10 @@ export type ConfirmationReceiptKind = "action" | "verification";
 export const CONFIRMATIONS_PER_VERSION_PER_DAY = 10;
 export const CONFIRMATIONS_PER_ORG_PER_DAY = 1000;
 
-/** Why an agency's confirmation or withdrawal was refused, in the order of ADR-034 §3.2. */
+/**
+ * Why an agency's confirmation or withdrawal was refused, in the order of ADR-034 §3.2. Before
+ * `rate_limited` comes {@link AgencyVersionChanged}, which has the current version with it.
+ */
 export const AGENCY_CONFIRMATION_REFUSALS = [
   "insufficient_role",
   "not_agency_member",
@@ -66,33 +69,70 @@ const timeOf = (fn: string, v: unknown): Date => {
 };
 
 /**
+ * The person saw another version than the receipt has now. Nothing was written. Show the receipt
+ * again and let the person decide again: never send the current version back without a new click.
+ */
+export interface AgencyVersionChanged {
+  readonly outcome: "receipt_version_changed";
+  readonly currentReceiptVersion: number;
+}
+
+interface AgencyConfirmation {
+  readonly userId: string;
+  readonly kind: ConfirmationReceiptKind;
+  readonly receiptId: string;
+}
+
+async function asAgency(
+  tx: Db,
+  i: AgencyConfirmation,
+  withdraws: string | null,
+  version: number | null,
+): Promise<AgencyConfirmationResult | AgencyVersionChanged> {
+  const fn = "confirm_receipt_as_agency";
+  const row = await one(
+    tx,
+    fn,
+    sql`select outcome, confirmation_id, receipt_version, confirmed_at, current_receipt_version
+      from confirm_receipt_as_agency(${i.userId}::uuid, ${i.kind}, ${i.receiptId}::uuid, ${withdraws}::uuid,
+                                     ${version}::integer)`,
+  );
+  const refusal = AGENCY_CONFIRMATION_REFUSALS.find((x) => x === row?.["outcome"]);
+  if (refusal !== undefined) return { outcome: refusal };
+  const current = row?.["current_receipt_version"];
+  if (row?.["outcome"] === "receipt_version_changed" && typeof current === "number")
+    return { outcome: "receipt_version_changed", currentReceiptVersion: current };
+  const id = row?.["confirmation_id"];
+  const stored = row?.["receipt_version"];
+  if (row?.["outcome"] !== "recorded" || typeof id !== "string" || typeof stored !== "number")
+    throw new Error(`${fn}: unexpected answer`);
+  const confirmedAt = timeOf(fn, row["confirmed_at"]);
+  return { outcome: "recorded", confirmationId: id, receiptVersion: stored, confirmedAt };
+}
+
+/**
  * Records that the agency person `userId` confirms the current version of the receipt or, with
  * `withdraws`, takes that confirmation back. The row and its event commit with `tx`.
  */
 export async function confirmReceiptAsAgency(
   tx: Db,
-  i: {
-    readonly userId: string;
-    readonly kind: ConfirmationReceiptKind;
-    readonly receiptId: string;
-    readonly withdraws: string | null;
-  },
+  i: AgencyConfirmation & { readonly withdraws: string | null },
 ): Promise<AgencyConfirmationResult> {
-  const fn = "confirm_receipt_as_agency";
-  const row = await one(
-    tx,
-    fn,
-    sql`select outcome, confirmation_id, receipt_version, confirmed_at
-      from confirm_receipt_as_agency(${i.userId}::uuid, ${i.kind}, ${i.receiptId}::uuid, ${i.withdraws}::uuid)`,
-  );
-  const refusal = AGENCY_CONFIRMATION_REFUSALS.find((x) => x === row?.["outcome"]);
-  if (refusal !== undefined) return { outcome: refusal };
-  const id = row?.["confirmation_id"];
-  const version = row?.["receipt_version"];
-  if (row?.["outcome"] !== "recorded" || typeof id !== "string" || typeof version !== "number")
-    throw new Error(`${fn}: unexpected answer`);
-  const confirmedAt = timeOf(fn, row["confirmed_at"]);
-  return { outcome: "recorded", confirmationId: id, receiptVersion: version, confirmedAt };
+  const r = await asAgency(tx, i, i.withdraws, null);
+  if (r.outcome === "receipt_version_changed")
+    throw new Error("confirm_receipt_as_agency: unexpected answer");
+  return r;
+}
+
+/**
+ * The same for the version the person saw: another version now is a refusal, never a row of it. The
+ * caller has checked that it is an integer from 1 to 2147483647; another number is an error here.
+ */
+export async function confirmSeenReceiptAsAgency(
+  tx: Db,
+  i: AgencyConfirmation & { readonly receiptVersion: number },
+): Promise<AgencyConfirmationResult | AgencyVersionChanged> {
+  return asAgency(tx, i, null, i.receiptVersion);
 }
 
 const oneOf = <T extends string>(fn: string, words: readonly T[], v: unknown): T => {
