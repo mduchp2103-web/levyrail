@@ -12,7 +12,7 @@ export interface WorkerConfig {
   readonly batch: number;
   /**
    * L2-3: how many orgs' jobs of a claimed batch run at once (`LEVYRAIL_WORKER_CONCURRENCY`,
-   * default 1, at most 16 and below `poolMax`, which keeps a connection for the loop's passes).
+   * default 1, at most 16 and below `poolMax`: the loop's passes share the pool with the jobs).
    */
   readonly concurrency: number;
   /** The most connections the worker's pool opens (`LEVYRAIL_DB_POOL_MAX`, 2–100, default 10). */
