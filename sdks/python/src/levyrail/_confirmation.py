@@ -72,13 +72,17 @@ def _parse(v: Any) -> dict[str, Any]:
         raise _Bad("$.receipt_version", "not an integer of at least 1")
     _text(top["receipt_payload_sha256"], "$.receipt_payload_sha256", _HASH)
     who = _one_of(top["as"], "$.as", ("agency", "client"))
-    channel = _one_of(top["channel"], "$.channel", ("session", "email_link"))
+    channel = _one_of(
+        top["channel"], "$.channel", ("session", "email_link", "agency_registered_email")
+    )
     if top["withdraws"] is not None:
         _text(top["withdraws"], "$.withdraws", _UUID)
     _time(top["confirmed_at"], "$.confirmed_at")
     # an agency confirms in a session; a client only through the e-mailed link (ADR-034 §3.2)
     if (who == "agency") != (channel == "session"):
-        raise _Bad("$.channel", "agency is session, client is email_link")
+        raise _Bad(
+            "$.channel", "agency is session, client is email_link or agency_registered_email"
+        )
     if kind == "verification" and rv != 1:
         raise _Bad("$.receipt_version", "a verification is version 1")
     if top["withdraws"] == own:

@@ -3513,7 +3513,8 @@ created_at, expires_at }`: no address, no token, no link. The route sends no mai
 - **The signed record,** `levyrail.confirmation.v1` (header `typ` `levyrail-confirmation+jws`,
   at most 22036 characters): exactly `iss`, `schema`, `confirmation_id`, `receipt_kind`,
   `receipt_id`, `receipt_version` (an integer; `1` for a verification), `receipt_payload_sha256`,
-  `as`, `channel` (`session` for the agency, `email_link` for the client), `withdraws` and
+  `as`, `channel` (`session` for the agency; `email_link` or `agency_registered_email` for the client, both a
+  link sent to the address the agency registered, ADR-034 §9), `withdraws` and
   `confirmed_at`. No name, address, user id or org id. The worker signs it; an answer says
   `signature_status: "pending"` until then.
 - **The list,** `GET /v1/{actions|verifications}/{id}/confirmations` (any credential with

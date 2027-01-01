@@ -1727,6 +1727,50 @@
       }
     },
     {
+      "name": "valid: a client through the address the agency registered",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLWNvbmZpcm1hdGlvbitqd3MifQ.eyJhcyI6ImNsaWVudCIsImNoYW5uZWwiOiJhZ2VuY3lfcmVnaXN0ZXJlZF9lbWFpbCIsImNvbmZpcm1hdGlvbl9pZCI6IjBjM2YwYTFlLTZhMGUtNGMzZS05YTUxLTZiMWQyZjZlMWMwMSIsImNvbmZpcm1lZF9hdCI6IjIwMjYtMTItMjVUMDE6MDA6MDAuMDAwWiIsImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfaWQiOiIwYTFiMmMzZC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJyZWNlaXB0X2tpbmQiOiJhY3Rpb24iLCJyZWNlaXB0X3BheWxvYWRfc2hhMjU2IjoiNWUzZjlmNmYwYzFkMmIzYTQ5NTg2Nzc2ODVhNGIzYzJkMWUwZjllOGQ3YzZiNWE0OTM4MjcxNjA1ZjRlM2QyYyIsInJlY2VpcHRfdmVyc2lvbiI6Miwic2NoZW1hIjoibGV2eXJhaWwuY29uZmlybWF0aW9uLnYxIiwid2l0aGRyYXdzIjpudWxsfQ.WATt_XMym_9L6-la29U7OXoLvRmrEhwliXSnau279pKYpEloZb-9SmTxO_8u2q6KazGuVEmbaL41FbLQN50CDQ",
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "expected_confirmation_id": "0c3f0a1e-6a0e-4c3e-9a51-6b1d2f6e1c01",
+      "expected": {
+        "result": "valid",
+        "kid": "lr-202612-1a61e8bc"
+      }
+    },
+    {
+      "name": "valid: a client's withdrawal through the address the agency registered",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLWNvbmZpcm1hdGlvbitqd3MifQ.eyJhcyI6ImNsaWVudCIsImNoYW5uZWwiOiJhZ2VuY3lfcmVnaXN0ZXJlZF9lbWFpbCIsImNvbmZpcm1hdGlvbl9pZCI6IjBjM2YwYTFlLTZhMGUtNGMzZS05YTUxLTZiMWQyZjZlMWMwMiIsImNvbmZpcm1lZF9hdCI6IjIwMjYtMTItMjVUMDE6MDA6MDAuMDAwWiIsImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfaWQiOiIwYTFiMmMzZC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJyZWNlaXB0X2tpbmQiOiJhY3Rpb24iLCJyZWNlaXB0X3BheWxvYWRfc2hhMjU2IjoiNWUzZjlmNmYwYzFkMmIzYTQ5NTg2Nzc2ODVhNGIzYzJkMWUwZjllOGQ3YzZiNWE0OTM4MjcxNjA1ZjRlM2QyYyIsInJlY2VpcHRfdmVyc2lvbiI6Miwic2NoZW1hIjoibGV2eXJhaWwuY29uZmlybWF0aW9uLnYxIiwid2l0aGRyYXdzIjoiMGMzZjBhMWUtNmEwZS00YzNlLTlhNTEtNmIxZDJmNmUxYzAxIn0.5BTcOeNc7ssMjdwlFltShq19WNCHOqoNw2-5X75FYxbYspXy2ukiYtmOoFW34aC9tI1MjuHvG6rjjGc6C-FeBw",
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "expected_confirmation_id": "0c3f0a1e-6a0e-4c3e-9a51-6b1d2f6e1c02",
+      "expected": {
+        "result": "valid",
+        "kid": "lr-202612-1a61e8bc"
+      }
+    },
+    {
+      "name": "an agency through the address it registered",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLWNvbmZpcm1hdGlvbitqd3MifQ.eyJhcyI6ImFnZW5jeSIsImNoYW5uZWwiOiJhZ2VuY3lfcmVnaXN0ZXJlZF9lbWFpbCIsImNvbmZpcm1hdGlvbl9pZCI6IjBjM2YwYTFlLTZhMGUtNGMzZS05YTUxLTZiMWQyZjZlMWMwMSIsImNvbmZpcm1lZF9hdCI6IjIwMjYtMTItMjVUMDE6MDA6MDAuMDAwWiIsImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfaWQiOiIwYTFiMmMzZC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJyZWNlaXB0X2tpbmQiOiJhY3Rpb24iLCJyZWNlaXB0X3BheWxvYWRfc2hhMjU2IjoiNWUzZjlmNmYwYzFkMmIzYTQ5NTg2Nzc2ODVhNGIzYzJkMWUwZjllOGQ3YzZiNWE0OTM4MjcxNjA1ZjRlM2QyYyIsInJlY2VpcHRfdmVyc2lvbiI6Miwic2NoZW1hIjoibGV2eXJhaWwuY29uZmlybWF0aW9uLnYxIiwid2l0aGRyYXdzIjpudWxsfQ.2iE7YocH5apqq_wT0ydQOhsC9ZKxdqiArPfK77hEJuW06viEZFqRt-yKRCp7d6TrGd8YN7-yinq8ToQ7Rt8MDQ",
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "expected_confirmation_id": "0c3f0a1e-6a0e-4c3e-9a51-6b1d2f6e1c01",
+      "expected": {
+        "result": "malformed",
+        "kid": "lr-202612-1a61e8bc"
+      }
+    },
+    {
+      "name": "the longer channel in upper case",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLWNvbmZpcm1hdGlvbitqd3MifQ.eyJhcyI6ImNsaWVudCIsImNoYW5uZWwiOiJBZ2VuY3lfUmVnaXN0ZXJlZF9FbWFpbCIsImNvbmZpcm1hdGlvbl9pZCI6IjBjM2YwYTFlLTZhMGUtNGMzZS05YTUxLTZiMWQyZjZlMWMwMSIsImNvbmZpcm1lZF9hdCI6IjIwMjYtMTItMjVUMDE6MDA6MDAuMDAwWiIsImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfaWQiOiIwYTFiMmMzZC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJyZWNlaXB0X2tpbmQiOiJhY3Rpb24iLCJyZWNlaXB0X3BheWxvYWRfc2hhMjU2IjoiNWUzZjlmNmYwYzFkMmIzYTQ5NTg2Nzc2ODVhNGIzYzJkMWUwZjllOGQ3YzZiNWE0OTM4MjcxNjA1ZjRlM2QyYyIsInJlY2VpcHRfdmVyc2lvbiI6Miwic2NoZW1hIjoibGV2eXJhaWwuY29uZmlybWF0aW9uLnYxIiwid2l0aGRyYXdzIjpudWxsfQ.3bZ6_-SSnqgxSKIAutwh1Zst-rs2MzutZdh5AAqxI5g8SYtes-FpVhFp3XpYUvG5tkGtkwk33AtpLGAx7hBXCA",
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "expected_confirmation_id": "0c3f0a1e-6a0e-4c3e-9a51-6b1d2f6e1c01",
+      "expected": {
+        "result": "malformed",
+        "kid": "lr-202612-1a61e8bc"
+      }
+    },
+    {
       "name": "a withdrawal, asked for by the id it withdraws",
       "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLWNvbmZpcm1hdGlvbitqd3MifQ.eyJhcyI6ImFnZW5jeSIsImNoYW5uZWwiOiJzZXNzaW9uIiwiY29uZmlybWF0aW9uX2lkIjoiMGMzZjBhMWUtNmEwZS00YzNlLTlhNTEtNmIxZDJmNmUxYzAyIiwiY29uZmlybWVkX2F0IjoiMjAyNi0xMi0yNVQwMjowMDowMC4wMDBaIiwiaXNzIjoiaHR0cHM6Ly9hcGkubGV2eXJhaWwuY29tIiwicmVjZWlwdF9pZCI6IjBhMWIyYzNkLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMSIsInJlY2VpcHRfa2luZCI6ImFjdGlvbiIsInJlY2VpcHRfcGF5bG9hZF9zaGEyNTYiOiI1ZTNmOWY2ZjBjMWQyYjNhNDk1ODY3NzY4NWE0YjNjMmQxZTBmOWU4ZDdjNmI1YTQ5MzgyNzE2MDVmNGUzZDJjIiwicmVjZWlwdF92ZXJzaW9uIjoyLCJzY2hlbWEiOiJsZXZ5cmFpbC5jb25maXJtYXRpb24udjEiLCJ3aXRoZHJhd3MiOiIwYzNmMGExZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFjMDEifQ.ecvrpRhPTCzHGHoCiK0tyRu2lRKBYxcr1EDdPT51OsJGEo3bmGciVH1kc4FM_DczJuB75PAH64h2KSwVsLVxCQ",
       "jwks": "main",

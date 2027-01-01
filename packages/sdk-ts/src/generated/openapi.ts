@@ -3280,7 +3280,7 @@ export interface components {
                     /** @enum {string} */
                     as: "agency" | "client";
                     /** @enum {string} */
-                    channel: "session" | "email_link";
+                    channel: "session" | "email_link" | "agency_registered_email";
                     withdraws: string | null;
                     /** Format: date-time */
                     confirmed_at: string;
@@ -3864,7 +3864,7 @@ export interface components {
             /** @enum {string} */
             as: "agency" | "client";
             /** @enum {string} */
-            channel: "session" | "email_link";
+            channel: "session" | "email_link" | "agency_registered_email";
             withdraws: string | null;
             /** Format: date-time */
             confirmed_at: string;
@@ -3883,7 +3883,7 @@ export interface components {
                 /** @enum {string} */
                 as: "agency" | "client";
                 /** @enum {string} */
-                channel: "session" | "email_link";
+                channel: "session" | "email_link" | "agency_registered_email";
                 withdraws: string | null;
                 /** Format: date-time */
                 confirmed_at: string;

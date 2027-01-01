@@ -27,7 +27,8 @@ export interface ConfirmationPayload {
   readonly receipt_payload_sha256: string;
   /** `client`: through a link sent to the address the agency registered; not who clicked. */
   readonly as: "agency" | "client";
-  readonly channel: "session" | "email_link";
+  /** `email_link` and `agency_registered_email`: a link sent to the address the agency registered (ADR-034 §9). */
+  readonly channel: "session" | "email_link" | "agency_registered_email";
   /** Set exactly on a withdrawal: the confirmation it withdraws. */
   readonly withdraws: string | null;
   readonly confirmed_at: string;
@@ -86,12 +87,19 @@ const parse = (v: unknown): ConfirmationPayload => {
     throw new f.Bad("$.receipt_version", "not an integer of at least 1");
   f.text(top["receipt_payload_sha256"], "$.receipt_payload_sha256", f.HASH);
   const who = f.oneOf(top["as"], "$.as", ["agency", "client"]);
-  const channel = f.oneOf(top["channel"], "$.channel", ["session", "email_link"]);
+  const channel = f.oneOf(top["channel"], "$.channel", [
+    "session",
+    "email_link",
+    "agency_registered_email",
+  ]);
   if (top["withdraws"] !== null) f.text(top["withdraws"], "$.withdraws", f.UUID);
   f.time(top["confirmed_at"], "$.confirmed_at");
   // an agency confirms in a session; a client only through the e-mailed link (ADR-034 §3.2)
   if ((who === "agency") !== (channel === "session"))
-    throw new f.Bad("$.channel", "agency is session, client is email_link");
+    throw new f.Bad(
+      "$.channel",
+      "agency is session, client is email_link or agency_registered_email",
+    );
   if (kind === "verification" && rv !== 1)
     throw new f.Bad("$.receipt_version", "a verification is version 1");
   if (top["withdraws"] === own) throw new f.Bad("$.withdraws", "a row cannot withdraw itself");

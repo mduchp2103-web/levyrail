@@ -28207,7 +28207,7 @@
                         },
                         "channel": {
                           "type": "string",
-                          "enum": ["session", "email_link"]
+                          "enum": ["session", "email_link", "agency_registered_email"]
                         },
                         "withdraws": {
                           "anyOf": [
@@ -30988,7 +30988,7 @@
           },
           "channel": {
             "type": "string",
-            "enum": ["session", "email_link"]
+            "enum": ["session", "email_link", "agency_registered_email"]
           },
           "withdraws": {
             "anyOf": [
@@ -31058,7 +31058,7 @@
                 },
                 "channel": {
                   "type": "string",
-                  "enum": ["session", "email_link"]
+                  "enum": ["session", "email_link", "agency_registered_email"]
                 },
                 "withdraws": {
                   "anyOf": [

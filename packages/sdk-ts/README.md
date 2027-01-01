@@ -247,7 +247,8 @@ signed this row, and no more:
 - **It is not tied to the receipt you hold.** Compare `receipt_kind`, `receipt_id`, `receipt_version`
   and `receipt_payload_sha256` (the SHA-256 of the payload bytes of that receipt's own verified JWS).
 - **`as: "client"` does not say who clicked.** It means: confirmed through a link sent to the address
-  the agency registered for the client. Whether the agency changed that address later is on the
+  the agency registered for the client. The JWS says it as `channel`: `agency_registered_email`, or
+  `email_link` on an older row. Whether the agency changed that address later is on the
   receipt's list, not in the JWS.
 - **It is not that person's signature,** and it holds no name, address or id of theirs.
 

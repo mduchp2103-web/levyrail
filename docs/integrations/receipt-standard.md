@@ -255,6 +255,44 @@ Levyrail. Not run or approved by Levyrail."
   stays off until January 2027; no date in the code holds them back. Until then nothing
   public says it is anchored.
 
+### 5.3 A confirmation
+
+A confirmation (ADR-034 §3.3) is a person's statement that they saw a receipt, recorded and signed by
+Levyrail. It is not that person's signature, and it verifies nothing about the action.
+
+- **Header:** `{"alg":"EdDSA","kid":"<kid>","typ":"levyrail-confirmation+jws"}`, with the same signing
+  keys, `kid` form and issuer as §3 and §4. The other verifiers refuse it as `malformed`.
+- **Payload:** `levyrail.confirmation.v1`, exactly these 11 keys: `iss`, `schema`, `confirmation_id`,
+  `receipt_kind`, `receipt_id`, `receipt_version`, `receipt_payload_sha256`, `as`, `channel`,
+  `withdraws`, `confirmed_at`.
+  - Ids are lower-case UUIDs, `receipt_payload_sha256` is 64 lower-case hex digits, and `confirmed_at`
+    has the form of every signed time (§2). `withdraws` is `null` or the id of the confirmation this
+    row withdraws, never its own.
+  - `receipt_version` is an integer of at least 1, written without a fraction. It is `1` when
+    `receipt_kind` is `verification`.
+- **The verifier** takes the steps of §5, with these points of its own:
+  - the caller names the confirmation it asked about (`expectedConfirmationId` /
+    `expected_confirmation_id`, required). A JWS of another confirmation is `malformed`, checked after
+    the payload's form and before the issuer;
+  - a JWS longer than 22036 characters is `malformed` with no `kid`, before its header is read;
+  - after the signature is checked, a payload byte above 0x7F is `malformed`;
+  - every answer carries `status_not_checked`: a lone JWS cannot show that a later row withdrew it.
+- **`as` and `channel` go together** (ADR-034 §9). Any other pair is `malformed`:
+
+  | `as`     | `channel`                 | What happened                                                           |
+  | -------- | ------------------------- | ----------------------------------------------------------------------- |
+  | `agency` | `session`                 | A person of the agency confirmed in the dashboard                       |
+  | `client` | `email_link`              | Through a link sent to the address the agency registered for the client |
+  | `client` | `agency_registered_email` | The same, under the name that says so                                   |
+
+  Levyrail does not know who reads that address. Never show either client value as "confirmed by the
+  client" alone.
+
+- **Two names for one channel.** Rows written before the change keep `email_link`: their signed bytes
+  never change. A verifier whose list has no `agency_registered_email` answers `malformed` for a new
+  client confirmation, so Levyrail writes the new name only after both libraries that accept it are
+  released. The first release that accepts it is named here when it is published.
+
 ## 6. Anchoring
 
 Once a day, Levyrail takes every signature made before the day's cut that is not yet in a batch,
@@ -388,6 +426,8 @@ Shared by both libraries:
   test keys made for the vectors and marked so;
 - `tests/contract/fixtures/verification-receipts/` (on `main`, run by both): the JWS results of §5.2
   (`jws.json`), both cross-kind cases included, on the same test keys;
+- `tests/contract/fixtures/confirmations/` (on `main`, run by both): the JWS results of §5.3
+  (`jws.json`), with both names of the client's channel, on the same test keys;
 - `tests/contract/fixtures/receipt-anchors/` (on `main`, run by both): proofs for `included`,
   `not_included`, `label_mismatch` and `malformed` (`anchors.json`), and the receipt verdicts with
   anchors, `key_revoked_anchored_before` included (`verdicts.json`); the transparency-dev Merkle

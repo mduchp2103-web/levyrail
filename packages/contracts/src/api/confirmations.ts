@@ -25,8 +25,12 @@ const Sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
 export const ConfirmationReceiptKind = z.enum(["action", "verification"]);
 export const ConfirmationAs = z.enum(["agency", "client"]);
 export type ConfirmationAs = z.infer<typeof ConfirmationAs>;
-/** How the statement was made: an agency person's session, or the client's e-mailed link. */
-export const ConfirmationChannel = z.enum(["session", "email_link"]);
+/**
+ * How the statement was made: an agency person's session, or a link e-mailed to the address the
+ * agency registered for the client. `email_link` is that link on a row written before the longer
+ * name was used (ADR-034 §9); its signed bytes stay as they are.
+ */
+export const ConfirmationChannel = z.enum(["session", "email_link", "agency_registered_email"]);
 
 export const CONFIRMATION_JWS_TYP = "levyrail-confirmation+jws";
 /** The longest confirmation JWS: a 16 KiB payload with this header and the signature (ADR-018 §2, ADR-018a §2.4). */
@@ -58,7 +62,7 @@ export const ConfirmationPayload = z
       ctx.addIssue({
         code: "custom",
         path: ["channel"],
-        message: "agency is session, client is email_link",
+        message: "agency is session, client is email_link or agency_registered_email",
       });
     if (p.receipt_kind === "verification" && p.receipt_version !== 1)
       ctx.addIssue({
@@ -99,7 +103,10 @@ const roleChannel = (c: { as: string; channel: string }): boolean =>
 export const ConfirmationV1 = z
   .object(ConfirmationV1Fields)
   .strict()
-  .refine(roleChannel, { path: ["channel"], message: "agency is session, client is email_link" });
+  .refine(roleChannel, {
+    path: ["channel"],
+    message: "agency is session, client is email_link or agency_registered_email",
+  });
 export type ConfirmationV1 = z.infer<typeof ConfirmationV1>;
 
 /** One signature of a confirmation; a re-signing after a revocation adds one (ADR-018a §2.7). */
@@ -134,7 +141,8 @@ export const ListedConfirmation = z
     const fail = (path: string, message: string) => {
       ctx.addIssue({ code: "custom", path: [path], message });
     };
-    if (!roleChannel(c)) fail("channel", "agency is session, client is email_link");
+    if (!roleChannel(c))
+      fail("channel", "agency is session, client is email_link or agency_registered_email");
     if (c.address_changed_since_confirmation && (c.as !== "client" || c.withdraws === null))
       fail("address_changed_since_confirmation", "only on a client withdrawal");
     if (c.signatures.length > 0 !== (c.signature_status === "signed"))

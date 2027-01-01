@@ -173,6 +173,11 @@ CASES = [
     ("an iss of over 267 characters", sign(ACTIVE, with_payload(iss=LONG_ISS)), "main", LONG_ISS, CID, "malformed", ACTIVE.kid),
     ("as other than agency or client", sign(ACTIVE, with_payload(**{"as": "admin", "channel": "email_link"})), "main", ISSUER, CID, "malformed", ACTIVE.kid),
     ("channel other than session or email_link", sign(ACTIVE, with_payload(**{"as": "client", "channel": "link"})), "main", ISSUER, CID, "malformed", ACTIVE.kid),
+    # the client's channel by its longer name (ADR-034 §9); the cases with `email_link` stay
+    ("valid: a client through the address the agency registered", sign(ACTIVE, with_payload(**{"as": "client", "channel": "agency_registered_email"})), "main", ISSUER, CID, "valid", ACTIVE.kid),
+    ("valid: a client's withdrawal through the address the agency registered", sign(ACTIVE, with_payload(confirmation_id=OTHER_CID, withdraws=CID, **{"as": "client", "channel": "agency_registered_email"})), "main", ISSUER, OTHER_CID, "valid", ACTIVE.kid),
+    ("an agency through the address it registered", sign(ACTIVE, with_payload(channel="agency_registered_email")), "main", ISSUER, CID, "malformed", ACTIVE.kid),
+    ("the longer channel in upper case", sign(ACTIVE, with_payload(**{"as": "client", "channel": "Agency_Registered_Email"})), "main", ISSUER, CID, "malformed", ACTIVE.kid),
     ("a withdrawal, asked for by the id it withdraws", sign(ACTIVE, WITHDRAWAL), "main", ISSUER, CID, "malformed", ACTIVE.kid),
     ("a listed key with alg ES256", GOOD, "alg_es256", ISSUER, CID, "unknown_kid", ACTIVE.kid),
 ]
