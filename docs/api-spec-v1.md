@@ -723,14 +723,14 @@ executes → result report → verification → receipt`.
 
 Agent key, scope `actions:write`, `Idempotency-Key` required.
 
-| Request field    | Type     | Notes                                                                                                                                                                                                                                                  |
-| ---------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `type`           | string   | `<domain>.<verb>` (`^[a-z][a-z0-9_]{0,31}\.[a-z][a-z0-9_]{0,63}$`) with a registered adapter. `custom.<verb>` is always accepted.                                                                                                                      |
-| `execution_mode` | enum     | Optional, default `delegated`. `managed` is refused to customer keys.                                                                                                                                                                                  |
-| `payload`        | object   | Canonical rules below. Its shape depends on `type`.                                                                                                                                                                                                    |
-| `estimate`       | object   | `{ "amount_micros": "250000", "currency": "USD" }`. `"0"` is allowed and explicit. Recorded as `customer_estimate`; it sizes the budget hold and is part of what the approver approves.                                                                |
-| `expires_at`     | RFC 3339 | End of the approval offer; `now < expires_at ≤ now + 7 days`.                                                                                                                                                                                          |
-| `vat`            | object   | Optional, **delegated only**: `levyrail.vat_facts.v1`, see §4.13. Part of the snapshot, so an approval binds it; a managed proposal that carries it is `400 validation_failed`, and so is any other while VAT information is off (the default, §4.13). |
+| Request field    | Type     | Notes                                                                                                                                                                                                                                                               |
+| ---------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `type`           | string   | `<domain>.<verb>` (`^[a-z][a-z0-9_]{0,31}\.[a-z][a-z0-9_]{0,63}$`) with a registered adapter. `custom.<verb>` is always accepted.                                                                                                                                   |
+| `execution_mode` | enum     | Optional, default `delegated`. `managed` is refused to customer keys.                                                                                                                                                                                               |
+| `payload`        | object   | Canonical rules below. Its shape depends on `type`.                                                                                                                                                                                                                 |
+| `estimate`       | object   | `{ "amount_micros": "250000", "currency": "USD" }`. `"0"` is allowed and explicit. Recorded as `customer_estimate`; it sizes the budget hold and is part of what the approver approves.                                                                             |
+| `expires_at`     | RFC 3339 | End of the approval offer; `now < expires_at ≤ now + 7 days`.                                                                                                                                                                                                       |
+| `vat`            | object   | Optional, **delegated only**: `levyrail.vat_facts.v1`, see §4.13. Part of the snapshot, so an approval binds it; a managed proposal that carries it is `400 validation_failed`, and so is any other new proposal while VAT information is off (the default, §4.13). |
 
 No `target`, `org_id`, `client_id` or `agent_id` in the body: the adapter derives the target from
 `payload` and the tenant comes from the key (hard rule 2; ADR-008 §2.3). Keys inside `payload` are
@@ -745,7 +745,7 @@ declares a verification check, it is part of the snapshot and cannot change afte
 (`http.request`: `levyrail.http_request.v1`, §4.11).
 
 The checks come in this order: `400` (shape), a replay of the same key (§1.6), the kill switch
-`403` (§4.6), then the adapter's checks: `403 execution_mode_not_allowed` (the adapter or the key does not allow the mode), `422` (`unknown_action_type`, `invalid_payload`, `invalid_expiry`: `prepare` and `estimate`), the policy
+`403` (§4.6), `vat` while VAT information is off (`400`, §4.13), then the adapter's checks: `403 execution_mode_not_allowed` (the adapter or the key does not allow the mode), `422` (`unknown_action_type`, `invalid_payload`, `invalid_expiry`: `prepare` and `estimate`), the policy
 decision (§4.5), the budget hold. A `DENY` never takes a hold (ADR-008 §2.2): it is a `201` even
 when the estimate does not fit or the org has no budget in that currency; `budget_exceeded` and
 `budget_unavailable` are answered only when the decision is not `DENY`. One transaction writes the
