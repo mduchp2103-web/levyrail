@@ -188,6 +188,11 @@ describePg("the sender of the link e-mails (real Postgres)", () => {
     const [A, B] = await w.clients();
     const id = await ask(A, "a@example.test");
     const other = await ask(B, "b@example.test");
+    // the other org's mail is not due yet: every try is a turn, so it would go before the second one
+    const due = (at: string) =>
+      w.raw(sql`update confirmation_request_mails set next_attempt_at = now() + ${at}::interval
+                 where request_id = ${other}::uuid`);
+    await due("1 day");
     for (const refusal of [
       answer(401),
       answer(403, { message: "The domain is not verified" }),
@@ -210,6 +215,7 @@ describePg("the sender of the link e-mails (real Postgres)", () => {
     // the fifth attempt that provably sent nothing voids it
     expect(await pass(provider(answer(401)).email)).toMatchObject({ sent: 0 });
     expect(await state(id)).toMatchObject({ status: "voided", reason: "retries_exhausted" });
+    await due("0");
     expect(await pass(provider().email)).toEqual({ ...none, sent: 1 });
   });
 
