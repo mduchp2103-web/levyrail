@@ -12,7 +12,12 @@ import { Hono } from "hono";
 import pg from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createHash } from "node:crypto";
-import { type FreshPostgres, describePg, freshPostgres } from "../../../../packages/db/test/pg.js";
+import {
+  type FreshPostgres,
+  describePg,
+  freshPostgres,
+  queryRows,
+} from "../../../../packages/db/test/pg.js";
 import { FakeEmailSender } from "../../src/auth/email-sender.js";
 import { fakeHumanCheck } from "../../src/auth/human-check.js";
 import type { AuthDeps } from "../../src/auth/magic-link.js";
@@ -37,12 +42,17 @@ describePg("the sign-in callback reads the flow before it calls the provider (F1
   const calls: string[] = [];
   // The provider refuses every code, so a call that reaches it ends in `oauth_failed` too:
   // the difference between the two cases is only whether it was called.
-  const fetch: FetchLike = (url) => {
+  let answer: ((url: string) => Promise<unknown>) | null = null;
+  const fetch: FetchLike = async (url) => {
     calls.push(url);
-    return Promise.resolve({
+    if (answer !== null) {
+      const body = JSON.stringify(await answer(url));
+      return { status: 200, text: () => Promise.resolve(body) };
+    }
+    return {
       status: 400,
       text: () => Promise.resolve(JSON.stringify({ error: "invalid_grant" })),
-    });
+    };
   };
 
   beforeAll(async () => {
@@ -131,6 +141,41 @@ describePg("the sign-in callback reads the flow before it calls the provider (F1
     // The other person's flow was not touched by any of it.
     refused(await callback("google", other));
     expect(calls.length).toBeGreaterThan(0);
+  });
+
+  it("a flow that ends between the read and the consume is refused, and nobody is signed in", async () => {
+    const written = () =>
+      queryRows(
+        pgx.admin,
+        sql`select (select count(*)::int from people) as people,
+                   (select count(*)::int from magic_link_tokens) as tokens`,
+      );
+    /** A GitHub that knows the person; `during` runs while the code is exchanged. */
+    const github = (during: () => Promise<unknown>) => async (url: string) => {
+      if (url.includes("access_token")) {
+        await during();
+        return { access_token: "gho_x", token_type: "bearer", scope: "read:user,user:email" };
+      }
+      if (url.endsWith("/user")) return { id: 4242, login: "someone" };
+      return [{ email: "someone@example.com", primary: true, verified: true }];
+    };
+    const before = await written();
+    const state = await start("github");
+    answer = github(() =>
+      pgx.admin.execute(
+        sql`update oauth_flows set consumed_at = now() where state_hash = ${sha(state)}`,
+      ),
+    );
+    calls.length = 0;
+    refused(await callback("github", state));
+    expect(calls.length).toBeGreaterThan(1);
+    expect(await written()).toEqual(before);
+
+    // the control: the same answers sign in through a flow that nobody ended
+    answer = github(() => Promise.resolve());
+    const ok = await callback("github", await start("github"));
+    answer = null;
+    expect(ok.headers.get("Location")).not.toContain("error=");
   });
 
   it("a database error in the read ends in oauth_failed and the provider is not called", async () => {

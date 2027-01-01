@@ -271,8 +271,8 @@ const boundedFetch = async (
 /**
  * `GET /v1/auth/oauth/{provider}/callback`: always `303`, to the web's callback page with the
  * one-time token in the fragment, or to the sign-in page with one code of the closed list. The
- * order: the browser binding (before any database read), the provider's answer, the provider's
- * identity (an address only when it is verified), then the one database step.
+ * order: the browser binding (before any database read), the provider's answer, whether the flow is
+ * live (a read, F14-4), the provider's identity (an address only when it is verified), then the one database step.
  */
 export function registerOAuthLoginCallback(
   app: Hono,
