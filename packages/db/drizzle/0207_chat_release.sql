@@ -14,6 +14,10 @@ CREATE INDEX "chat_identities_open_external_idx" ON "chat_identities" USING btre
 CREATE FUNCTION release_chat_identity(p_provider text, p_external_id text) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
+  IF public.app_current_org_id() IS NOT NULL THEN
+    RAISE EXCEPTION 'release_chat_identity: the caller acts for no organization'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
   -- In one order, so that two releases of one account never wait for each other.
   PERFORM 1 FROM public.chat_identities i
     WHERE i.provider = p_provider AND i.external_id = p_external_id AND i.state IN ('pending', 'live')
