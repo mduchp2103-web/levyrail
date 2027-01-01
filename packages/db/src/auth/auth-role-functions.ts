@@ -12,6 +12,7 @@ export const AUTH_ROLE_FUNCTIONS: readonly string[] = Object.freeze([
   "public.add_client_org(uuid, text, text, integer, text, numeric, text, text)",
   "public.create_magic_link(text, text, text, interval, integer)",
   "public.create_magic_link(text, text, text, interval, integer, bytea)",
+  "public.create_magic_link_capped(text, text, text, interval, integer, bytea, integer)",
   "public.oauth_begin_login(text, text, text, interval)",
   "public.oauth_complete_login(text, text, text, text, text, text, text, interval)",
   "public.oauth_login_flow_live(text, text)",
