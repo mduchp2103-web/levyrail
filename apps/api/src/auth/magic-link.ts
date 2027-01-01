@@ -1,5 +1,5 @@
 import { PROBLEM_BASE, PROBLEM_CONTENT_TYPE, problem } from "@levyrail/contracts";
-import { type Db, createMagicLink } from "@levyrail/db";
+import { type Db, createMagicLink, createMagicLinkCapped } from "@levyrail/db";
 import type { Context, Hono } from "hono";
 import { readBounded } from "../routes/actions.js";
 import { type EmailSender, signInMessage } from "./email-sender.js";
@@ -7,6 +7,7 @@ import type { HumanCheck } from "./human-check.js";
 import { keyedHash, newToken, normalizeEmail, tokenHash } from "./identity.js";
 import { newSignInCode, signInCodeHmac, signInMessageWithCode } from "./sign-in-code.js";
 import { emailFailureReason } from "./resend-sender.js";
+import { mailDayNotes } from "./mail-day-note.js";
 import {
   createCounter,
   ipSubject,
@@ -66,6 +67,11 @@ export interface AuthDeps {
   readonly trustedProxyHops?: number;
   /** `LEVYRAIL_CLIENT_ADDRESS_SOURCE` (ADR-005 §13): which address the per-address limits count; default the chain. */
   readonly clientAddress?: ClientAddressSource;
+  /**
+   * `LEVYRAIL_SIGNIN_MAIL_PER_DAY` (ADR-005 §20): sign-in mails of one UTC day, all addresses
+   * together. Absent → no ceiling. Over it the answer is the same `202` and nothing is sent.
+   */
+  readonly signInMailPerDay?: number;
   /** Token lifetime, seconds (default 900). */
   readonly magicLinkTtlSeconds?: number;
   /** Live tokens per address (default 3). */
@@ -132,6 +138,11 @@ export function registerMagicLinkRequest(app: Hono, deps: AuthDeps): void {
     budgetMs: positiveInt("hitTimeoutMs", deps.hitTimeoutMs ?? 2_000),
     clock: () => new Date(),
   });
+  const mailPerDay =
+    deps.signInMailPerDay === undefined
+      ? null
+      : positiveInt("signInMailPerDay", deps.signInMailPerDay);
+  const notes = mailPerDay === null ? null : mailDayNotes(mailPerDay);
   const socketAddress = deps.socketAddress ?? nodeSocketAddress;
   const sent = () =>
     new Response(JSON.stringify({ status: "sent" }), { status: 202, headers: JSON_HEADERS });
@@ -211,18 +222,24 @@ export function registerMagicLinkRequest(app: Hono, deps: AuthDeps): void {
     let created = false;
     try {
       // create_magic_link refuses any other level; do not depend on the pool's default.
-      created = await deps.authDb.transaction(
-        (tx) =>
-          createMagicLink(tx, {
+      const made = await deps.authDb.transaction(
+        async (tx) => {
+          const link = {
             email,
             tokenHash: hash,
             ipHmac: ipSubjectHash(deps.ipHashKey, ip),
             ttlSeconds: deps.magicLinkTtlSeconds ?? 900,
             maxLive: deps.magicLinkMaxLive ?? 3,
             ...(codeHmac === undefined ? {} : { codeHmac }),
-          }),
+          };
+          return mailPerDay === null
+            ? { created: await createMagicLink(tx, link), mailsToday: null }
+            : createMagicLinkCapped(tx, link, mailPerDay);
+        },
         { isolationLevel: "read committed" },
       );
+      created = made.created;
+      for (const line of notes?.(made) ?? []) deps.logger?.error(line);
     } catch (e) {
       // 55P03: the per-address lock was busy. Like a throttled address: answer the same, send nothing.
       if (sqlState(e) !== "55P03") {

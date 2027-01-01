@@ -123,6 +123,8 @@ export interface AuthConfig {
     /** `LEVYRAIL_RL_KEY_PER_MIN` (ADR-005 §2.5): requests per API key or per session. */
     readonly keyPerMinute: number;
     readonly magicLinkIpPerHour: number;
+    /** `LEVYRAIL_SIGNIN_MAIL_PER_DAY` (ADR-005 §20): 10 to 999 999; `null` when unset: no ceiling. */
+    readonly signInMailPerDay: number | null;
     /** `LEVYRAIL_RL_VERIFY_IP_PER_HOUR` (ADR-005 §2.5, default 30): sign-in verifications per client per hour. */
     readonly verifyIpPerHour: number;
     /** `LEVYRAIL_FREE_MAX_KEYS` (ADR-005 §2.9): unrevoked API keys per org. */
@@ -685,6 +687,10 @@ export function loadAuthConfig(env: Env, mode: RuntimeEnv, databaseUrl: string):
       publicIpPerMinute: int(env, "LEVYRAIL_RL_PUBLIC_IP_PER_MIN", 60, 1, 100_000),
       keyPerMinute: int(env, "LEVYRAIL_RL_KEY_PER_MIN", 60, 1, 100_000),
       magicLinkIpPerHour: int(env, "LEVYRAIL_RL_MAGIC_IP_PER_HOUR", 10, 1, 100_000),
+      signInMailPerDay:
+        env.LEVYRAIL_SIGNIN_MAIL_PER_DAY === undefined
+          ? null
+          : int(env, "LEVYRAIL_SIGNIN_MAIL_PER_DAY", 10, 10, 999_999),
       verifyIpPerHour: int(env, "LEVYRAIL_RL_VERIFY_IP_PER_HOUR", 30, 1, 100_000),
       maxLiveKeys: int(env, "LEVYRAIL_FREE_MAX_KEYS", 10, 1, 1000),
       // ADR-005 §2.10 (#515): actions an org may create per UTC day. 0 is allowed (a deliberate

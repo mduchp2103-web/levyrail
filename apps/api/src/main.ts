@@ -695,6 +695,9 @@ async function startApi(
             trustedProxyHops: auth.trustedProxyHops,
             clientAddress: auth.clientAddress,
             magicLinkIpPerHour: auth.limits.magicLinkIpPerHour,
+            ...(auth.limits.signInMailPerDay === null
+              ? {}
+              : { signInMailPerDay: auth.limits.signInMailPerDay }),
             verify: {
               signupsPerIpDay: signIn.signupsPerIpDay,
               signupsOpen: signIn.signupsOpen,
