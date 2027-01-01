@@ -44,15 +44,15 @@ const HELD_WHY: Readonly<Record<string, string>> = {
   usage_held_elsewhere:
     "A cost was reported, but the same usage is already counted for another action.",
 };
-function heldWhy({ reason, metered_micros }: HeldCost): string {
-  if (reason === "no_cost_reported" && metered_micros !== null)
+function heldWhy({ reason, metered }: HeldCost): string {
+  if (reason === "no_cost_reported" && metered !== null)
     return "Part of its cost was reported, the rest was not.";
   return (Object.hasOwn(HELD_WHY, reason) && HELD_WHY[reason]) || `Reason: ${reason}.`;
 }
 
 /** What the decision does with the amount (ADR-004d §2.4), said before the person decides. */
-function settleMeaning({ metered_micros, held_micros, currency }: HeldCost, decision: Decision) {
-  const reported = metered_micros === null ? null : amount(metered_micros, currency);
+function settleMeaning({ metered, held_micros, currency }: HeldCost, decision: Decision) {
+  const reported = metered === null ? null : amount(metered.amount_micros, metered.currency);
   if (decision === "not_charged")
     return reported === null
       ? "The hold is released and nothing is counted as spent."
@@ -323,7 +323,9 @@ function CostFacts({ cost: h }: { cost: HeldCost }) {
         <div>
           <dt>Reported so far</dt>
           <dd>
-            {h.metered_micros === null ? "Nothing yet" : amount(h.metered_micros, h.currency)}
+            {h.metered === null
+              ? "Nothing yet"
+              : amount(h.metered.amount_micros, h.metered.currency)}
           </dd>
         </div>
       </dl>
