@@ -303,6 +303,19 @@ describePg("an owner settles a held cost and clears a block (ADR-004d, real Post
     );
   });
 
+  it("a fraction that was metered is summed exactly and shown rounded up", async () => {
+    await reset("A");
+    const op = await held("A", 100n, 0n);
+    for (const [num, den] of [
+      [1, 2],
+      [7, 4],
+    ])
+      await replica(sql`insert into cost_entries (id, org_id, operation_id, kind, amount_num, amount_den, currency, source_ref, occurred_at)
+        values (gen_random_uuid(), ${org.A}::uuid, ${op}::uuid, 'metered', ${num}, ${den}, 'USD', ${`f${String(den)}`}, now())`);
+    const [row] = await withOrg(pgx.app, org.A, (tx) => heldCosts(tx, { limit: 10 }));
+    expect(row?.meteredMicros).toBe(3n); // 2.25
+  });
+
   it("an open execution is not listed and cannot be settled", async () => {
     await reset("A");
     const op = await act("A", 0, 100n);
