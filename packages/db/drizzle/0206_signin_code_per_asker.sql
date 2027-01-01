@@ -1,8 +1,7 @@
 DROP INDEX "magic_link_tokens_one_code";--> statement-breakpoint
 CREATE UNIQUE INDEX "magic_link_tokens_one_code_per_asker" ON "magic_link_tokens" USING btree ("email","ip_hmac") WHERE "magic_link_tokens"."code_hmac" IS NOT NULL;
 --> statement-breakpoint
--- (ADR-005b §9): a
--- sign-in code is voided only by a new request of the same asker (the same ip_hmac, as the
+-- ADR-005b §9: a sign-in code is voided only by a new request of the same asker (the same ip_hmac, as the
 -- per-asker caps of 0193). Above: the index, from schema.ts. Below: create_magic_link voids only
 -- the asker's earlier code; verify_sign_in_code compares the typed code with every live code of
 -- the address (up to 3 x maxLive), takes a right one, and counts a wrong try against each, under
@@ -55,8 +54,7 @@ BEGIN
     RETURN false;
   END IF;
   -- ADR-005b §2.1: one code per address and asker. Live or not, the
-  -- same asker's earlier code goes; another asker's code is left alone, so a stranger's request
-  -- cannot void the code the owner is about to type.
+  -- same asker's earlier code goes; another asker's code is left alone.
   UPDATE public.magic_link_tokens m SET code_hmac = NULL
     WHERE m.email = p_email AND m.ip_hmac = p_ip_hmac AND m.code_hmac IS NOT NULL;
   INSERT INTO public.magic_link_tokens (id, email, token_hash, ip_hmac, created_at, expires_at, code_hmac)
@@ -65,8 +63,7 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
--- The comparison and counting of a typed sign-in code in one
--- internal body, so verify_sign_in_code and the two-step first step share it and no body is copied.
+-- The comparison and counting of a typed sign-in code, in one internal body.
 -- Returns the token hash of the link whose code was right (its code is taken), else null: a wrong
 -- code is counted; a locked-out address, no live code or a lock wait over 2 s count nothing.
 -- No grant: only the definer functions call it, in their own READ COMMITTED transaction.
