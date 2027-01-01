@@ -227,7 +227,9 @@ Three tables. No runtime role writes any of them directly; each has row-level se
    `object_reused` (never a false pass).
 4. **The key in the environment.** `LEVYRAIL_CONNECTOR_SECRET_KEY` (32 bytes, base64) and
    `LEVYRAIL_CONNECTOR_SECRET_KEY_ID` (default `k1`). A worker without the key still runs a
-   `connector_read` check; it ends `unknown` / `no_credential`.
+   `connector_read` check; it ends `unknown` / `no_credential`. While the key is rotated (ADR-040),
+   `LEVYRAIL_CONNECTOR_SECRET_KEY_SECONDARY` with its own `_SECONDARY_ID` is a second key that only
+   opens; a row opens with the key whose id it carries.
 5. **At the API.** The five adapters are in the API's registry as in the worker's, so propose
    stores the plan (`["connector_read"]`, `[]` for Gmail). The shop check of §5 runs at propose,
    after the adapter accepted the payload and before anything is stored: `422 invalid_payload`
