@@ -19,6 +19,7 @@ import {
   type VerifiedApiKey,
   anchorEntries,
   confirmReceiptAsAgency,
+  confirmSeenReceiptAsAgency,
   findOwnedAction,
   listConfirmations,
   verificationOf,
@@ -181,12 +182,20 @@ async function answerConfirm(
   // Another org's receipt, an unknown one and a malformed id are the same generic 404.
   if (!UUID.test(receiptId)) return notFound();
   // The role and the agency membership are read again here, in the transaction that writes.
+  // It compares the version the person saw with the one it stores, so the route reads no version.
+  const seen = "withdraws" in input ? undefined : input.receipt_version;
   const said = await orBusy(c, () =>
     withOrg(deps.db, orgId, (tx) =>
-      confirmReceiptAsAgency(tx, { userId, kind, receiptId, withdraws }),
+      seen === undefined
+        ? confirmReceiptAsAgency(tx, { userId, kind, receiptId, withdraws })
+        : confirmSeenReceiptAsAgency(tx, { userId, kind, receiptId, receiptVersion: seen }),
     ),
   );
   if (said instanceof Response) return said;
+  if (said.outcome === "receipt_version_changed")
+    return problemResponse(c, said.outcome, {
+      current_receipt_version: said.currentReceiptVersion,
+    });
   if (said.outcome !== "recorded") return refusal(c, said.outcome);
   const body = ConfirmationV1.parse({
     id: said.confirmationId,

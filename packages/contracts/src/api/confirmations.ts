@@ -210,9 +210,18 @@ export const PublicConfirmation = z
     },
   );
 
-/** `POST …/confirmations`: confirm as the agency, or withdraw an agency confirmation. */
+/**
+ * `POST …/confirmations`: confirm as the agency, or withdraw an agency confirmation. `receipt_version`
+ * is the version the person saw; when it is not the current one, the answer is
+ * `409 receipt_version_changed` (ADR-034 §3.2). A withdrawal takes no version.
+ */
 export const CreateConfirmationRequest = z.union([
-  z.object({ as: z.literal("agency") }).strict(),
+  z
+    .object({
+      as: z.literal("agency"),
+      receipt_version: z.number().int().min(1).max(2_147_483_647).optional(),
+    })
+    .strict(),
   z.object({ withdraws: Uuid }).strict(),
 ]);
 export type CreateConfirmationRequest = z.infer<typeof CreateConfirmationRequest>;

@@ -169,7 +169,8 @@ cancel are idempotent by their natural key (the action): they take no `Idempoten
 RFC 9457 `application/problem+json`. Members: `type` (`https://levyrail.com/problems/<code>`),
 `title`, `status`, `code`, `retryable`, optional `detail`, `instance`, `remediation`,
 `errors[]` (`{path, message}`, for `validation_failed`), `required_role` (for
-`insufficient_role`, §6.3b) and `reason` (for `not_undoable`, §4.1b). Clients branch on `code`,
+`insufficient_role`, §6.3b), `current_receipt_version` (for `receipt_version_changed`, §6.6j) and
+`reason` (for `not_undoable`, §4.1b). Clients branch on `code`,
 never on `title` or `detail`, except as below.
 
 | Code                       | Status | Retryable | Meaning                                                           |
@@ -3452,7 +3453,12 @@ verification of its own. The contracts are in `packages/contracts/src/api/confir
   confirmation per receipt and side is active, in any version.
 - **As the agency** (`POST …/confirmations`, `{ "as": "agency" }`): a session whose person has a row
   in the account org and a row of `approver` or above in the receipt's client org, both read at
-  each call. `{ "withdraws": <id> }` withdraws an agency confirmation; it is a new row,
+  each call. It may name the version the person saw, `"receipt_version": 2` (an integer from 1 to
+  2147483647; not beside `withdraws`). When that is not the receipt's current version, nothing is
+  written and the answer is `409 receipt_version_changed` with `current_receipt_version`: show the
+  receipt again and let the person decide; never send the new number by yourself. Without the field
+  the current version is confirmed. The order is `not_confirmable`, `already_confirmed`,
+  `receipt_version_changed`, `rate_limited`. `{ "withdraws": <id> }` withdraws an agency confirmation; it is a new row,
   never an edit. A second agency confirmation while one is active is `409 already_confirmed`; a
   `withdraws` that names no active agency confirmation is `409 not_withdrawable`. A version the agency
   confirmed ten times, or a client org with 1,000 agency confirmations, in the last 24 hours is `429 rate_limited` with `Retry-After: 86400`; a
@@ -3532,6 +3538,7 @@ created_at, expires_at }`: no address, no token, no link. The route sends no mai
   | `not_confirmable`              | 409    | confirming, or asking the client, for a receipt that is not `VERIFIED` and signed         |
   | `already_confirmed`            | 409    | an agency confirmation of the receipt is active                                           |
   | `not_withdrawable`             | 409    | `withdraws` names no active agency confirmation of this receipt                           |
+  | `receipt_version_changed`      | 409    | `receipt_version` is not the current one; `current_receipt_version` gives it              |
   | `confirmation_email_unchecked` | 409    | the client org has no checked confirmation address                                        |
   | `confirmation_request_open`    | 409    | a request for the receipt is already open                                                 |
   | `code_invalid`                 | 409    | a wrong, an expired or an exhausted address code (one body)                               |

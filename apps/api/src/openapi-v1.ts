@@ -428,6 +428,12 @@ const PROBLEM: Json = {
       description:
         "Of an `insufficient_role`: the least role the route needs, `viewer`, `approver`, `admin` or `owner` (ADR-017 §2.2; spec §6.3b).",
     },
+    current_receipt_version: {
+      type: "integer",
+      minimum: 1,
+      description:
+        "Of a `receipt_version_changed`, and always there: the receipt's version now (ADR-034 §3.2; spec §6.6j).",
+    },
     limit: {
       type: "string",
       description:
@@ -973,7 +979,7 @@ const DEFS: readonly Def[] = [
     errors: {
       "404": "not_found (generic body: another org's receipt, or no such id)",
       "409":
-        "not_confirmable (confirming a receipt that is not VERIFIED and signed; never a withdrawal), already_confirmed (an agency confirmation is active) or not_withdrawable (withdraws names no active agency confirmation of this receipt)",
+        "not_confirmable (confirming a receipt that is not VERIFIED and signed; never a withdrawal), already_confirmed (an agency confirmation is active), not_withdrawable (withdraws names no active agency confirmation of this receipt) or receipt_version_changed (receipt_version is not the current one, which current_receipt_version gives; show it and ask again)",
     },
   },
   {
@@ -1030,7 +1036,7 @@ const DEFS: readonly Def[] = [
     errors: {
       "404": "not_found (generic body: another org's receipt, or no such id)",
       "409":
-        "not_confirmable (confirming a receipt that is not VERIFIED and signed; never a withdrawal), already_confirmed (an agency confirmation is active) or not_withdrawable (withdraws names no active agency confirmation of this receipt)",
+        "not_confirmable (confirming a receipt that is not VERIFIED and signed; never a withdrawal), already_confirmed (an agency confirmation is active), not_withdrawable (withdraws names no active agency confirmation of this receipt) or receipt_version_changed (receipt_version is not the current one, which current_receipt_version gives; show it and ask again)",
     },
   },
   {

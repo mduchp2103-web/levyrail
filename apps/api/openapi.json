@@ -2280,7 +2280,7 @@
             }
           },
           "409": {
-            "description": "not_confirmable (confirming a receipt that is not VERIFIED and signed; never a withdrawal), already_confirmed (an agency confirmation is active) or not_withdrawable (withdraws names no active agency confirmation of this receipt), or session_changed (Levyrail-Expected-Session is not the session's tag)",
+            "description": "not_confirmable (confirming a receipt that is not VERIFIED and signed; never a withdrawal), already_confirmed (an agency confirmation is active), not_withdrawable (withdraws names no active agency confirmation of this receipt) or receipt_version_changed (receipt_version is not the current one, which current_receipt_version gives; show it and ask again), or session_changed (Levyrail-Expected-Session is not the session's tag)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3004,7 +3004,7 @@
             }
           },
           "409": {
-            "description": "not_confirmable (confirming a receipt that is not VERIFIED and signed; never a withdrawal), already_confirmed (an agency confirmation is active) or not_withdrawable (withdraws names no active agency confirmation of this receipt), or session_changed (Levyrail-Expected-Session is not the session's tag)",
+            "description": "not_confirmable (confirming a receipt that is not VERIFIED and signed; never a withdrawal), already_confirmed (an agency confirmation is active), not_withdrawable (withdraws names no active agency confirmation of this receipt) or receipt_version_changed (receipt_version is not the current one, which current_receipt_version gives; show it and ask again), or session_changed (Levyrail-Expected-Session is not the session's tag)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -21803,6 +21803,11 @@
             "type": "string",
             "description": "Of an `insufficient_role`: the least role the route needs, `viewer`, `approver`, `admin` or `owner` (ADR-017 §2.2; spec §6.3b)."
           },
+          "current_receipt_version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Of a `receipt_version_changed`, and always there: the receipt's version now (ADR-034 §3.2; spec §6.6j)."
+          },
           "limit": {
             "type": "string",
             "description": "Of a `wallet_limit_exceeded`: which limit the payment broke, `per_payment`, `per_day` or `per_month`."
@@ -22911,6 +22916,11 @@
               "as": {
                 "type": "string",
                 "const": "agency"
+              },
+              "receipt_version": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483647
               }
             },
             "required": ["as"],
