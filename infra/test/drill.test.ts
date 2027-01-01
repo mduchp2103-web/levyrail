@@ -1,8 +1,10 @@
 // REAL POSTGRES and real gpg. The restore drill (deploy spec §5, ADR-003 check 3): drill.sh backs up
 // a migrated database, restores it into a scratch database and compares migration hashes, RLS flags,
 // append-only triggers and row counts; a source that changed after the backup, or a missing
-// protection, must fail it. Needs a pg_dump of the server's major version (otherwise skipped,
-// loudly). Two-tenant data: the source holds two orgs, and the comparison is of counts only.
+// protection, must fail it. Needs a pg_dump and a pg_restore of the server's major version, the
+// machine's own or those of the server's image (helpers/pg-tools.ts). Without them it is skipped on a
+// developer's machine and fails in CI.
+// Two-tenant data: the source holds two orgs, and the comparison is of counts only.
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
@@ -12,10 +14,10 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadMigrateConfig } from "../../apps/migrate/src/config.js";
 import { runMigrations } from "../../apps/migrate/src/main.js";
+import { pgTools } from "./helpers/pg-tools.js";
 
 const root = resolve(import.meta.dirname, "../..");
 const adminUrl = process.env.DATABASE_URL;
-const major = (text: string | undefined, pattern: RegExp) => pattern.exec(text ?? "")?.[1];
 const libpq = (database: string): Record<string, string> => {
   const u = new URL(adminUrl ?? "postgres://x@localhost/x");
   return {
@@ -26,29 +28,20 @@ const libpq = (database: string): Record<string, string> => {
     PGDATABASE: database,
   };
 };
-const dumpOk =
-  adminUrl !== undefined &&
-  major(spawnSync("pg_dump", ["--version"], { encoding: "utf8" }).stdout, /(\d+)\./) ===
-    major(
-      spawnSync("psql", ["-XAt", "-c", "show server_version"], {
-        encoding: "utf8",
-        env: { PATH: process.env.PATH ?? "", ...libpq("postgres") },
-      }).stdout,
-      /^(\d+)/,
-    );
-if (adminUrl !== undefined && !dumpOk)
-  console.warn(
-    "restore drill cases SKIPPED: the pg_dump on this machine is not the server's major version",
-  );
-
 const suffix = randomBytes(5).toString("hex");
 const source = `levyrail_drill_${suffix}`;
 const work = mkdtempSync(join(tmpdir(), "levyrail-drill-"));
+mkdirSync(join(work, "bin"));
+const tools =
+  adminUrl === undefined
+    ? { path: "", missing: "DATABASE_URL is not set" }
+    : pgTools(libpq("postgres"), join(work, "bin"));
+const dumpOk = tools.missing === undefined;
 const run = (script: string, args: string[], env: Record<string, string>) =>
   spawnSync("bash", [resolve(root, script), ...args], {
     encoding: "utf8",
     env: {
-      PATH: process.env.PATH ?? "",
+      PATH: `${tools.path}${process.env.PATH ?? ""}`,
       HOME: work,
       BACKUP_DIR: join(work, "out"),
       ...libpq(source),
@@ -67,6 +60,15 @@ async function onDb<T>(database: string, f: (c: pg.Client) => Promise<T>): Promi
   }
 }
 
+// A drill that cannot run is seen: the reason is in the name of the case, and CI, which has the
+// server's image, may not skip it.
+if (!dumpOk)
+  it(`the restore drill can run here: ${tools.missing}`, (c) => {
+    if (process.env.CI !== undefined && adminUrl !== undefined)
+      expect(tools.missing).toBeUndefined();
+    c.skip();
+  });
+
 describe.skipIf(!dumpOk)("restore drill on a migrated database (real PostgreSQL)", () => {
   beforeAll(async () => {
     mkdirSync(join(work, "out"), { recursive: true });
@@ -84,6 +86,8 @@ describe.skipIf(!dumpOk)("restore drill on a migrated database (real PostgreSQL)
         MIGRATION_DATABASE_URL: u.toString(),
         LEVYRAIL_RUNTIME_ROLE: `levyrail_dr_${suffix}`,
         LEVYRAIL_RUNTIME_ROLE_PASSWORD: `drill-${randomBytes(16).toString("hex")}`,
+        LEVYRAIL_WORKER_RUNTIME_ROLE: `levyrail_drwk_${suffix}`,
+        LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD: `drill-${randomBytes(16).toString("hex")}`,
       }),
     );
     await onDb(source, (c) =>
@@ -95,7 +99,7 @@ describe.skipIf(!dumpOk)("restore drill on a migrated database (real PostgreSQL)
   afterAll(async () => {
     await onDb("postgres", async (c) => {
       await c.query(`drop database if exists ${source} with (force)`);
-      await c.query(`drop role if exists levyrail_dr_${suffix}`);
+      await c.query(`drop role if exists levyrail_dr_${suffix}, levyrail_drwk_${suffix}`);
     });
     rmSync(work, { recursive: true, force: true });
   });
