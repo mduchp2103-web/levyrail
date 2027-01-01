@@ -30,6 +30,8 @@ export interface ConfirmationMailDeps {
 
 /** One pass takes at most this many. */
 export const CONFIRMATION_MAIL_BATCH = 20;
+/** And ends at most this many that will never be sent: no call is made, so they take no place of the 20. */
+export const CONFIRMATION_MAIL_ENDED = 500;
 
 /** The fault is the platform's (its key, its domain, its configuration): a person has to mend it. */
 const OURS_RETRY_SECONDS = 3600;
@@ -109,7 +111,12 @@ async function recorded(
  * address: the next would most likely share its fate, and an `unknown` is never sent again. The counts are the whole report: never an address or an org. */
 export async function sendConfirmationMails(deps: ConfirmationMailDeps): Promise<ChatSendReport> {
   const report: ChatSendReport = { sent: 0, retry: 0, unknown: 0, failed: 0, unrecorded: 0 };
-  for (let i = 0; i < CONFIRMATION_MAIL_BATCH && deps.stopped?.() !== true; i++) {
+  let [taken, ended] = [0, 0];
+  while (
+    taken < CONFIRMATION_MAIL_BATCH &&
+    ended < CONFIRMATION_MAIL_ENDED &&
+    deps.stopped?.() !== true
+  ) {
     const token = randomBytes(16).toString("base64url");
     const hash = createHash("sha256").update(token, "ascii").digest("hex");
     // One statement, committed on its own before the call. If its answer is lost, the e-mail stays
@@ -118,8 +125,10 @@ export async function sendConfirmationMails(deps: ConfirmationMailDeps): Promise
     if (mail === null) break;
     if (mail === "ended") {
       report.failed++;
+      ended++;
       continue;
     }
+    taken++;
     const verdict = await send(deps, mail, token);
     report[(await recorded(deps.db, mail, verdict)) ? verdict.result : "unrecorded"]++;
     if (verdict.result === "unknown" || verdict.result === "retry") break;
