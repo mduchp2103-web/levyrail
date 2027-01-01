@@ -103,6 +103,7 @@ import { OAuthSignIn, prefetchProviders } from "./OAuthSignIn.js";
 import { SignIn } from "./SignIn.js";
 import { forgetSignInError, takeSignInError } from "./oauth-login.js";
 import { createBudgetApi, type BudgetApi } from "./budget.js";
+import { createBudgetDecisionsApi, type BudgetDecisionsApi } from "./budget-decisions.js";
 import { createResolutionApi, type ResolutionApi } from "./resolution.js";
 import { turnstileCheck, type HumanCheck } from "./turnstile.js";
 import { Loading, PageSkeleton } from "./PageState.js";
@@ -372,6 +373,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...planned,
       ...createAccountApi(api),
       ...createBudgetApi(api),
+      ...createBudgetDecisionsApi(api),
       ...createResolutionApi(api),
       ...createPolicyApi(api),
       ...createPolicySaveApi(api),
@@ -918,6 +920,7 @@ function route(
     PlannedApi &
     AccountApi &
     BudgetApi &
+    BudgetDecisionsApi &
     ResolutionApi &
     PolicyApi &
     PolicyPublishApi &

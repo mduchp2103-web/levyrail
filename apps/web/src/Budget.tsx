@@ -1,6 +1,8 @@
-import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type SyntheticEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import type { BudgetApi, BudgetStatus } from "./budget.js";
+import { BudgetDecisions } from "./BudgetDecisions.js";
+import type { BudgetDecisionsApi } from "./budget-decisions.js";
 import { formatMicros, formatMicrosToCents } from "./money.js";
 import { Loading, LoadFailed } from "./PageState.js";
 import { EmptyState } from "./EmptyState.js";
@@ -21,7 +23,7 @@ const CURRENCY = /^[A-Z]{3}$/; // the contract's Currency (packages/contracts/sr
  * metered; "held" is what actions still in flight have reserved. A held amount is not spent and is
  * not zero either, so each has its own line (hard rule 7). Only "available" can be below zero.
  */
-export function Budget({ api }: { api: BudgetApi }) {
+export function Budget({ api }: { api: BudgetApi & Partial<BudgetDecisionsApi> }) {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [currency, setCurrency] = useState("");
   // The currency the person chose, so "Try again" reads the same budget (never falls back).
@@ -51,6 +53,13 @@ export function Budget({ api }: { api: BudgetApi }) {
   useEffect(() => {
     void read();
   }, [read]);
+
+  const decisions = useMemo(() => {
+    const { getOpenBudget, settleHeldCost, clearBudgetBlock } = api;
+    return getOpenBudget && settleHeldCost && clearBudgetBlock
+      ? { getOpenBudget, settleHeldCost, clearBudgetBlock }
+      : undefined;
+  }, [api]);
 
   function choose(e: SyntheticEvent) {
     e.preventDefault();
@@ -96,6 +105,10 @@ export function Budget({ api }: { api: BudgetApi }) {
         </form>
       )}
       {state.kind === "ready" && <Figures budget={state.budget} />}
+      {/* ADR-004d: what only an owner can settle, over every budget of the workspace. */}
+      {decisions !== undefined && (
+        <BudgetDecisions api={decisions} onChanged={() => void read(chosen.current)} />
+      )}
     </section>
   );
 }

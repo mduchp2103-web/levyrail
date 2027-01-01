@@ -216,6 +216,12 @@ export function fakeScreenRoutes(
           return structuredClone(budget);
         }),
     ],
+    // Nothing waits for an owner in the samples (ADR-004d); the two decisions have no fake.
+    [
+      "GET",
+      /^\/v1\/budget\/open$/,
+      () => later(() => ({ blocks: [], held: [], next_cursor: null })),
+    ],
     [
       "GET",
       /^\/v1\/notifications\/settings$/,
