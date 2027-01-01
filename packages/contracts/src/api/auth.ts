@@ -554,7 +554,7 @@ export const PublicReceiptV1 = z
      * Levyrail undo of this action was verified (`VERIFIED` only, rule 6): the `occurred_at` of
      * the undo's event that recorded it. Nothing else of the undo: no id, person, reason or
      * target. The page shows the date, in UTC, as "29 Dec 2026". The signed receipt does not
-     * change. `planned`: absent until the projection serves it.
+     * change.
      */
     undone: z.object({ at: OutRfc3339 }).strict().nullable().optional(),
   })
