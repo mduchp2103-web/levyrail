@@ -130,8 +130,9 @@ Steps, in one transaction (`READ COMMITTED`, `lock_timeout 20s`), all or nothing
    `refused_legal_hold`, logs the attempt in `pii_erasure_log`, changes nothing); the operator
    answers the customer with the Art. 17(3) reason.
 1. Resolve the person; unknown person → raise `no_such_person` (the script prints a generic
-   error, never the e-mail). Already erased (`deleted_at` not null) → return the stored counts
-   (idempotent, no new row).
+   error, never the e-mail). Already erased (`deleted_at` not null) → clean what was written since
+   (ADR-010 §2.8 point 4) and return the stored counts, with a line `again:<class>` for each class
+   that had rows. With nothing to clean it writes no row.
 2. `FOR UPDATE` the person row, the account org, and the child orgs (fixed order: people, then orgs
    by id) so no concurrent propose or session can start. The account must **already be locked**
    by a committed transaction (the script of §6 calls `lock_account()` first): the function takes
