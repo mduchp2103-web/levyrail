@@ -431,6 +431,10 @@ It never shows the payload, cost, policy, ids of users, agents or keys, or the a
   table: each has `org_id` and a same-org composite foreign key to its parent.
 - **The address** stays on the request row only, not in the append-only table. The org's erasure
   removes it there (ADR-010).
+  Accepted by the maintainer, 31/12/2026 (#2646): it also ends 30 days after the link's own expiry.
+  A sweep then clears the address and the link's hash, and marks a request nobody used `expired`,
+  with its event. The request, the confirmation, its signature and the pack do not change: none of
+  them reads the address.
 
 **`receipt_payload_sha256`** is the sha256 of the receipt's canonical payload bytes (ADR-018 §2). It
 is the same for every signature of that version, including a re-signature after a key's revocation

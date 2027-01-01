@@ -1527,6 +1527,13 @@
       "when": 1798540849890,
       "tag": "0217_client_add_lock_gate",
       "breakpoints": true
+    },
+    {
+      "idx": 218,
+      "version": "7",
+      "when": 1798540850890,
+      "tag": "0218_confirmation_retention",
+      "breakpoints": true
     }
   ]
 }
