@@ -227,7 +227,7 @@ describePg("the cost operation of a delegated action (0050, real Postgres)", () 
     );
     expect(row).toEqual({ amount: "0", status: "RESERVED" });
     await hold("B", LIMITS.B - 10n); // exactly at the limit: the 0 hold took nothing
-    await hold("B", 0n); // and 0 still fits a full budget
+    await expectDbError(hold("B", 0n), /budget_exceeded/); // a second 0 is refused at a full budget (ADR-004e)
     await expectDbError(hold("B", 1n), /budget_exceeded/);
     const a = await newAction("B");
     await expectDbError(
