@@ -82,6 +82,9 @@ const sweptBySession = new Set([
   "GET /v1/connectors/accounts/{id}/public-links",
   "POST /v1/chat/identities/{id}/confirm",
   "DELETE /v1/chat/identities/{id}",
+  // ADR-004d: apps/api/test/budget-open.pg.test.ts (another org's owner, a sibling's, the account's).
+  "POST /v1/budget/held/{operation_id}/settle",
+  "POST /v1/budget/blocks/{block_id}/clear",
 ]);
 /**
  * Sign-in with a provider (ADR-011 §2.2): the parameter names a provider of a closed list
