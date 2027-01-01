@@ -1753,9 +1753,12 @@ export const magicLinkTokens = pgTable(
       "magic_link_tokens_code",
       sql`${t.codeAttempts} BETWEEN 0 AND 5 AND (${t.codeHmac} IS NULL OR (octet_length(${t.codeHmac}) = 32 AND ${t.identityProvider} IS NULL))`,
     ),
-    /** One live code per address (ADR-005b §2.1): an older token's code is voided first. */
-    uniqueIndex("magic_link_tokens_one_code")
-      .on(t.email)
+    /**
+     * One live code per address and asker (ADR-005b §2.1, §9): an asker's
+     * older code is voided first; another asker's code is left alone.
+     */
+    uniqueIndex("magic_link_tokens_one_code_per_asker")
+      .on(t.email, t.ipHmac)
       .where(sql`${t.codeHmac} IS NOT NULL`),
     check(
       "magic_link_tokens_identity",
