@@ -21,8 +21,6 @@ export interface ListedConfirmationRow {
   readonly id: string;
   readonly receiptVersion: number;
   readonly as: ConfirmationParty;
-  /** The stored channel, the one the signature says. */
-  readonly channel: ConfirmationChannel;
   readonly withdraws: string | null;
   readonly confirmedAt: Date;
   readonly addressChangedSinceConfirmation: boolean;
@@ -30,6 +28,11 @@ export interface ListedConfirmationRow {
   readonly state: "active" | "withdrawn" | null;
   /** Oldest first; empty while it waits for the signer. */
   readonly signatures: readonly ConfirmationSignatureRow[];
+}
+
+/** The same row with the stored channel, the one the signature says. */
+export interface ListedConfirmation extends ListedConfirmationRow {
+  readonly channel: ConfirmationChannel;
 }
 
 /** The contract's bound on a list (`ConfirmationList`). */
@@ -56,7 +59,7 @@ const date = (v: unknown): Date => {
 export async function listConfirmations(
   tx: Db,
   q: { readonly kind: ConfirmationReceiptKind; readonly receiptId: string },
-): Promise<ListedConfirmationRow[]> {
+): Promise<ListedConfirmation[]> {
   const receipt = q.kind === "action" ? sql`c.action_id` : sql`c.verification_id`;
   const rows = rowsOf(
     await tx.execute(sql`
