@@ -5724,6 +5724,9 @@ export const verificationSignJobs = pgTable(
 /** ADR-034 §3: who confirms a receipt. */
 export const CONFIRMATION_PARTIES = ["agency", "client"] as const;
 export type ConfirmationParty = (typeof CONFIRMATION_PARTIES)[number];
+/** §9 of ADR-034; no row has the last one before the writer's switch. */
+export const CONFIRMATION_CHANNELS = ["session", "email_link", "agency_registered_email"] as const;
+export type ConfirmationChannel = (typeof CONFIRMATION_CHANNELS)[number];
 export const CONFIRMATION_REQUEST_STATUSES = ["open", "used", "expired", "voided"] as const;
 export type ConfirmationRequestStatus = (typeof CONFIRMATION_REQUEST_STATUSES)[number];
 export const CONFIRMATION_EVENT_TYPES = [
@@ -6059,6 +6062,8 @@ export const receiptConfirmations = pgTable(
     /** SHA-256 of the confirmed version's signed payload. Null only once the org is erased. */
     receiptPayloadSha256: bytea("receipt_payload_sha256"),
     party: text("party").notNull(),
+    /** How it reached Levyrail, as the signed payload says it (§9). The trigger writes it, no function names it. */
+    channel: text("channel").notNull(),
     withdraws: uuid("withdraws").references((): AnyPgColumn => receiptConfirmations.id),
     /** The agency person's user in the client org; null for the client. */
     userId: uuid("user_id").references(() => users.id),
@@ -6080,6 +6085,10 @@ export const receiptConfirmations = pgTable(
     index("receipt_confirmations_verification_idx").on(t.verificationId, t.confirmedAt),
     index("receipt_confirmations_org_time_idx").on(t.orgId, t.confirmedAt),
     oneOf("receipt_confirmations", t.party, "party", CONFIRMATION_PARTIES),
+    check(
+      "receipt_confirmations_channel",
+      sql`CASE ${t.party} WHEN 'agency' THEN ${t.channel} = 'session' WHEN 'client' THEN ${t.channel} IN ('email_link', 'agency_registered_email') END`,
+    ),
     check(
       "receipt_confirmations_receipt",
       sql`num_nonnulls(${t.actionId}, ${t.verificationId}) = 1 AND ${t.receiptVersion} >= 1 AND (${t.verificationId} IS NULL OR ${t.receiptVersion} = 1)`,

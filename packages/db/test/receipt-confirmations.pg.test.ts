@@ -317,7 +317,7 @@ describePg("receipt_confirmations and its requests (real Postgres)", () => {
     const c = await confirm(A, { action: a });
     await broken("receipt_confirmations", c, "party = 'x'", /_party_known|_shape/);
     const own = await confirm(A, { action: a, party: "client", request: q });
-    await broken("receipt_confirmations", c, `party = 'client', user_id = null, request_id = '${q}'`, /_request_id_key/); // prettier-ignore
+    await broken("receipt_confirmations", c, `party = 'client', channel = 'email_link', user_id = null, request_id = '${q}'`, /_request_id_key/); // prettier-ignore
     expect(own).not.toBe("");
     await expectDbError(event(A, "confirmation.other", c, null), /_type_known|_refs/);
     await expectDbError(event(A, "confirmation.confirmed", null, q), /_refs/);
