@@ -252,9 +252,9 @@ describePg("the running total of a budget's month (0112, real Postgres)", () => 
     const now = monthOf(0);
     const prev = monthOf(1);
     const before = { now: await stored("B", now.day), prev: await stored("B", prev.day) };
-    const op = await pending("B", 200n);
+    const op = await pending("B", 300n);
     await entry("B", op, 100n, 1n, { occurredAt: prev.at });
-    await meter("B", op, 200n, now.at);
+    await meter("B", op, 300n, now.at);
     const add = (v: string | undefined, d: bigint) => {
       const [a = "0", b = "1"] = (v ?? "0/1").split("/");
       return (BigInt(a) + d * BigInt(b)).toString() + "/" + b;
