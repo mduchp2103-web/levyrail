@@ -11,10 +11,16 @@ export class ConnectorKeyError extends Error {
   override readonly name = "ConnectorKeyError";
 }
 
-export interface ConnectorKey {
+export interface SealingKey {
   /** Stored with every secret; a secret of another id is not opened with this key. */
   readonly id: string;
   readonly key: Buffer;
+}
+
+/** The current key, the only one that seals, and while a rotation runs a second one that only opens. */
+export interface ConnectorKey extends SealingKey {
+  /** The old key while it is retired, or the new one while it is introduced (ADR-040 §2.5). */
+  readonly secondary?: SealingKey;
 }
 
 /** Whose secret this is: what the seal is bound to. */
@@ -28,23 +34,52 @@ export interface ConnectorSealBinding {
 /** The longest secret a seal takes (the table allows 4096 bytes plus the tag). */
 export const CONNECTOR_SECRET_MAX_BYTES = 4096;
 
+const KEY_ENV = "LEVYRAIL_CONNECTOR_SECRET_KEY";
+const SECONDARY_ENV = "LEVYRAIL_CONNECTOR_SECRET_KEY_SECONDARY";
+
+/** One key of 32 bytes in base64, and its id; `null` for an id that is not set. */
+function readKey(
+  env: Readonly<Record<string, string | undefined>>,
+  name: string,
+): { key: Buffer | null; id: string | null } {
+  const raw = env[name] ?? "";
+  const key = raw === "" ? null : Buffer.from(raw, "base64");
+  if (key !== null && (key.length !== 32 || key.toString("base64") !== raw))
+    throw new ConnectorKeyError(`${name} must be 32 bytes, base64-encoded`);
+  const id = env[`${name}_ID`] ?? "";
+  if (id !== "" && !/^[a-z0-9_-]{1,32}$/.test(id))
+    throw new ConnectorKeyError(`${name}_ID is 1 to 32 of a-z 0-9 _ -`);
+  return { key, id: id === "" ? null : id };
+}
+
 /**
  * `LEVYRAIL_CONNECTOR_SECRET_KEY` (32 bytes, base64) and `LEVYRAIL_CONNECTOR_SECRET_KEY_ID`
- * (1 to 32 of `a-z 0-9 _ -`, default `k1`). Null when no key is configured: nothing can be
- * connected and every read ends `no_credential`.
+ * (1 to 32 of `a-z 0-9 _ -`, default `k1`), and while the key is rotated
+ * `LEVYRAIL_CONNECTOR_SECRET_KEY_SECONDARY` with its `_SECONDARY_ID` (ADR-040 §2.1). Null when no
+ * key is configured: nothing can be connected and every read ends `no_credential`. A set that could
+ * not work is refused by the name of its variable (§2.2); an empty value counts as absent.
  */
 export function connectorKeyFromEnv(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): ConnectorKey | null {
-  const raw = env.LEVYRAIL_CONNECTOR_SECRET_KEY;
-  if (raw === undefined || raw === "") return null;
-  const key = Buffer.from(raw, "base64");
-  if (key.length !== 32 || key.toString("base64") !== raw)
-    throw new ConnectorKeyError("LEVYRAIL_CONNECTOR_SECRET_KEY must be 32 bytes, base64-encoded");
-  const id = env.LEVYRAIL_CONNECTOR_SECRET_KEY_ID ?? "";
-  if (id !== "" && !/^[a-z0-9_-]{1,32}$/.test(id))
-    throw new ConnectorKeyError("LEVYRAIL_CONNECTOR_SECRET_KEY_ID is 1 to 32 of a-z 0-9 _ -");
-  return { id: id === "" ? "k1" : id, key };
+  const current = readKey(env, KEY_ENV);
+  const second = readKey(env, SECONDARY_ENV);
+  const refuse = (why: string) => new ConnectorKeyError(why);
+  if (second.key !== null && second.id === null)
+    throw refuse(`${SECONDARY_ENV} needs ${SECONDARY_ENV}_ID`);
+  if (second.key === null && second.id !== null)
+    throw refuse(`${SECONDARY_ENV}_ID is set without ${SECONDARY_ENV}`);
+  if (current.key === null) {
+    if (second.key !== null) throw refuse(`${SECONDARY_ENV} is set without ${KEY_ENV}`);
+    if (current.id !== null) throw refuse(`${KEY_ENV}_ID is set without ${KEY_ENV}`);
+    return null;
+  }
+  const id = current.id ?? "k1";
+  if (second.key === null || second.id === null) return { id, key: current.key };
+  if (second.id === id)
+    throw refuse(`${SECONDARY_ENV}_ID must differ from ${KEY_ENV}_ID (default k1)`);
+  if (second.key.equals(current.key)) throw refuse(`${SECONDARY_ENV} must differ from ${KEY_ENV}`);
+  return { id, key: current.key, secondary: { id: second.id, key: second.key } };
 }
 
 const aad = (b: ConnectorSealBinding): Buffer =>
@@ -68,10 +103,13 @@ function seal(key: ConnectorKey, data: Buffer, secret: string): SealedSecret {
   };
 }
 
-/** The plain text, or null: another key id, other authenticated data, or changed bytes. */
-function open(key: ConnectorKey, data: Buffer, sealed: SealedSecret): string | null {
-  if (sealed.keyId !== key.id || sealed.nonce.length !== 12 || sealed.ciphertext.length < 17)
-    return null;
+/**
+ * The plain text, or null: an id of neither loaded key, other authenticated data, or changed bytes.
+ * Only the key whose id the row carries is tried (ADR-040 §2.4).
+ */
+function open(keys: ConnectorKey, data: Buffer, sealed: SealedSecret): string | null {
+  const key = [keys, keys.secondary].find((k) => k?.id === sealed.keyId);
+  if (key === undefined || sealed.nonce.length !== 12 || sealed.ciphertext.length < 17) return null;
   try {
     const body = Buffer.from(sealed.ciphertext);
     const d = createDecipheriv("aes-256-gcm", key.key, Buffer.from(sealed.nonce));
@@ -95,7 +133,7 @@ export function sealConnectorSecret(
 }
 
 /**
- * The plain secret, or null when it cannot be opened with this key for this account: another
+ * The plain secret, or null when it cannot be opened with a loaded key for this account: another
  * key id, another org, account, provider or host, or changed bytes. Null means `no_credential`;
  * the reason is never told and nothing is thrown, so no error text can carry key material.
  */

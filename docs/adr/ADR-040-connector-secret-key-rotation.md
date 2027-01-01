@@ -1,20 +1,15 @@
 # ADR-040 — Rotating the key that seals connector, CMS and Slack secrets
 
-- Status: **Proposed** on 28/12/2026; needs maintainer approval before any code (hard rule 8).
+- Status: **Accepted** by the maintainer, 31/12/2026. Proposed on 28/12/2026.
 - Date: 2026-12-28
-- Ticket: C4-F5 (round 5 review: the sealing key cannot be rotated; levyrail-ops #5, 8052783484) ·
-  hard rules 2, 3, 10, 16
-- Amends, once accepted: `docs/debut/f1-connectors-spec.md` §5a.2 (the key), ADR-006 §2.2 (the
+- Finding: the sealing key cannot be rotated · hard rules 2, 3, 10, 16
+- Amends: `docs/debut/f1-connectors-spec.md` §5a.2 (the key), ADR-006 §2.2 (the
   sealed CMS credential), ADR-011b and ADR-011c (the sealed connect secrets), and the sentence of
   `docs/runbook/restore-after-incident.md` (two sentences, "have no rotation procedure" at the
   end of its sealing-key paragraph and in its list of values that cannot be changed, and its lists
   of the variables of the API and the worker), `docs/runbook/staging-to-production.md` (the line
   that says the key does not change) and `infra/test/render-blueprint.test.ts` (the test that pins
   the current key to the API and the worker also pins the secondary one).
-- Owner of what follows:
-  - **C1:** `packages/db/src/actions/connector-seal.ts`, the re-seal command and their tests;
-  - **C2:** the deploy variables, `render.yaml`, the runbook;
-  - **C4:** gates the code as `core`.
 
 ## 1. Context
 
@@ -42,12 +37,12 @@ protects.
    the two ids are equal; the two keys have the same bytes under two ids (a "rotation" that
    changes nothing); a secondary key without its id, or its id without its key; a secondary key
    while the current key is absent (today that silently turns connectors off); a current id
-   without its current key (today ignored without a word; C2 checks `render.yaml` and the
-   runbooks that no environment sets one alone before the code lands); a bad length or a bad id.
+   without its current key (before this ADR ignored without a word; `render.yaml` declares no id, and the
+   runbooks say to leave it unset); a bad length or a bad id.
    An empty string counts as absent, for the secondary pair as for the current one today. The
    secondary key also joins the two lists of "the same secret under another name" that the
    start-up already checks (`OTHER_KEY_VARIABLES` of the verification ports and the Slack
-   signing-secret check; owner C2), so no other key of the service may equal it.
+   signing-secret check), so no other key of the service may equal it.
    **What no start-up check can see:** two keys swapped while their ids are not (both ids and
    both byte strings are still different), or a mistyped secondary in step 1. The runbook
    therefore says: the four values of one service are changed in **one save**, and after each
@@ -124,7 +119,7 @@ protects.
      **A row that opens under neither key** (corrupt, or with a third id) is already unusable:
      it is listed by id and cleared by the path that exists, which is to revoke and connect the
      account or installation again, or to seal the site again with `seal-cms-site.ts`. For a
-     tenant that does not answer, C1 clears it in the same way, by a reviewed statement, and
+     tenant that does not answer, the operator clears it in the same way, by a reviewed statement, and
      the command is run again. Until it is cleared the exit stays non-zero and step 4 does not start,
      so the old key is never dropped over a row that is still there.
      **Output:** per table the counts `re-sealed`, `already current`, `changed meanwhile`, `failed`
@@ -145,10 +140,10 @@ protects.
      different key, held by a different part of the code, and only one of it can be loaded today.
      Rotating it needs its own text (a two-key load and a re-wrap of the small per-subject data
      keys, not of the data). The finding of round 9 (R9-4, "sealing keys cannot be rotated"):
-     closed for the key of this ADR, stays open for that key, owner C1.
+     closed for the key of this ADR, stays open for that key.
 8. **No schema change is expected.** The four tables already store `key_id`, and each has a
-   same-org trigger on insert and update that allows this update. If C1 finds a table that forbids
-   it, that is a migration, C1's, with its own two-tenant test.
+   same-org trigger on insert and update that allows this update. A table that forbids
+   it would need a migration with its own two-tenant test.
 9. **Two more tables once ADR-041 is accepted (amendment, 29/12/2026).** The customers' two-step
    sign-in (ADR-041 §3) seals its secrets under this same key: `person_second_steps` (the active and
    the pending secret) and `person_recovery_codes`. When ADR-041 is accepted, **§1 above, the re-seal
@@ -163,7 +158,7 @@ protects.
     are not part of any receipt). Its output is the counts and row ids above; start-up lines
     never carry a key or a hash of one.
 
-## 3. Acceptance tests (C1, with C2)
+## 3. Acceptance tests
 
 Real PostgreSQL, two orgs, each with two CMS sites and two connector accounts (each with a sealed
 secret), one Slack installation and one pending connect secret:
@@ -208,7 +203,3 @@ secret), one Slack installation and one pending connect secret:
 - **Switching the key in one deploy.** The API and the worker do not switch together; for some
   minutes one of them would hold secrets the other cannot open.
 - **More than two keys.** A second rotation starts only after the first one has finished.
-
-## 5. Needs maintainer approval
-
-Needs maintainer approval before any code (hard rule 8).
