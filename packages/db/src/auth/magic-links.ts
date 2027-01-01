@@ -55,6 +55,39 @@ export async function createMagicLink(db: Db, link: NewMagicLink): Promise<boole
   return r?.created === true;
 }
 
+/** What {@link createMagicLinkCapped} did. */
+export interface CappedMagicLink {
+  /** As {@link createMagicLink}: `false` sends nothing and is answered exactly as `true`. */
+  readonly created: boolean;
+  /**
+   * The sign-in mails counted this UTC day, this one included; on a refusal by the day's ceiling the
+   * count it met. `null` when nothing was counted: no ceiling, or refused by the address' own limits.
+   */
+  readonly mailsToday: number | null;
+}
+
+/**
+ * {@link createMagicLink} under a ceiling of `mailPerDay` sign-in mails for each UTC day (ADR-005
+ * §20). An address without an account is refused from 50 % of it, an account asked for from a network
+ * it has not signed in from in 30 days from 80 %, any other at 100 %. `null`: no ceiling. The count
+ * and the token are one transaction; a mail that then fails is not given back. 55P03 also means that
+ * the day's count was busy for 2 s: the same answer.
+ */
+export async function createMagicLinkCapped(
+  db: Db,
+  link: NewMagicLink,
+  mailPerDay: number | null,
+): Promise<CappedMagicLink> {
+  const code = link.codeHmac === undefined ? null : Buffer.from(link.codeHmac);
+  const [r] = await rows<{ created: boolean; mails_today: number | null }>(
+    db,
+    sql`select created, mails_today from create_magic_link_capped(${link.email}, ${link.tokenHash},
+          ${link.ipHmac}, make_interval(secs => ${link.ttlSeconds}), ${link.maxLive},
+          ${code}::bytea, ${mailPerDay}::integer)`,
+  );
+  return { created: r?.created === true, mailsToday: r?.mails_today ?? null };
+}
+
 export interface SignInInput {
   /** Hex SHA-256 of the token in the link. */
   readonly tokenHash: string;

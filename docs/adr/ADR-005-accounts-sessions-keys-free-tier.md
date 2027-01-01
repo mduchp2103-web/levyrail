@@ -1193,3 +1193,33 @@ the token exists and a new sign-in error code in the closed list of ADR-011 §2.
 **Acceptance (C2, two organizations, two agent keys each, and an agency with a client).** (a) A revoke by an `admin` cancels the key's `PENDING`, `AUTHORIZED` and `QUEUED` not-started actions, with the session's user as the actor, the reason, the jobs closed and the hold released, and no action of the same organization's other key and none of the other organization. (b) A `viewer`'s session cannot revoke an agent key (`403`, as today) and cancels nothing; the role guard is tested by calling the cancel step with a `viewer` principal and an open action under a person key inserted in the database. (c) An action claimed, or ended by a person, in the meantime is skipped and counted, not retried, not an error. (d) With the batch size and the bound injected small (the production values are 50 and 20), the first call stops at the bound and a second `revoke` continues; the deadline is tested with a fake clock. (e) One action's advisory lock held from another connection: the call answers `200` inside the budget, that action is counted as skipped, and **the actions after it are cancelled in the same call.** (f) A failing batch leaves the revocation in place and the answer `200`; the batches before it stand (each batch commits on its own). (g) For every case above the status, the header names and the body (except `revoked_at`) are those of today. (h) The revoke of an unknown id, of another organization's key, **of a client's key by the client's agency session** and by a `viewer` for another person's key answers as before and cancels nothing. (i) A person's open undo of the key's action survives the first and the second revoke. (j) An action inserted after the first call is cancelled by the second. (k) The log line holds the counts and no action id, address or key value.
 
 **Rejected.** (a) A new field in the request ("also cancel"): the person who revokes a stolen key always wants it, and a switch is one more thing to forget. (b) Doing the cancels in the revocation's own transaction: 50 locks held for the length of a long list, and a failure would undo the revocation. (c) A cancel by the system with no person: this cancel follows a person's act, so its event names that person, and the role check keeps a lower role from cancelling what an `approver` must decide. (d) Counts in the answer: see point 5.
+
+## 20. Amendment of 1/1/2027: one ceiling on the sign-in mails of a day (R7-6)
+
+**Status:** accepted by the maintainer, 1/1/2027. Amends §2.1 step 4 and §2.5. The limits for each address and each asker (§15) do not change.
+
+**The problem.** The limits count one address or one asker. Nothing counted all sign-in mails together, so the mail plan's day could be used up, and then nobody gets a sign-in mail. One plain ceiling would bring that moment closer.
+
+**Decision.**
+
+1. **One setting, `LEVYRAIL_SIGNIN_MAIL_PER_DAY` = N** (10 to 999 999). Unset: no ceiling, as before. N must leave room in the mail plan for the address checks and the confirmation mails, which have limits of their own and are not counted here.
+2. **One count for each UTC day, and the step it may reach for who asks:**
+
+   | Who asks                                                                               | A mail is made while the count is below |
+   | -------------------------------------------------------------------------------------- | --------------------------------------- |
+   | an address without an account                                                          | 50 % of N                               |
+   | an address with an account, from an asker with no sign-in to it in the last 30 days    | 80 % of N                               |
+   | an address with an account, from an asker that has signed in to it in the last 30 days | N                                       |
+
+   Both parts are rounded down. What one kind leaves unused, the kinds below it can use. "Asker" is the keyed hash of §15; a sign-in is a row of `sessions`, kept 90 days (§2.8), by whatever way it was made.
+
+3. **In the database, with the token.** `create_magic_link_capped` takes the caps of §15 first, then the count, then voids and writes as before, in one transaction. The count is a row of `rate_limit_buckets`, locked until the commit; a request that finds its step reached does not wait for it, and `rate_limit_hit` refuses the row's name. A mail that fails after that is not given back. The six-argument function stays, without a ceiling, so that an API of the release before keeps working.
+4. **The answer does not change.** Every outcome is the same `202`. A refusal by the ceiling voids no earlier link or code. A count that cannot be locked within 2 s is `55P03`, which is answered like a busy address. Any other database error is `503`, as before.
+5. **The log** says three things, each once for a UTC day and process, with counts only: the first refusal, 70 % of N, and N.
+6. **The sign-in page** always says, when a provider is switched on: "No e-mail after a few minutes? Sign in with Google or GitHub."
+
+**What it does not do.** Until the client address is measured and `LEVYRAIL_CLIENT_ADDRESS_SOURCE` is set (§13), all web visitors count as one asker, so the second step does not hold; the first one does. Somebody with many accounts of their own is a returning asker for each of them, and is bounded by the caps of §15 and the sign-up limit only. All kinds share one count, so a person who uses up a large part of a day can see its effect on requests of their own; that is accepted, and the log of point 5 shows such a day. The count does not know of mail that other programs send through the same plan.
+
+**Acceptance (real PostgreSQL, two people, two askers).** (a) Strangers stop at half, and a person with an account still gets a mail. (b) At 80 % a new network is refused, and the person's own goes on to N; one person's network is no returning network for another. (c) The same answer in every case. (d) Fifty requests at once do not pass a step. (e) The next UTC day is free. (f) A refusal voids nothing. (g) Unset behaves as before.
+
+**Rejected.** (a) Fixed shares for each kind: what strangers leave unused would be lost to customers. (b) A `429` when the ceiling is reached: it tells a stranger that an address is unknown. (c) Counting after the send: requests at the same moment would pass the ceiling together.

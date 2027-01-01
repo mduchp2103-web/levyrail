@@ -1608,7 +1608,7 @@ export const people = pgTable(
  * Fixed-window request counters (ADR-005 §2.5). No tenant data and no address in clear: a bucket
  * is a class and an opaque id (`ip:<hmac>`, `key:<api key id>`, …). No runtime role has a grant;
  * rows are written only by `rate_limit_hit()`, and by the functions whose names it refuses
- * (`signup:`, `public_check_all:`, `public_check_site:`).
+ * (`signup:`, `sign_in_mail:`, `public_check_all:`, `public_check_site:`).
  */
 export const rateLimitBuckets = pgTable(
   "rate_limit_buckets",
@@ -1901,6 +1901,8 @@ export const sessions = pgTable(
       sql`${t.expiresAt} > ${t.createdAt} AND ${t.expiresAt} <= ${t.createdAt} + interval '8 hours' AND (${t.revokedAt} IS NULL OR ${t.revokedAt} >= ${t.createdAt})`,
     ),
     index("sessions_org_idx").on(t.orgId),
+    // ADR-005 §20: "has this person signed in from this network lately", asked for every link.
+    index("sessions_person_idx").on(t.personId, t.createdAt),
     index("sessions_expires_idx").on(t.expiresAt),
   ],
 );
