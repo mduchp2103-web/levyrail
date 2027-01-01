@@ -394,18 +394,15 @@ describePg("connector bindings: the Teams and Discord move (0141, real Postgres)
     const [a, b] = await tenants(2);
     const a1 = await live(a, TENANT(1), [TEAM(1)]);
     await live(b, TENANT(1), [TEAM(1), TEAM(2)]);
-    const erase = async (t: DelegatedTenant, tag: string) => {
+    const erase = async (t: DelegatedTenant) => {
       const [p] = await admin<{ person: string }>(
-        sql`with p as (insert into people (id, email) values (gen_random_uuid(), ${`mv${n}${tag}@example.com`}) returning id)
-          insert into users (id, org_id, display_name, person_id)
-          select gen_random_uuid(), ${t.org}::uuid, 'Owner', p.id from p
-          returning person_id as person`,
+        sql`select person_id as person from users where id = ${t.user}::uuid`,
       );
       if (p === undefined) throw new Error("no person");
       await pgx.adminPool.query("select lock_account($1::uuid, 'operator one', 'erasure request')", [t.org]); // prettier-ignore
       await pgx.adminPool.query("select * from erase_account($1::uuid, 'operator one', 'request #1', false)", [p.person]); // prettier-ignore
     };
-    await erase(a, "a");
+    await erase(a);
     expect(await teams(a)).toEqual([]);
     const [r] = await admin<{ host: string; label: string; by: string | null; reason: string }>(
       sql`select host, label, revoked_by_user_id as by, revoked_reason as reason
@@ -423,7 +420,7 @@ describePg("connector bindings: the Teams and Discord move (0141, real Postgres)
       { object_id: TEAM(1), live: true, reason: null },
       { object_id: TEAM(2), live: true, reason: null },
     ]);
-    await erase(b, "b");
+    await erase(b);
     expect(await teams(b)).toEqual([]);
   });
 });

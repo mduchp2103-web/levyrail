@@ -373,14 +373,11 @@ describePg("alerts enter the chat queue with their cause (0100, real Postgres)",
     await userSwitch("A", "on");
     await userSwitch("B", "on");
     expect([await queued("A"), await queued("B")].map((q) => q.length)).toEqual([2, 2]);
-    const person = randomUUID();
-    await admin.execute(
-      sql`insert into people (id, email) values (${person}::uuid, ${`alpha-${String(n)}@example.com`})`,
+    const [own] = await queryRows<{ person: string }>(
+      admin,
+      sql`select person_id as person from users where id = ${ten.A.user}::uuid`,
     );
-    await admin.execute(
-      sql`insert into users (id, org_id, display_name, person_id)
-          values (gen_random_uuid(), ${ten.A.org}::uuid, 'Owner', ${person}::uuid)`,
-    );
+    const person = own?.person;
     // An account is erased only while an operator's lock holds it.
     await admin.execute(
       sql`select * from set_account_lock(${ten.A.org}::uuid, 'on', 'ops', 'erasure')`,

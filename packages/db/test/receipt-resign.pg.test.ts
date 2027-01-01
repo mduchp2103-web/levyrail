@@ -206,9 +206,7 @@ describePg("queue_receipt_resign (0118, real Postgres)", () => {
     const erasedC = await signedV1("C", [old]);
     const [person] = await queryRows<{ id: string }>(
       pgx.admin,
-      sql`with p as (insert into people (id, email) values (gen_random_uuid(), 'owner@c.example') returning id)
-          insert into users (id, org_id, display_name, person_id)
-          select gen_random_uuid(), ${ten.C.org}::uuid, 'owner', p.id from p returning person_id as id`,
+      sql`select person_id as id from users where id = ${ten.C.user}::uuid`,
     );
     await withOrg(pgx.worker, ten.C.org, (tx) =>
       tx.execute(
