@@ -137,7 +137,10 @@ export interface TableCounts {
   current: number;
   /** Replaced or deleted between the read and the write: left as it is (§2.6). */
   changed: number;
+  /** A loaded key has the row's id and does not open it: the wrong key, or a corrupt row. */
   failed: string[];
+  /** Opened, and could not be written or read back (a lock, a lost connection): run again. */
+  notWritten: string[];
   unknownKey: string[];
 }
 
@@ -205,7 +208,14 @@ export async function resealConnectorSecrets(
   // First every row is opened. Nothing is written before one row that this run did not write has
   // opened under the current id: a wrong key of the right form would pass its own read-back (§2.6).
   for (const t of TABLES) {
-    const c: TableCounts = { resealed: 0, current: 0, changed: 0, failed: [], unknownKey: [] };
+    const c: TableCounts = {
+      resealed: 0,
+      current: 0,
+      changed: 0,
+      failed: [],
+      notWritten: [],
+      unknownKey: [],
+    };
     tables[t.name] = c;
     for (const id of await idsOf(owner, t)) {
       const row = await readRow(owner, t, id);
@@ -238,7 +248,7 @@ export async function resealConnectorSecrets(
       else if (await resealRow(owner, t, key, row, secret, o)) c.resealed += 1;
       else c.changed += 1;
     } catch {
-      c.failed.push(id);
+      c.notWritten.push(id);
     }
   }
   const left: Record<string, number> = {};
@@ -252,7 +262,9 @@ export async function resealConnectorSecrets(
     );
     left[name] = Number(n?.["n"]);
   }
-  const clean = Object.values(tables).every((c) => c.failed.length + c.unknownKey.length === 0);
+  const clean = Object.values(tables).every(
+    (c) => c.failed.length + c.notWritten.length + c.unknownKey.length === 0,
+  );
   const done = clean && Object.values(left).every((n) => n === 0);
   return { keyProven: proven || (todo.length === 0 && clean), tables, left, done };
 }
@@ -311,12 +323,15 @@ export async function runResealCli(io: ResealCliIo): Promise<number> {
   try {
     pool = io.owner === undefined ? ownerPool(url ?? "") : null;
     const owner = io.owner ?? drizzle(pool as NonNullable<typeof pool>, { schema });
+    // First, so that an environment of the step before (§2.5) is seen: it would seal the other way.
+    io.out(`current key id=${key.id} secondary key id=${key.secondary?.id ?? "none"}`);
     const r = await resealConnectorSecrets(owner, key, { dryRun });
     for (const [name, c] of Object.entries(r.tables)) {
       io.out(
-        `${name}: ${dryRun ? "to re-seal" : "re-sealed"}=${String(c.resealed)} already current=${String(c.current)} changed meanwhile=${String(c.changed)} failed=${String(c.failed.length)} unknown key id=${String(c.unknownKey.length)}`,
+        `${name}: ${dryRun ? "to re-seal" : "re-sealed"}=${String(c.resealed)} already current=${String(c.current)} changed meanwhile=${String(c.changed)} does not open=${String(c.failed.length)} not written=${String(c.notWritten.length)} unknown key id=${String(c.unknownKey.length)}`,
       );
-      for (const id of c.failed) io.out(`${name}: failed ${id}`);
+      for (const id of c.failed) io.out(`${name}: does not open ${id}`);
+      for (const id of c.notWritten) io.out(`${name}: not written ${id}`);
       for (const id of c.unknownKey) io.out(`${name}: unknown key id ${id}`);
     }
     for (const [name, n] of Object.entries(r.left))

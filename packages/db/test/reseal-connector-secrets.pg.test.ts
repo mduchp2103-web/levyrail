@@ -201,9 +201,14 @@ describePg("re-sealing the stored secrets (ADR-040, real Postgres)", () => {
   it("every row opens with the new key alone, for its own binding only; pending rows are counted", async () => {
     const pending = all.filter((r) => r.table === "connector_pending_secrets");
     const before = JSON.stringify(await Promise.all(pending.map(get)));
+    for (const r of stored()) {
+      const s = await get(r);
+      if (s !== null) expect(r.openOthers(BOTH, s)).toEqual([null, null, null]);
+    }
     const first = await cli();
+    expect(first.out.split("\n")[0]).toBe("current key id=2027-01 secondary key id=k1");
     expect(first.code).toBe(1);
-    expect(first.out).toContain("cms_site_secrets: re-sealed=3 already current=1 changed meanwhile=0 failed=0 unknown key id=0"); // prettier-ignore
+    expect(first.out).toContain("cms_site_secrets: re-sealed=3 already current=1 changed meanwhile=0 does not open=0 not written=0 unknown key id=0"); // prettier-ignore
     expect(first.out).toContain("connector_secrets: re-sealed=4");
     expect(first.out).toContain("slack_installation_secrets: re-sealed=2");
     expect(first.out).toContain("connector_pending_secrets: not under the current key=2");
@@ -242,7 +247,7 @@ describePg("re-sealing the stored secrets (ADR-040, real Postgres)", () => {
     for (const argv of [[], ["--dry-run"]]) {
       const r = await cli(argv, wrong);
       expect([r.code, r.err]).toEqual([1, KEY_NOT_PROVEN]);
-      expect(r.out).toContain(`cms_site_secrets: failed ${at(0).id}`);
+      expect(r.out).toContain(`cms_site_secrets: does not open ${at(0).id}`);
     }
     // nor without any secret a service made under the new key
     await drop(at(0));
@@ -255,24 +260,32 @@ describePg("re-sealing the stored secrets (ADR-040, real Postgres)", () => {
     expect((await get(at(1)))?.keyId).toBe((JSON.parse(before) as { keyId: string }[])[1]?.keyId);
   });
 
-  it("a secret replaced or deleted between the read and the write is neither overwritten nor brought back", async () => {
-    const [replaced, gone] = [at(2), at(4)];
-    const fresh = replaced.seal(NEW, "plain-fresh");
-    const r = await run({
-      beforeWrite: async (_, id) => {
-        if (id === gone.id) await drop(gone);
-        if (id !== replaced.id) return;
-        await drop(replaced);
-        await put(replaced, fresh);
-      },
-    });
-    expect(r.tables["connector_secrets"]?.changed).toBe(
-      [replaced, gone].filter((x) => x.table === "connector_secrets").length,
-    );
-    expect(await get(gone)).toBeNull();
-    const now = await get(replaced);
-    expect(now === null ? null : replaced.open(NEW, now)).toBe("plain-fresh");
-  });
+  it.each([
+    ["new", NEW],
+    // the same key id as the row that was read: only its nonce and bytes tell the two apart
+    ["old", OLD],
+  ])(
+    "a secret replaced (under the %s key) or deleted between the read and the write is neither overwritten nor brought back",
+    async (_, by) => {
+      const [replaced, gone] = [at(2), at(4)];
+      const fresh = replaced.seal(by, "plain-fresh");
+      const r = await run({
+        beforeWrite: async (_, id) => {
+          if (id === gone.id) await drop(gone);
+          if (id !== replaced.id) return;
+          await drop(replaced);
+          await put(replaced, fresh);
+        },
+      });
+      expect(r.tables["connector_secrets"]?.changed).toBe(
+        [replaced, gone].filter((x) => x.table === "connector_secrets").length,
+      );
+      expect(await get(gone)).toBeNull();
+      const now = await get(replaced);
+      expect(now?.keyId).toBe(by.id);
+      expect(now === null ? null : replaced.open(by, now)).toBe("plain-fresh");
+    },
+  );
 
   it("a failed read-back rolls back that row only, and the next run finishes it", async () => {
     await dropPending();
@@ -287,7 +300,7 @@ describePg("re-sealing the stored secrets (ADR-040, real Postgres)", () => {
       },
     });
     expect(r.done).toBe(false);
-    expect(r.tables[bad.table]?.failed).toEqual([bad.id]);
+    expect(r.tables[bad.table]).toMatchObject({ failed: [], notWritten: [bad.id] });
     expect(await get(bad)).toEqual(before);
     for (const x of stored()) if (x.id !== bad.id) expect((await get(x))?.keyId).toBe(NEW.id);
     expect((await run()).done).toBe(true);
@@ -307,7 +320,7 @@ describePg("re-sealing the stored secrets (ADR-040, real Postgres)", () => {
       },
     });
     await pool.end();
-    expect(r.tables[hit.table]?.failed).toEqual([hit.id]);
+    expect(r.tables[hit.table]).toMatchObject({ failed: [], notWritten: [hit.id] });
     for (const x of stored()) {
       const s = await get(x);
       expect(s === null ? null : x.open(BOTH, s)).toBe(x.secret);
@@ -331,9 +344,9 @@ describePg("re-sealing the stored secrets (ADR-040, real Postgres)", () => {
     const r = await cli();
     expect(r.code).toBe(1);
     for (const line of [
-      `${corrupt.table}: failed ${corrupt.id}`,
+      `${corrupt.table}: does not open ${corrupt.id}`,
       `${third.table}: unknown key id ${third.id}`,
-      `${rotten.table}: failed ${rotten.id}`,
+      `${rotten.table}: does not open ${rotten.id}`,
     ])
       expect(r.out).toContain(line);
     // the others are done
@@ -367,7 +380,12 @@ describePg("re-sealing the stored secrets (ADR-040, real Postgres)", () => {
   });
 
   it("the runtime roles still cannot write a sealed secret", async () => {
-    for (const r of [at(1), at(2), at(4)])
+    for (const r of [
+      at(1),
+      at(2),
+      at(4),
+      ...all.filter((x) => x.table.endsWith("pending_secrets")),
+    ])
       for (const db of [pgx.app, pgx.worker])
         await expectDbError(
           db.execute(sql`update ${sql.identifier(r.table)} set key_id = 'x'`),

@@ -22,8 +22,8 @@ of the old one. Put both keys in the password manager before you start.
 
 ## The steps
 
-**Change the four values of one service in one save.** After each deploy, use one stored secret of each id on both services
-(a read of a test connector or a test site of an internal organisation) before you go on. Start-up cannot see two keys
+**Change the four values of one service in one save.** After each deploy, use one stored secret of each id that exists on
+both services (a read of a test connector or a test site of an internal organisation) before you go on. Start-up cannot see two keys
 that were swapped.
 
 | Step | Current                          | Secondary       | Go on when                                                                                    |
@@ -32,7 +32,7 @@ that were swapped.
 | 1    | old (`k1`)                       | new (`2027-02`) | Both run step 1, and no instance from before it is left                                       |
 | 2    | new (`2027-02`)                  | old (`k1`)      | Both run step 2, no instance of step 1 is left, and one new secret was made through a service |
 | 3    | as step 2, and the command below | as step 2       | The command ends with `finished` and exit 0                                                   |
-| 4    | new (`2027-02`)                  | unset           | The last count, just before this step, was still `finished`                                   |
+| 4    | new (`2027-02`)                  | unset           | A dry run just before this step still says `finished`                                         |
 
 **Going back** is one step at a time, and from step 2 on never to a release that does not know the secondary key. After step 4
 it means loading the old key as secondary again.
@@ -46,18 +46,29 @@ pnpm exec tsx packages/db/src/ops/reseal-connector-secrets.ts --dry-run
 pnpm exec tsx packages/db/src/ops/reseal-connector-secrets.ts
 ```
 
+**Read the first line of the dry run.** It must say `current key id=` the **new** id and `secondary key id=` the **old**
+one. The other way round is step 1: the command would seal everything under the old key and call that finished.
+
+Do not run `seal-cms-site.ts` between step 2 and the end of step 3. The command trusts a secret that a **service** sealed
+with the new key. One sealed from your own shell with a mistyped key would prove that wrong key.
+
 The dry run opens every row and writes nothing. It ends with `not finished` while there is something to seal. The real run
 writes one row per transaction, and running it again is safe.
 
-| Line                                        | What to do                                                                                                                               |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `nothing written: no stored secret opens …` | The current key is not the one the services use, or no secret was made since step 2. Check the key, or make one secret through a service |
-| `connector_pending_secrets: … =1` or more   | A WooCommerce connection that was started and not finished. It goes by itself in a little over an hour. Run the command again            |
-| `failed <id>` after a second run            | No loaded key opens that row, so it was unusable already. Revoke and connect the account again, or seal the site with `seal-cms-site.ts` |
-| `unknown key id <id>`                       | A third key sealed it. Same as above                                                                                                     |
+| Line                                          | What to do                                                                                                                               |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `nothing written: no stored secret opens …`   | The current key is not the one the services use, or no secret was made since step 2. Check the key, or make one secret through a service |
+| `connector_pending_secrets: … =1` or more     | A WooCommerce connection that was started and not finished. It goes by itself in a little over an hour. Run the command again            |
+| `not written <id>`                            | The row is fine: a lock or a lost connection. Run the command again                                                                      |
+| `does not open <id>` or `unknown key id <id>` | **First suspect your own four values, not the row.** See below                                                                           |
+
+**Before you touch a row that does not open**, compare the secondary key and its id with the services' values, and use that
+account or site through a running service. If the service can use it, the row is healthy and your values are wrong: change
+nothing and correct them. Only when the services cannot use it either is the row unusable. Then revoke and connect the
+account again, or, once the rest of step 3 is finished, seal the site again with `seal-cms-site.ts`.
 
 Keep the old key off-line until the last backup made before step 3 has expired, unless it leaked. After restoring such a
-backup, load the old key as secondary and run the command again.
+backup, load the old key as secondary, make one new secret through a service, and run the command again.
 
 ## What this does not change
 
