@@ -56,7 +56,7 @@ notes) Levyrail is the **processor** and erases on the customer's instruction; f
 | Backups and logs                           | managed backups (LEV-009), application logs                                                                                                                                                                                                                                                                                                          | Not touched by the script. Rule in §7.                                                                                                                                                                                                                                                                                                            |
 
 Strings that the customer's agent chose (the Idempotency-Key, the reporter's `external_action_id`, and
-(if the maintainer agrees) provider object ids) are classified in ADR-010 §2.11, which adds a tombstone
+the provider object ids and usage ids it named) are classified in ADR-010 §2.11, which adds a tombstone
 kind `key` and the guard branches it needs.
 
 Third parties: content may name other people (the customer's own users, a counterparty in an

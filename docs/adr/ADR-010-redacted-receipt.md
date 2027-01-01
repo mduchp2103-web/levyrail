@@ -183,8 +183,8 @@ These tables came after spec-erasure §3 and are classified here (C1, #278 74464
 - `connector_accounts`: `label` (text the customer typed) and `host` (a shop name) become the
   tombstone; the status becomes revoked.
 - `connector_evidence_keys.object_id` (the provider's id of a refund or an order, which can be tied
-  to a person): **kept** by default, because it is only the key that stops one object from being used
-  twice and removing it needs a second append-only exception. Open point 2.
+  to a person): the rows are **deleted** (§2.11 point 4). Such a row only stops one object from being
+  used twice, and an erased org verifies nothing more.
 - The anomaly alert table (0058) holds no free text from the customer and is kept.
 
 ### 2.8 Writers that commit while the erasure runs
@@ -321,32 +321,26 @@ were not on the list, so they stayed in clear. This section adds them.
      catalog and changes nothing when it is run again.
    - **A receipt** that carries one of these values (the reporter's `external_action_id`) returns
      `null` for an erased org, not the tombstone (§2.5); the reader change is C1's.
-4. **Group 2, not decided here (the maintainer's, §4 point 2):** provider object ids that the
-   customer's agent can also write: `verifications.object_id`, `verifications.object_key`,
-   `connector_evidence_keys.object_id`, `x402_reports.transaction` (the same string as the
-   reporter's `external_action_id` for x402; the table has no `id` column, its key is `report_id`, so
-   `erasure_redact()` would pass NULL and kind `id` would give NULL: the function takes the id from
-   `report_id` for that table; until then this copy stays in clear), and the provider's request or
-   reference ids in the usage and cost tables (`provider_request_id`, `source_ref`: C1 classifies
-   each, "erase" or "kept: the provider's id, not the customer's", with the reason). They are kept
-   until the maintainer answers. If the answer is "erase":
-   - the kind is `id`, not a hash: a hash of a short id can be guessed (spec-erasure §3), so the
-     words "replaced by their hash" in §4 point 2 do not apply to these columns;
-   - `verifications_object_key_once()` gets the branch of point 3;
-   - `connector_evidence_keys` has no `id` column and `object_id` is part of its primary key, so the
-     rows of the erased orgs are deleted, not changed. `reject_append_only_change()` refuses every
-     DELETE, so this is a second narrow exception to §2.3, for that one table, under the same
-     setting and marker; the table takes no new row for an erased org (a refuse-mode trigger);
-   - signing (0163) hashes `object_key` and `object_id`. An unfinished signing job does not hold the
-     erasure back, so C1 either makes the signer skip an erased org or states that the signed value
-     is the tombstone and the receipt says so.
+4. **Group 2, accepted by the maintainer, 31/12/2026: erased too.** Any text a caller chose goes:
+   - `verifications.object_id` and `verifications.object_key`: kind `id`, not a hash (a hash of a
+     short id can be guessed, spec-erasure §3). `verifications_guard` and
+     `verifications_object_key_once()` get the branch of point 3. The verification routes return the
+     tombstone as a plain string, which the contract allows.
+   - `connector_evidence_keys`: the object id is part of the primary key, so the rows of the erased
+     org are deleted, not changed. This is a second narrow exception to §2.3, for this one table,
+     under the same setting and marker. The table takes no new row for an erased org.
+   - `x402_reports.transaction` (the same string as the reporter's `external_action_id`): kind `id`.
+     The table has no `id` column, so its key `report_id` stands for it.
+   - `usage_records.provider` and `.provider_request_id` of a **self-reported** row: kind `id`. The
+     agent wrote both. Amounts stay (§2.2).
+   - **Kept: the provider's id, not the customer's.** `usage_records` rows with the source
+     `provider`, `model_operations.provider_request_id` (both of calls that Levyrail made), and
+     `cost_entries.source_ref` (a usage record's id, or a billing reference of the operator).
+   - **Kept, not decided here:** the addresses of a wallet, of a payer and of a recipient (§4 point 4).
+   - A verification of an erased org is never signed: the claim ends the job, and the signer's
+     input and writer refuse the org. So no signature is made over a tombstone.
 
-   If the answer is "keep", the data map says so, as today. Group 2 may be a second migration of the
-   same shape; group 1 does not wait for it.
-
-5. **Unchanged:** stored hashes (§2.2). `object_id` is also returned by the verification routes
-   (`verifications.ts:87`, `verification-json.ts:20`); under "erase" they return the tombstone as a
-   plain string, which the contract allows.
+5. **Unchanged:** stored hashes (§2.2).
 6. **Tests (red first):** two orgs and two sites; every column of group 1, in each kind of row (an
    agent's key, a person's key); the other org byte-identical; a second run changes nothing; each
    guard still refuses the same UPDATE without the setting and for an org with no marker; a
@@ -379,16 +373,12 @@ C1 read this ADR at `10f37de8` and agrees with §2 with the three corrections no
 (#278 7446477212); the first and third of the original points are therefore settled:
 
 1. **Readers of snapshot content: settled** (§2.4 point 1, the list is C1's grep on `main`).
-2. **Provider object ids in connector evidence** (`object_id`, §2.7): kept by default; the founder
-   decides whether to redact them, in which case they are replaced by their hash and the
-   completeness test of spec-erasure §8 item 6 changes with it. All other evidence is redacted by
-   one rule, so the function never reads content to decide.
-   (Amended 28/12/2026: §2.11 point 4 lists the columns of this kind and what "erase" means for
-   each; it replaces the words "replaced by their hash".)
+2. **Provider object ids in connector evidence: settled** (31/12/2026): erased, §2.11 point 4.
 3. **`refused_active_actions`: settled** as "any unfinished job, or an action `IN_PROGRESS` or
    `UNKNOWN`" (§2.4 point 2). If the founder prefers erasure to proceed over an `UNKNOWN` action,
    hard rule 5 must be restated instead; this ADR recommends the refusal.
-4. **Addresses in the wallet ledger** (`wallet`, `pay_to` in `wallet_spend`, the key of
-   `wallet_limits`; §2.9): kept by default, as the provider object ids of point 2. An address on a
-   public chain can be tied to a person, so the founder decides whether erasure replaces them by
-   their hash; the ledger's totals do not need the address itself.
+4. **Addresses in the wallet ledger** (`wallet`, `pay_to` in `wallet_spend`, `payer`,
+   `pay_to` in `x402_reports`, the key of `wallet_limits`; §2.9): kept for now (maintainer,
+   31/12/2026); decided before payments open to customers. An address on a public chain can be tied to
+   a person, so an erasure could replace it by its hash; the ledger's totals do not need the address
+   itself.
