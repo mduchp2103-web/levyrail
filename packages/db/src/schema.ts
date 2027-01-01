@@ -3159,6 +3159,12 @@ export const executionTokens = pgTable(
     createdXact: text("created_xact")
       .notNull()
       .default(sql`(pg_current_xact_id())::text`),
+    /**
+     * Of an `x402.payment`: the UTC day its amount counts in (ADR-009 §2.4b), set by the database
+     * at the issue. Null for every other type, and for a token issued before this column: such an
+     * amount counts in `wallet_spend.counted_day`.
+     */
+    walletDay: date("wallet_day", { mode: "string" }),
   },
   (t) => [
     check(
@@ -3839,8 +3845,9 @@ export const walletLimitEvents = pgTable(
 
 /**
  * One row per `x402.payment` action that passed the check of `wallet_hold()`; append-only. The
- * amount counts in `counted_day` (the UTC day of the hold, database clock) and never moves. Its
- * state is in `wallet_spend_events`.
+ * `counted_day` is the UTC day of the hold, database clock. The amount counts in the current day until
+ * its token is issued, then in the token's `wallet_day` (ADR-009 §2.4b). Its state is in
+ * `wallet_spend_events`.
  */
 export const walletSpend = pgTable(
   "wallet_spend",

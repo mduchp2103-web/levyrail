@@ -112,8 +112,8 @@ export const ReceiptX402 = z
     asset_symbol: AssetSymbol,
     limit: AppliedLimit,
     /**
-     * The UTC day this amount counts in: the day of the hold, not of the payment. A payment held at
-     * 23:59 and paid the next day counts on the earlier day.
+     * The UTC day this amount counts in: the day its execution token was issued, and the day of the
+     * hold while there is no token (ADR-009 §2.4b).
      */
     counted_day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     state: z.enum(["held", "spent", "released"]),

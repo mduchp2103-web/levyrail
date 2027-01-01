@@ -174,17 +174,25 @@ const readLimits = (tx: Db, orgId: string, limit: number, key?: WalletKey) =>
     sql`with clock as (select (clock_timestamp() at time zone 'UTC')::date as d)
         select l.network, l.asset, l.wallet, l.max_per_payment::text, l.max_per_day::text,
                l.max_per_month::text, l.allowed_recipients, l.updated_at, l.version,
-               coalesce(sum(s.amount) filter (where e.kind is null and s.counted_day = c.d), 0)::text as held_today,
-               least(coalesce(sum(e.counted_amount) filter (where e.kind = 'SPENT' and s.counted_day = c.d), 0), ${TOTAL_CEILING}::numeric)::text as spent_today,
-               coalesce(sum(s.amount) filter (where e.kind is null), 0)::text as held_this_month,
-               least(coalesce(sum(e.counted_amount) filter (where e.kind = 'SPENT'), 0), ${TOTAL_CEILING}::numeric)::text as spent_this_month
+               coalesce(sum(s.amount) filter (where s.kind is null and s.day = c.d), 0)::text as held_today,
+               least(coalesce(sum(s.counted_amount) filter (where s.kind = 'SPENT' and s.day = c.d), 0), ${TOTAL_CEILING}::numeric)::text as spent_today,
+               coalesce(sum(s.amount) filter (where s.kind is null), 0)::text as held_this_month,
+               least(coalesce(sum(s.counted_amount) filter (where s.kind = 'SPENT'), 0), ${TOTAL_CEILING}::numeric)::text as spent_this_month
           from wallet_limits l
           cross join clock c
-          left join wallet_spend s on s.org_id = l.org_id and s.network = l.network
-            and s.asset = l.asset and s.wallet = l.wallet
-            and s.counted_day >= date_trunc('month', c.d::timestamp)::date
-            and s.counted_day < (date_trunc('month', c.d::timestamp) + interval '1 month')::date
-          left join wallet_spend_events e on e.action_id = s.action_id and e.kind <> 'HELD'
+          left join lateral (
+            select w.amount, e.kind, e.counted_amount,
+                   -- The day it counts in, as wallet_hold() has it (ADR-009 §2.4b).
+                   case when t.action_id is null and e.kind is null then c.d
+                        else coalesce(t.wallet_day, w.counted_day) end as day
+              from wallet_spend w
+              left join wallet_spend_events e on e.action_id = w.action_id and e.kind <> 'HELD'
+              left join execution_tokens t on t.action_id = w.action_id
+             where w.org_id = l.org_id and w.network = l.network and w.asset = l.asset
+               and w.wallet = l.wallet
+               and w.counted_day >= date_trunc('month', c.d::timestamp)::date - 31
+          ) s on s.day >= date_trunc('month', c.d::timestamp)::date
+             and s.day < (date_trunc('month', c.d::timestamp) + interval '1 month')::date
          where l.org_id = ${orgId}::uuid
            and (${key?.network ?? null}::text is null
                 or (l.network = ${key?.network ?? null} and l.asset = ${key?.asset ?? null}
@@ -360,7 +368,7 @@ export async function readX402Receipt(tx: Db, actionId: string): Promise<X402Rec
   }>(
     tx,
     sql`select s.wallet, s.network, s.asset, s.pay_to, s.amount::text as amount,
-               s.counted_day::text as counted_day, s.limit_snapshot as snap,
+               coalesce(t.wallet_day, s.counted_day)::text as counted_day, s.limit_snapshot as snap,
                e.kind, e.counted_amount::text as counted_amount,
                r.network as r_network, r.asset as r_asset, r.payer as r_payer,
                r.pay_to as r_pay_to, r.amount::text as r_amount, r.transaction as r_transaction,
@@ -368,6 +376,7 @@ export async function readX402Receipt(tx: Db, actionId: string): Promise<X402Rec
           from wallet_spend s
           left join wallet_spend_events e on e.action_id = s.action_id and e.kind <> 'HELD'
           left join x402_reports r on r.action_id = s.action_id
+          left join execution_tokens t on t.action_id = s.action_id
          where s.action_id = ${actionId}::uuid and s.org_id = app_current_org_id()`,
   );
   if (r === undefined) return null;

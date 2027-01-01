@@ -282,7 +282,7 @@ describePg("x402 wallet limits and the spend ledger (0060, real Postgres)", () =
     expect(await states(first.actionId)).toEqual(["HELD"]);
   });
 
-  it("counts an amount in the UTC day and month of its hold only", async () => {
+  it("counts an amount in the UTC day and month of its token only", async () => {
     const [a, b] = await pair();
     await limit(a, { maxPerDay: 100n });
     await limit(a, { wallet: W2, maxPerMonth: 150n });
@@ -301,6 +301,19 @@ describePg("x402 wallet limits and the spend ledger (0060, real Postgres)", () =
       await pgx.admin.execute(
         sql`alter table wallet_spend enable trigger wallet_spend_append_only`,
       );
+      // Its token is of that day too: until then an amount counts in the current day (ADR-009 §2.4b).
+      await pgx.admin.transaction(async (tx) => {
+        await tx.execute(sql`set local session_replication_role = replica`);
+        await tx.execute(
+          sql`insert into execution_tokens (id, org_id, action_id, snapshot_hash, reservation_id, api_key_id,
+                  kid, token_hash, idempotency_key, issued_at, expires_at, wallet_day)
+                select gen_random_uuid(), a.org_id, a.id, a.snapshot_hash, r.id, ${t.keys[0]}::uuid, 'k1',
+                  encode(sha256(a.id::text::bytea), 'hex'), 'backdated', date_trunc('second', now()),
+                  date_trunc('second', now()) + interval '5 minutes', ${sql.raw(day)}
+                  from actions a join model_operations o on o.action_id = a.id
+                  join cost_reservations r on r.operation_id = o.id where a.id = ${p.actionId}::uuid`,
+        );
+      });
     };
     const today = `(clock_timestamp() at time zone 'UTC')::date`;
     // Yesterday is full and still only held (an unknown stays in its day): today starts empty.

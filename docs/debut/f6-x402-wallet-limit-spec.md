@@ -71,18 +71,18 @@ paths in the transaction of the step that causes it (hard rule 3):
   `wallet_limit_exceeded` (which limit, never another wallet's figures) and nothing is
   written: no hold, no action row, no event, exactly as a `budget_exceeded` refusal today.
   Two concurrent proposals that fit only once → one is refused.
-- **An amount counts in the UTC day and month of its propose, and never moves.** The
-  `wallet_spend` row stores that day at the hold (database clock); spent or still unknown, it
-  counts there and nowhere else. A payment held at 23:59 and unknown at 00:01 still fills
-  yesterday, not today, and is never counted twice.
+- **An amount counts in the current UTC day and month until its token is issued, then in the day and
+  month of the token** (ADR-009 §2.4b, amended 1/1/2027). The token's row stores that day (database
+  clock); spent or still unknown, the amount counts there and nowhere else. A payment whose token was
+  issued at 23:59 and is unknown at 00:01 still fills yesterday, not today, and is never counted twice.
 - A proposal waiting for approval holds its amount, so many pending proposals can fill a
   wallet's day until they are decided or expire. That is the safe direction; the refusal and
   the web screen say how much of the limit is held by pending proposals.
 - **Checked again at approval and at the token** (ADR-009 §2.4a), against the limit row as it
   is then: a recipient no longer allowed, an amount above the per-payment limit, or a wallet
   closed (a limit of zero) refuses the step, invalidates the action and releases the hold. The day
-  and month totals are not compared again: amounts proposed on several days can be paid on one day,
-  and a day or month limit lowered above zero does not stop what is already held.
+  and month totals are not compared again: what waits is already in them, and a day or month limit
+  lowered above zero does not stop what is already held.
 - **Released** when the action ends without a payment: rejected, cancelled, expired, or the
   report says `failed`.
 - **Spent** when the report says `succeeded`.
@@ -122,8 +122,9 @@ per wallet" can use `wallet_spend`.
    wallet, even with the same address.
 3. Per payment, per day, per month: at the limit admitted, one atomic unit above refused;
    yesterday's and last month's spend do not count; two assets are counted apart. A payment
-   held before midnight and still unknown after it counts in the day it was proposed and
-   nowhere else: the new day starts empty, the old day stays full.
+   started before midnight and still unknown after it counts in the day of its token and nowhere
+   else: the new day starts empty, the old day stays full. One that waits at midnight counts in the
+   new day.
 4. Concurrency: two proposals that fit only once → exactly one, also under REPEATABLE READ.
 5. Release on reject, cancel, expiry and `failed`; spent on `succeeded`; `unknown` and an
    expired token stay held until a person resolves, and the resolution moves it once.
