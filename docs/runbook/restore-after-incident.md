@@ -142,8 +142,9 @@ made itself (`LEVYRAIL_API_KEY_PEPPER`, so every API key is issued again; `LEVYR
 `LEVYRAIL_IP_HASH_KEY`, `LEVYRAIL_CHAT_CODE_KEY`, `LEVYRAIL_VERIFY_HASH_KEY`, `LEVYRAIL_TOKEN_KEYS`,
 `LEVYRAIL_OWNER_TOTP_SECRET`, the two forward secrets, the Telegram webhook secret); the receipt signing key revoked as in
 [receipt-signing-keys.md](receipt-signing-keys.md) §5; anchor keys as in [anchor-wallets.md](anchor-wallets.md)
-and [anchor-cdp.md](anchor-cdp.md). The two sealing keys have no rotation procedure: revoke what they seal at its source, set new keys, and connect it
-again (webhook endpoints: switch off and create again).
+and [anchor-cdp.md](anchor-cdp.md). The two sealing keys may have leaked with the rest: revoke what they seal at its source, set new keys, and connect it
+again (webhook endpoints: switch off and create again). Changing the connector key
+([connector-key-rotation.md](connector-key-rotation.md)) does not take the place of that.
 
 **Values that no file of the repository holds.** For most of them `render.yaml` declares the name without a value
 (`sync: false`). The names marked † are not declared for that service, so a new Blueprint would not even ask for them.
@@ -153,12 +154,12 @@ never the values:
 
 - `levyrail-api`: `DATABASE_URL` (login `levyrail_runtime`), `DATABASE_URL_AUTH`, `LEVYRAIL_OWNER_DATABASE_URL`†, `LEVYRAIL_OWNER_USER_ID`† and `LEVYRAIL_OWNER_TOTP_SECRET`† (when the owner page is
   on), `LEVYRAIL_API_KEY_PEPPER`, `LEVYRAIL_SESSION_SECRET`, `LEVYRAIL_IP_HASH_KEY`, `LEVYRAIL_CHAT_CODE_KEY`, `LEVYRAIL_CONNECTOR_SECRET_KEY`
-  and `LEVYRAIL_CONNECTOR_SECRET_KEY_ID`† (only if set; default `k1`), `LEVYRAIL_PII_KEK`, `LEVYRAIL_VERIFY_HASH_KEY`,
+  and `LEVYRAIL_CONNECTOR_SECRET_KEY_ID`† (only if set; default `k1`; during a rotation also `…_SECONDARY`† and `…_SECONDARY_ID`†), `LEVYRAIL_PII_KEK`, `LEVYRAIL_VERIFY_HASH_KEY`,
   `LEVYRAIL_TOKEN_KEYS`† and `LEVYRAIL_TOKEN_ACTIVE_KID`†, `LEVYRAIL_EMAIL_PROVIDER`†, `LEVYRAIL_RESEND_API_KEY`,
   `LEVYRAIL_EMAIL_FROM`, `LEVYRAIL_TURNSTILE_SECRET`, `LEVYRAIL_APP_ORIGIN`, `LEVYRAIL_RECEIPT_ISSUER`,
   `LEVYRAIL_WEB_FORWARD_SECRET`† and `LEVYRAIL_MCP_FORWARD_SECRET`†.
 - `levyrail-worker`: its **own** `DATABASE_URL` (login `levyrail_worker_runtime`, never the API's), the same
-  `LEVYRAIL_PII_KEK`, `LEVYRAIL_CONNECTOR_SECRET_KEY` (and `LEVYRAIL_CONNECTOR_SECRET_KEY_ID`†, if set), `LEVYRAIL_RECEIPT_ISSUER`,
+  `LEVYRAIL_PII_KEK`, `LEVYRAIL_CONNECTOR_SECRET_KEY` (and the same `_ID`†, `_SECONDARY`† and `_SECONDARY_ID`†, if set), `LEVYRAIL_RECEIPT_ISSUER`,
   `LEVYRAIL_APP_ORIGIN` and the e-mail values as the API (`LEVYRAIL_EMAIL_PROVIDER`†, `LEVYRAIL_RESEND_API_KEY`†,
   `LEVYRAIL_EMAIL_FROM`†: all three or none, because the worker refuses to start with the key or the sender but
   without `resend`), and, on this service only, `LEVYRAIL_RECEIPT_SIGNING_KEY` with `LEVYRAIL_RECEIPT_SIGNING_KID`.
@@ -180,8 +181,9 @@ never the values:
 If the account was only lost, these are the values that matter most. Keep them in two places, because losing one breaks stored data or customers' access:
 `LEVYRAIL_CONNECTOR_SECRET_KEY` (every sealed connection must be connected again), `LEVYRAIL_PII_KEK` (every
 webhook endpoint must be switched off and created again, and its receiver given the new secret) and
-`LEVYRAIL_API_KEY_PEPPER` (every API key stops working). The two sealing keys have no rotation procedure yet (for
-the vault key see [pii-key.md](pii-key.md)). `LEVYRAIL_RECEIPT_SIGNING_KEY` can be replaced, but only by the
+`LEVYRAIL_API_KEY_PEPPER` (every API key stops working). The connector key can be changed with
+[connector-key-rotation.md](connector-key-rotation.md), while the old one is still known; the vault key has no rotation
+procedure yet (see [pii-key.md](pii-key.md)). `LEVYRAIL_RECEIPT_SIGNING_KEY` can be replaced, but only by the
 procedure in [receipt-signing-keys.md](receipt-signing-keys.md) §5. `LEVYRAIL_TOKEN_KEYS` can be made again; tokens
 already issued stop working. `LEVYRAIL_RECEIPT_ISSUER` is not a secret, but it must be set to exactly the value it
 had.
