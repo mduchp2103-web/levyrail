@@ -32,6 +32,8 @@
   the confirmation leaf and §4.1 `levyrail.verification_anchor.v1` and
   `levyrail.confirmation_anchor.v1`. Here: §3.2's answers, the token's form, the client's
   withdrawal and the read path; the tests in §6 items 11 to 13.
+- Amended (accepted by the maintainer, 31/12/2026): §3.2 and §6 item 11, the agency's confirmation
+  names the receipt version the person saw.
 
 ## 1. Context
 
@@ -287,6 +289,72 @@ A role just below each minimum gets `403 insufficient_role` (test 11).
 - **At most one active confirmation per receipt and side,** in any version. A withdrawal is never
   refused for the receipt's state: `not_confirmable` gates only what would confirm (§3.3, "Who may
   withdraw").
+
+**The version the agency saw** (accepted by the maintainer, 31/12/2026). An agency confirmation
+names the version the receipt has when the call is made (§3.3). An approver who opened
+version 2 can therefore confirm version 3, signed while the page stayed open, and the signed row
+says version 3 although nobody looked at it. The client's link has no such gap: its request stores
+the version, and the click confirms that one.
+
+- **The request gains one field**, `receipt_version`, the version the person saw:
+  `{ "as": "agency", "receipt_version": 2 }`. It is an integer from 1 to 2147483647.
+  - **It is optional.** Without it the route behaves as it does today.
+  - **The dashboard is the only Levyrail client that calls this route** (a session with CSRF, §3.2
+    above). It sends the version it shows, taken from the same response as the receipt on the
+    screen, not from a fresh read at the click. The SDKs, MCP and n8n only read confirmations and
+    gain no method.
+  - **The field belongs to `{ "as": "agency" }` only.** With `{ "withdraws": <id> }` it is
+    `400 validation_failed`, and a withdrawal is never compared with a version: it stays allowed
+    once the receipt has moved on (§3.3, "Who may withdraw").
+  - **A value that is not an integer from 1 to 2147483647** (the range of the stored version),
+    `null` included, is `400 validation_failed`, and nothing is written.
+- **The answer.** A version that differs from the latest signed version, the one the row would
+  store, is `409 receipt_version_changed`, with `current_receipt_version` (an integer) in the body.
+  - Nothing is written: no confirmation row, no event, no job.
+  - The refused call counts toward neither limit of the answers table above (they count rows).
+  - The number tells the caller nothing new: the session's org is the receipt's org, which the
+    route has already shown to exist, and an `approver` can already read the version.
+  - For a verification, the only version is 1 (§3.3): `1` passes, and any other value gives the
+    same `409` with `current_receipt_version: 1`.
+  - **It is not retryable.** The client reloads the receipt and shows it, and the person clicks
+    again. It never sends the returned number back by itself, because that would confirm a version
+    nobody looked at, which is the gap this amendment closes.
+- **Where it is decided:** in the database function that writes the row, in the same transaction and
+  from the same read of the receipt's version that the row stores. The route does not read the
+  version first, so the signing of a later version cannot give a row of a version other than the
+  one asked for (rule 3). A re-signature of the same version after a key's revocation (§3.3,
+  ADR-018a §2.7) does not change the version and never gives this `409`.
+- **Order of the checks:** the body is checked as before; then, in the function, `not_confirmable`,
+  then `already_confirmed`, then `receipt_version_changed`, then `rate_limited` (the count of ten
+  is of the current version). The first two do not depend on the version, so no answer of a caller
+  who sends no field changes, and `insufficient_role` and `not_agency_member` still come before the
+  body and before any of them.
+- **What does not change:** the signed payload already holds `receipt_version` and
+  `receipt_payload_sha256` (§3.3). No schema, no signature, no verifier and no table changes.
+- **What does change** (each part its own PR):
+  - **The function** (a migration). It takes the version as a new
+    argument, returns a new outcome word and the current version (every refusal returns `NULL` for
+    it today), and its TypeScript wrapper's list of refusals and its result type change. As a new
+    signature it has its own `REVOKE ALL … FROM PUBLIC` and `GRANT EXECUTE` to the API role, as the
+    present one does (it is `SECURITY DEFINER`). The new argument has **no `DEFAULT`**: with one, an
+    old instance's four-argument call would match both forms and could be refused as not unique.
+    The wrapper always passes it, `NULL` when the field is absent. The present form stays for as
+    long as a running API instance can still call it, and becomes a call of the new form with
+    `NULL`, so there are not two copies of the body; a later migration drops it. A test proves that
+    the four-argument call still works after the migration.
+  - **The contract and the spec.** The closed lists take the new code: `PROBLEMS`,
+    `problem.json` and the strict `Problem` schema, with `current_receipt_version` allowed only on
+    this code, as `required_role` is on its own; the spec's problem table (§6.6j) gets the row, and
+    so does the answers table above.
+  - **The route** passes the field through. **The dashboard** sends the version it
+    shows, and after the `409` reloads and sends nothing until a new click. With no signed version
+    on the screen it offers no confirm button, so it never omits the field.
+  - **The order of the roll-out:** the function, then the contract and the route, then the
+    dashboard, and the dashboard only once the API that accepts the field is live: the request is
+    strict today, so a dashboard that sends the field to an older API gets `400 validation_failed`
+    on every confirmation. A roll-back of the API needs the dashboard rolled back first.
+- The field stays optional in this version; it can be made required only after a release in which the
+  dashboard sends it.
 
 **The client's address.** `confirmation_email`, one per client org, in a table of its own
 (`client_confirmation_emails`, amended 25/12/2026) with the code's HMAC. The app role cannot read
@@ -913,6 +981,40 @@ audience)`.
     - an agency person withdraws an agency confirmation; the list shows it `withdrawn`;
     - a withdrawal naming a withdrawn, foreign or client confirmation is `409 not_withdrawable`;
     - a second `{ "as": "agency" }` while one is active is `409 already_confirmed`;
+    - the version the agency saw (31/12/2026), two client orgs and two sites:
+      - `{ "as": "agency", "receipt_version": 2 }` on a receipt at version 2 confirms version 2, as
+        a request without the field does;
+      - the receipt gained version 3 after the person saw 2: `409 receipt_version_changed` with
+        `current_receipt_version: 3`, no row in the confirmations, no event, no job; the same
+        request without the field confirms version 3, as today;
+      - a confirm that races the signing of version 3, two transactions held open: either version 2
+        is confirmed, or the answer is the `409`; never a row of version 3 for a request that named
+        2;
+      - version 2 is re-signed under a new `kid` after a revocation: a request naming 2 is
+        recorded, with the same `receipt_payload_sha256`, and is not refused;
+      - a verification with `receipt_version: 2` is `409` with `current_receipt_version: 1`; with
+        `1` it confirms;
+      - the order: an active agency confirmation of 2 and the receipt at 3, a request naming 2, is
+        `409 already_confirmed`; a receipt that is not confirmable, with a stale version, is
+        `409 not_confirmable`; after ten recorded confirmations of version 3, each withdrawn, a
+        request naming 2 is `409 receipt_version_changed` and one naming 3 is
+        `429 rate_limited`;
+      - the roles: a `viewer` who names a stale version gets `403 insufficient_role`, and an
+        `approver` with no row in the account org gets `403 not_agency_member`, not the `409`;
+      - client org B's receipt named from a session of client org A, once with its right version
+        and once with a stale one, is the same `404` as without the field, and the body has no
+        `current_receipt_version`;
+      - `0`, `-1`, `1.5`, `2147483648`, `null` and a string are `400 validation_failed` and write
+        nothing; the field together with `withdraws` is `400 validation_failed`;
+      - an agency confirmation of version 2 is withdrawn once the receipt is at version 3, and the
+        withdrawal is recorded;
+      - after nine recorded confirmations of a version, each withdrawn, eleven calls naming
+        another version are `409 receipt_version_changed`; the tenth confirmation is then recorded,
+        and once it is withdrawn the next is `429 rate_limited` (the refused calls count toward no
+        limit);
+      - the dashboard, after a `409 receipt_version_changed`, reloads the receipt and sends no
+        second `POST` until the person clicks again, and the version it sends is the one of the
+        response that drew the screen.
     - a withdrawal still succeeds once the receipt is no longer confirmable;
     - a request with no checked address, or with one open, gives its own `409` of §3.2, and the
       21st request in an hour is `429`.
