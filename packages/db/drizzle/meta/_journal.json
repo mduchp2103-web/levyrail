@@ -1562,6 +1562,13 @@
       "when": 1798754359885,
       "tag": "0222_erase_again",
       "breakpoints": true
+    },
+    {
+      "idx": 223,
+      "version": "7",
+      "when": 1798755539516,
+      "tag": "0223_owner_settles",
+      "breakpoints": true
     }
   ]
 }
