@@ -182,3 +182,37 @@ Accepted as proposed on 25/12/2026 (levyrail-ops #5 8065972582):
 3. **Key by HKDF from the session secret**, no new secret variable.
 
 Amended on 25/12/2026 with one switch for the code and its route (§2.1, levyrail-ops #5 8068976158).
+
+## 9. Amendment of 29/12/2026: a new request voids only the earlier codes of the same asker
+
+**Status:** accepted by the maintainer, 29/12/2026. Amends §2.1, §2.2 and §2.3. **Where §2.1, §5 test 5 and ADR-005 §15 point 3 say "one live code per address", read one live code per asker of an address.** A person who asks again from another network is another asker, so the earlier code stays live until it expires. No route, answer or limit of the request route changes; the verify route's answers do not change (§2.2).
+
+**The problem.** A request voided the code of every earlier live token of the address, whoever asked. A new request now voids only the codes of the same asker.
+
+**Decision.**
+
+1. **A new request voids the earlier codes of the same asker only.** "Same asker" is the same `ip_hmac` on the token (ADR-005 §15 point 1). The rest of §2.1 is unchanged (same transaction, same per-address lock, a refused request voids nothing). The voiding `UPDATE` still covers **dead** codes (consumed or expired) of the same asker, so the index of point 2 cannot refuse the insert.
+2. **The unique index is replaced.** `magic_link_tokens_one_code` (migration 0166, `schema.ts`) is unique on `(email)` where a code exists, so a second live code of an address cannot be stored at all (the insert would fail with `23505`, which the route turns into `503`). The migration replaces it by a unique index on `(email, ip_hmac)`, still `WHERE code_hmac IS NOT NULL`.
+3. **The bound on live codes of one address** is one for each asker (point 1) and at most 9 in all, because the e-mail-wide bound allows 9 live tokens (ADR-005 §15 point 2). No new bound is added.
+4. **The verify compares one guess with every live code of the address** (the one `UPDATE` of §2.2 returns one row; with two live codes it would raise). Under the per-address lock, `verify_sign_in_code` locks the live rows. If one matches, **only that token** is consumed and no other row's code or try count changes. If two match (equal digits, 1 in 1,000,000), the newest is taken. If none matches, `code_attempts` rises by one on **every** live code, each code is voided at its own fifth wrong try, and the daily budget rises by **one**, not one per row. The answers of §2.2 are unchanged. The migration replaces `verify_sign_in_code` as well as `create_magic_link`.
+5. **"Five wrong tries by anyone void every code that was live during all five", as before:** a wrong guess names no token, so it is charged to every live code; a code issued later has its own five tries.
+
+**Limits (replaces the first and third bullets of §2.3).** The limits per day and per address do not change; each address has at most 9 live codes.
+
+**Acceptance (real PostgreSQL, two e-mail addresses, two askers).**
+(a) Asker 1 requests for A, then asker 2 requests for A: both codes verify (each once).
+(b) Asker 1 requests twice for A: the first request's code is void, the second's is live.
+(c) A refused request voids nothing (unchanged).
+(d) The same asker's request for B voids nothing of A's.
+(e) With both askers' codes live, five wrong tries void both codes, both links still work, and the daily count is 5, not 10; a code requested after the third wrong try is still live after the fifth, with two tries counted.
+(f) The 10 wrong codes a day for an address still end every attempt for it, whichever token.
+(g) With every request from one `ip_hmac` the behaviour is that of §2.1 before this amendment (the existing tests do not change).
+(h) A correct code of asker 1 leaves asker 2's code live with `code_attempts` unchanged, also when that row already has four wrong tries.
+(i) Asker 1's link is used: asker 1's code is refused and asker 2's code still verifies.
+(j) Two askers request at the same time: both are stored and both codes are live; both correct codes verified at the same time for a new address make one account and one session for each.
+(k) Twenty parallel wrong guesses with two live codes: five counted in the day, both codes void.
+(l) Two askers' codes with equal digits: one verify consumes one token and makes one session.
+(m) An asker whose earlier code is expired, or whose token was consumed by its link, can request again with no error.
+(n) Asker 1's new request races a verify of asker 2's code: the verify succeeds.
+
+**Rejected.** (a) Voiding nothing: one asker could hold several live codes. (b) One live code per address, the oldest voided when another asker asks: that is the behaviour this replaces. (c) A change of the daily wrong-code budget: not needed for this.
