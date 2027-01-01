@@ -1541,6 +1541,13 @@
       "when": 1798753925937,
       "tag": "0219_erasure_caller_text",
       "breakpoints": true
+    },
+    {
+      "idx": 220,
+      "version": "7",
+      "when": 1798753926937,
+      "tag": "0220_verification_publishable_lock",
+      "breakpoints": true
     }
   ]
 }
