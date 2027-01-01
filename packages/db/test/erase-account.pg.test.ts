@@ -47,6 +47,7 @@ interface Account extends DelegatedTenant {
 
 /** Every table with `org_id` belongs to exactly one of these (spec §5 "fail closed", §8 item 6). */
 const HANDLED = [
+  "connector_evidence_keys",
   // sign-in and credentials
   "api_keys",
   "approval_prompts",
@@ -109,7 +110,6 @@ const KEPT = [
   "confirmation_events",
   "confirmation_request_mails",
   "confirmation_sign_jobs",
-  "connector_evidence_keys",
   "cost_entries",
   "cost_reservations",
   "erasure_gates",
@@ -151,7 +151,6 @@ const KEPT = [
   "tax_quotes",
   "tax_registrations",
   "tax_settings",
-  "usage_records",
   "vat_checks",
   "verification_events",
   "verification_jobs",
@@ -161,7 +160,6 @@ const KEPT = [
   "wallet_spend",
   "wallet_spend_events",
   "webhook_endpoint_events",
-  "x402_reports",
   // LEV-005a archive, legal basis 6(1)(c), retention by tax law (docs/privacy/data-map.md)
   "parties",
   "raw_events",
