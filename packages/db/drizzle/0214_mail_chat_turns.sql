@@ -3,8 +3,9 @@
 -- which may expire meanwhile. Now a pass takes the oldest of each org, then the second of each, and so on.
 -- The order of the orgs is drawn anew at each claim: by age, with more waiting orgs than a pass has places,
 -- the oldest queues would take every pass. A client's confirmation mail is claimed one at a time: it is the
--- oldest of the org whose last mail was taken to be sent longest ago, an org with none first; a mail
--- that was provably not sent and waits again is not counted. Within an org the oldest is first, as before. What is done with a row, the locks and the grants are those of before (REPLACE).
+-- oldest of the org whose last mail was taken to be sent longest ago, an org with none first. Every try
+-- is a turn, also one that waits to be tried again. Within an org the oldest is first, as before. What is
+-- done with a row, the locks and the grants are those of before (REPLACE).
 CREATE OR REPLACE FUNCTION claim_chat_deliveries(p_limit integer)
 RETURNS TABLE (delivery_id uuid, org_id uuid, kind text, channel text, destination text,
                source_id uuid, prompt_id uuid, action_id uuid, with_buttons boolean, attempt integer)
@@ -165,7 +166,7 @@ BEGIN
   -- MATERIALIZED: once for each org that waits; inlined, it would run again for each of its due mails.
   WITH w AS MATERIALIZED (
     SELECT o.org, (SELECT max(z.claimed_at) FROM public.confirmation_request_mails z
-                    WHERE z.org_id = o.org AND z.status <> 'retry') AS last
+                    WHERE z.org_id = o.org) AS last
       FROM (SELECT DISTINCT y.org_id AS org FROM public.confirmation_request_mails y
              WHERE y.status IN ('pending', 'retry') AND y.next_attempt_at <= t) o)
   SELECT x.* INTO m FROM public.confirmation_request_mails x JOIN w ON w.org = x.org_id
