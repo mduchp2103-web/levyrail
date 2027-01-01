@@ -230,7 +230,7 @@ describePg("connector account routes (F1 §5b, real Postgres)", () => {
       sql`select distinct created_by_user_id::text as u from connector_accounts where org_id = ${a.org}::uuid`,
     );
     expect(by).toEqual([{ u: pa.user }]);
-    const sealed = await withOrg(pgx.app, a.org, (tx) => connectorSecretFor(tx, "shopify"));
+    const sealed = await withOrg(pgx.worker, a.org, (tx) => connectorSecretFor(tx, "shopify"));
     expect(sealed).not.toBeNull();
     if (sealed === null) return;
     expect(
@@ -271,7 +271,7 @@ describePg("connector account routes (F1 §5b, real Postgres)", () => {
       [a, ["read_orders", "read_products"]],
       [b, ["read_content"]],
     ] as const) {
-      const got = await withOrg(pgx.app, t.org, (tx) => connectorSecretFor(tx, "shopify"));
+      const got = await withOrg(pgx.worker, t.org, (tx) => connectorSecretFor(tx, "shopify"));
       expect(got?.readScopes).toEqual(want);
     }
   });

@@ -70,7 +70,7 @@ describePg("connector_read port: Search Console (real Postgres, fake Google)", (
   const SECRETS = [...Object.values(REFRESH), ACCESS, GOOGLE.clientSecret];
 
   const deps = (over: Record<string, unknown> = {}) => ({
-    db: pgx.app,
+    db: pgx.worker,
     key,
     devPort: site.port,
     google: GOOGLE,
@@ -331,7 +331,7 @@ describePg("connector_read port: Search Console (real Postgres, fake Google)", (
   });
 
   it("a rotated refresh token is ignored and not stored; the log names the event only", async () => {
-    const stored = () => withOrg(pgx.app, a.org, (tx) => connectorSecretFor(tx, "search_console", SITE_1)); // prettier-ignore
+    const stored = () => withOrg(pgx.worker, a.org, (tx) => connectorSecretFor(tx, "search_console", SITE_1)); // prettier-ignore
     const before = await stored();
     site.routes.set(TOKEN, granted({ refresh_token: "1//ROTATED_REFRESH" }));
     site.routes.set(sitemapRoute(SITE_1, FEED_1), { status: 200, json: sitemap(FEED_1) });

@@ -25,14 +25,13 @@ const SHARED = "https://shared-host.example";
 
 describePg("a sealed site credential on a host two orgs share (0104, real Postgres)", () => {
   let pgx: FreshPostgres;
-  let app: Db;
   let admin: Db;
   // Each org has two sites on the shared host (another path) and one on a host of its own.
   const ten = {} as Record<K, { org: string; shared: string; sharedPath: string; own: string }>;
 
   beforeAll(async () => {
     pgx = await freshPostgres();
-    ({ app, admin } = pgx);
+    ({ admin } = pgx);
     for (const k of KS) {
       const org = await createOrg(admin, k);
       const site = async (baseUrl: string) =>
@@ -55,7 +54,7 @@ describePg("a sealed site credential on a host two orgs share (0104, real Postgr
   });
 
   const read = (k: K, siteId: string) =>
-    withOrg(app, ten[k].org, (tx) => cmsSiteSecretFor(tx, siteId));
+    withOrg(pgx.worker, ten[k].org, (tx) => cmsSiteSecretFor(tx, siteId));
   // Opens with the binding built from the row's own org and site. The worker opens with the job's
   // org and site id (apps/worker/src/credentials.ts), which equal the row's only because it checks
   // `row.siteId === site.id` and `row.orgId === orgId` first; this test relies on that check.

@@ -51,7 +51,7 @@ describePg("connector_read port: Shopify content_state (real Postgres, fake Shop
   const SHOP = { a: "a-shop.myshopify.com", b: "b-shop.myshopify.com" };
 
   const deps = () => ({
-    db: pgx.app,
+    db: pgx.worker,
     key,
     devPort: site.port,
     read: {

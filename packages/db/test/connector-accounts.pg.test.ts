@@ -72,7 +72,7 @@ describePg("connector accounts and the evidence key (0059, real Postgres)", () =
   const live = (t: DelegatedTenant, provider: ConnectorProvider) =>
     withOrg(app, t.org, (tx) => connectorAccountFor(tx, t.org, provider));
   const secret = (t: DelegatedTenant, provider: ConnectorProvider) =>
-    withOrg(app, t.org, (tx) => connectorSecretFor(tx, provider));
+    withOrg(pgx.worker, t.org, (tx) => connectorSecretFor(tx, provider));
   const secretRows = async () =>
     (
       await queryRows<{ account_id: string }>(

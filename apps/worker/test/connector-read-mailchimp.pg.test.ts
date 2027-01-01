@@ -62,7 +62,7 @@ describePg("connector_read port: Mailchimp (real Postgres, fake Mailchimp)", () 
   const key = { id: "k1", key: randomBytes(32) };
 
   const deps = () => ({
-    db: pgx.app,
+    db: pgx.worker,
     key,
     devPort: site.port,
     read: {

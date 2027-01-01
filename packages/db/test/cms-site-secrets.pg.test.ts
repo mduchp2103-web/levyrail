@@ -60,7 +60,7 @@ describePg("the sealed credential of a managed site (0104, real Postgres)", () =
       sealCmsSiteSecret(key, binding(k, siteId, baseUrl), credential),
     );
   const read = (k: K, siteId: string) =>
-    withOrg(app, ten[k].org, (tx) => cmsSiteSecretFor(tx, siteId));
+    withOrg(pgx.worker, ten[k].org, (tx) => cmsSiteSecretFor(tx, siteId));
   const count = async (k: K) =>
     (
       await queryRows<{ n: number }>(
@@ -87,7 +87,7 @@ describePg("the sealed credential of a managed site (0104, real Postgres)", () =
     expect(await read("B", ten.A.site)).toBeNull();
     expect(await read("A", randomUUID())).toBeNull();
     // Without an org there is no answer at all.
-    expect(await cmsSiteSecretFor(app, ten.A.site)).toBeNull();
+    expect(await cmsSiteSecretFor(pgx.worker, ten.A.site)).toBeNull();
   });
 
   it("a row opens only where it was sealed: copied to another site or org, or sealed as a connector secret, it does not", async () => {

@@ -111,7 +111,7 @@ describePg("needs_reconnect on a Search Console account (0086, real Postgres)", 
   const account = (t: Signed, host: string | null) =>
     withOrg(app, t.org, (tx) => connectorAccountFor(tx, t.org, "search_console", host));
   const secret = (t: Signed, host: string | null) =>
-    withOrg(app, t.org, (tx) => connectorSecretFor(tx, "search_console", host));
+    withOrg(pgx.worker, t.org, (tx) => connectorSecretFor(tx, "search_console", host));
   const mark = (org: string, accountId: string, reason = "invalid_grant") =>
     markConnectorNeedsReconnect(app, org, accountId, reason as ConnectorReconnectReason);
   const events = (t: Signed) =>

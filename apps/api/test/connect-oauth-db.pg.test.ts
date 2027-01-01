@@ -205,7 +205,7 @@ describePg("connect routes on the real flow store (ADR-011 §2.5, migrations 008
     return r?.n;
   };
   const opens = async (t: DelegatedTenant, provider: ConnectProvider, host: string | null) => {
-    const s = await withOrg(pgx.app, t.org, (tx) => connectorSecretFor(tx, provider));
+    const s = await withOrg(pgx.worker, t.org, (tx) => connectorSecretFor(tx, provider));
     if (s === null) return null;
     return openConnectorSecret(
       KEY,
@@ -255,7 +255,7 @@ describePg("connect routes on the real flow store (ADR-011 §2.5, migrations 008
     expect(await opens(b.t, "shopify", b.shop)).toBe(SHOP_TOKEN);
     expect(await opens(b.t, "notion", null)).toBeNull();
     // A's secret does not open as B's (the seal binds the org).
-    const s = await withOrg(pgx.app, a.t.org, (tx) => connectorSecretFor(tx, "shopify"));
+    const s = await withOrg(pgx.worker, a.t.org, (tx) => connectorSecretFor(tx, "shopify"));
     expect(s).not.toBeNull();
     if (s !== null)
       expect(
@@ -279,7 +279,7 @@ describePg("connect routes on the real flow store (ADR-011 §2.5, migrations 008
     expect(await store.hasLiveAccount(a.t.org, "notion")).toBe(true);
     expect(await store.hasLiveAccount(a.t.org, "shopify")).toBe(false);
     expect(await store.hasLiveAccount(b.t.org, "notion")).toBe(false);
-    const s = await withOrg(pgx.app, a.t.org, (tx) => connectorSecretFor(tx, "notion"));
+    const s = await withOrg(pgx.worker, a.t.org, (tx) => connectorSecretFor(tx, "notion"));
     await revokeConnectorAccount(pgx.app, a.t.org, {
       userId: a.p.user,
       accountId: s?.accountId ?? "",

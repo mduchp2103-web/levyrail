@@ -209,7 +209,9 @@ describePg("Mailchimp connect route (spec §6.6g, real Postgres)", () => {
     expect(r.headers.get("Cache-Control")).toBe("no-store");
 
     expect(await rows(a)).toEqual({ live: "1", all: "1", secrets: "1" });
-    const got = await withOrg(pgx.app, a.org, (tx) => connectorSecretFor(tx, "mailchimp", HOST_19));
+    const got = await withOrg(pgx.worker, a.org, (tx) =>
+      connectorSecretFor(tx, "mailchimp", HOST_19),
+    );
     expect(got).toMatchObject({
       providerAccountId: "9a8b7c",
       allowedObjectIds: ["a1b2c3d4e5", "f6"],
@@ -242,8 +244,12 @@ describePg("Mailchimp connect route (spec §6.6g, real Postgres)", () => {
     expect(store.seen.map((s) => s.headers.host?.split(":")[0])).toEqual([HOST_19, HOST_2]);
     expect(await rows(a)).toEqual({ live: "1", all: "1", secrets: "1" });
     expect(await rows(b)).toEqual({ live: "1", all: "1", secrets: "1" });
-    const one = await withOrg(pgx.app, a.org, (tx) => connectorSecretFor(tx, "mailchimp", HOST_19));
-    const two = await withOrg(pgx.app, b.org, (tx) => connectorSecretFor(tx, "mailchimp", HOST_2));
+    const one = await withOrg(pgx.worker, a.org, (tx) =>
+      connectorSecretFor(tx, "mailchimp", HOST_19),
+    );
+    const two = await withOrg(pgx.worker, b.org, (tx) =>
+      connectorSecretFor(tx, "mailchimp", HOST_2),
+    );
     expect([one?.providerAccountId, one?.allowedObjectIds]).toEqual(["acctaa", ["a1b2c3d4e5", "f6"]]); // prettier-ignore
     expect([two?.providerAccountId, two?.allowedObjectIds]).toEqual(["acctbb", ["zz9"]]);
     // Under org A's role, org B's account rows are invisible (RLS); the app role has no read on

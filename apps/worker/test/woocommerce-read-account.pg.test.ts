@@ -45,7 +45,7 @@ describePg("the account of a WooCommerce read (ADR-037 §2, real Postgres, fake 
   let clock: number[] = [];
   let env = "development";
   const deps = () => ({
-    db: pgx.app,
+    db: pgx.worker,
     key,
     devPort: site.port,
     now: () => {

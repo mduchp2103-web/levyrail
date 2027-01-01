@@ -83,7 +83,7 @@ describePg(
       expect([at.providerAccountId, at.allowedObjectIds]).toEqual([null, [BASE(1), BASE(2)]]);
       expect([mc.host, mc.providerAccountId, mc.allowedObjectIds]).toEqual([mailchimp.host, mailchimp.providerAccountId, mailchimp.allowedObjectIds]); // prettier-ignore
       const read = (t: DelegatedTenant, p: ConnectorProvider) =>
-        withOrg(app, t.org, (tx) => connectorSecretFor(tx, p));
+        withOrg(pgx.worker, t.org, (tx) => connectorSecretFor(tx, p));
       expect((await read(a, "airtable"))?.allowedObjectIds).toEqual([BASE(1), BASE(2)]);
       expect((await read(b, "airtable"))?.allowedObjectIds).toEqual([BASE(3)]);
       expect((await read(a, "mailchimp"))?.providerAccountId).toBe(mailchimp.providerAccountId);

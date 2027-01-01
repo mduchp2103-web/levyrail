@@ -76,7 +76,7 @@ describePg("Slack installations (0087, real Postgres)", () => {
     };
   };
   const live = (t: Signed) => withOrg(app, t.org, (tx) => slackInstallationFor(tx, t.org));
-  const secret = (t: Signed) => withOrg(app, t.org, (tx) => slackInstallationSecretFor(tx));
+  const secret = (t: Signed) => withOrg(pgx.worker, t.org, (tx) => slackInstallationSecretFor(tx));
   const counts = async () =>
     (
       await admin<{ i: string; s: string }>(
@@ -175,7 +175,7 @@ describePg("Slack installations (0087, real Postgres)", () => {
     expect(await withOrg(app, b.org, (tx) => slackInstallationFor(tx, a.org))).toBeNull();
     expect(await withOrg(app, b.org, (tx) => tx.select().from(slackInstallations))).toEqual([]);
     // No org in the session: nothing.
-    expect(await slackInstallationSecretFor(app)).toBeNull();
+    expect(await slackInstallationSecretFor(pgx.worker)).toBeNull();
     expect(await app.select().from(slackInstallations)).toEqual([]);
   });
 
@@ -391,7 +391,6 @@ describePg("Slack installations (0087, real Postgres)", () => {
       { f: "install_slack_workspace(uuid,uuid,text,text,bytea,bytea)", r: "levyrail_worker" },
       { f: "revoke_slack_installation(uuid,uuid)", r: "levyrail_app" },
       { f: "revoke_slack_installation(uuid,uuid)", r: "levyrail_worker" },
-      { f: "slack_installation_secret_for()", r: "levyrail_app" },
       { f: "slack_installation_secret_for()", r: "levyrail_worker" },
     ]);
     const table = await admin<{ t: string; r: string; p: string }>(

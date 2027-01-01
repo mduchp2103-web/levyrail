@@ -185,12 +185,12 @@ describePg("OAuth connect flows at the database (0083, real Postgres)", () => {
       createdByUserId: a.owner,
       revokedAt: null,
     });
-    const secret = await withOrg(app, a.org, (tx) => connectorSecretFor(tx, "webflow"));
+    const secret = await withOrg(pgx.worker, a.org, (tx) => connectorSecretFor(tx, "webflow"));
     expect(secret?.sealed.keyId).toBe("k1");
     expect(Buffer.from(secret?.sealed.ciphertext ?? []).equals(Buffer.alloc(40, 7))).toBe(true);
     // B has nothing of it, and A's flow is used up: not found, not completed again.
     expect(await live(b, "webflow")).toBeNull();
-    expect(await withOrg(app, b.org, (tx) => connectorSecretFor(tx, "webflow"))).toBeNull();
+    expect(await withOrg(pgx.worker, b.org, (tx) => connectorSecretFor(tx, "webflow"))).toBeNull();
     expect((await flow(fa.stateHash))?.consumed).toBe(true);
     expect(await oauthFindConnect(app, fa.stateHash, "webflow")).toBeNull();
     expect(await oauthCompleteConnect(app, completion(a, fa.stateHash, "webflow"))).toBe("flow_invalid"); // prettier-ignore

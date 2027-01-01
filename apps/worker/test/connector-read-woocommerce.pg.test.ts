@@ -76,7 +76,7 @@ describePg("connector_read port: WooCommerce (real Postgres, fake stores)", () =
   let clock: number[] = [];
   let env = "development";
   const deps = () => ({
-    db: pgx.app,
+    db: pgx.worker,
     key,
     devPort: site.port,
     now: () => {

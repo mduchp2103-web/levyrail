@@ -235,8 +235,8 @@ describePg(
           ),
           /holds no secret/,
         );
-      expect(await withOrg(app, a.org, (tx) => connectorSecretFor(tx, "discord", GUILD(1)))).toBeNull(); // prettier-ignore
-      expect(await withOrg(app, b.org, (tx) => connectorSecretFor(tx, "teams", TENANT(1)))).toBeNull(); // prettier-ignore
+      expect(await withOrg(pgx.worker, a.org, (tx) => connectorSecretFor(tx, "discord", GUILD(1)))).toBeNull(); // prettier-ignore
+      expect(await withOrg(pgx.worker, b.org, (tx) => connectorSecretFor(tx, "teams", TENANT(1)))).toBeNull(); // prettier-ignore
       expect(await admin(sql`select 1 from connector_secrets where account_id in (${d.id}::uuid, ${t.id}::uuid)`)).toEqual([]); // prettier-ignore
     });
 

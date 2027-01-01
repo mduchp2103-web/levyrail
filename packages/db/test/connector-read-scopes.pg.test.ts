@@ -68,7 +68,7 @@ describePg("Shopify read scopes on the connector account (0084, real Postgres)",
   const live = (t: DelegatedTenant, provider: ConnectorProvider) =>
     withOrg(app, t.org, (tx) => connectorAccountFor(tx, t.org, provider));
   const secret = (t: DelegatedTenant, provider: ConnectorProvider) =>
-    withOrg(app, t.org, (tx) => connectorSecretFor(tx, provider));
+    withOrg(pgx.worker, t.org, (tx) => connectorSecretFor(tx, provider));
   const count = async () =>
     Number((await admin<{ n: string }>(sql`select count(*)::text as n from connector_accounts`))[0]?.n); // prettier-ignore
 
@@ -283,10 +283,8 @@ describePg("Shopify read scopes on the connector account (0084, real Postgres)",
       { f: "connect_connector_account(uuid,uuid,text,text,text,text,bytea,bytea)", r: "levyrail_worker" }, // prettier-ignore
       { f: "connect_connector_account(uuid,uuid,text,text,text,text,bytea,bytea,text[],text,text[])", r: "levyrail_app" }, // prettier-ignore
       { f: "connect_connector_account(uuid,uuid,text,text,text,text,bytea,bytea,text[],text,text[])", r: "levyrail_worker" }, // prettier-ignore
-      { f: "connector_secret_for(text)", r: "levyrail_app" },
       { f: "connector_secret_for(text)", r: "levyrail_worker" },
       // 0085 (ADR-011b §2.5) added the read by site.
-      { f: "connector_secret_for(text,text)", r: "levyrail_app" },
       { f: "connector_secret_for(text,text)", r: "levyrail_worker" },
       { f: "oauth_complete_connect(text,text,uuid,uuid,text,text,text,bytea,bytea,text[])", r: "levyrail_app" }, // prettier-ignore
       { f: "oauth_complete_connect(text,text,uuid,uuid,text,text,text,bytea,bytea,text[])", r: "levyrail_worker" }, // prettier-ignore

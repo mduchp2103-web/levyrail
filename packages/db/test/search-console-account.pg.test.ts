@@ -109,7 +109,7 @@ describePg("the Search Console account, one per site (0085, real Postgres)", () 
   const account = (t: Signed, host: string | null) =>
     withOrg(app, t.org, (tx) => connectorAccountFor(tx, t.org, "search_console", host));
   const secret = (t: Signed, host: string | null) =>
-    withOrg(app, t.org, (tx) => connectorSecretFor(tx, "search_console", host));
+    withOrg(pgx.worker, t.org, (tx) => connectorSecretFor(tx, "search_console", host));
   /** Fills an org with live search_console accounts, as the storing statement would. */
   const fill = (t: Signed, count: number, tag: string) =>
     admin(
@@ -147,10 +147,12 @@ describePg("the Search Console account, one per site (0085, real Postgres)", () 
     expect(await secret(a, "sc-domain:other.example")).toBeNull();
     // Without a site there is no answer, by either read.
     expect(await secret(a, null)).toBeNull();
-    expect(await withOrg(app, a.org, (tx) => connectorSecretFor(tx, "search_console"))).toBeNull();
+    expect(
+      await withOrg(pgx.worker, a.org, (tx) => connectorSecretFor(tx, "search_console")),
+    ).toBeNull();
     expect(await account(a, null)).toBeNull();
     expect(
-      await withOrg(app, a.org, (tx) =>
+      await withOrg(pgx.worker, a.org, (tx) =>
         queryRows(tx, sql`select 1 from connector_secret_for('search_console')`),
       ),
     ).toEqual([]);
@@ -213,10 +215,10 @@ describePg("the Search Console account, one per site (0085, real Postgres)", () 
       /connector_accounts_live_unique/,
     );
     const read = (host: string | null) =>
-      withOrg(app, a.org, (tx) => connectorSecretFor(tx, "stripe", host));
+      withOrg(pgx.worker, a.org, (tx) => connectorSecretFor(tx, "stripe", host));
     expect((await read(null))?.accountId).toBe(stripe.id);
     expect((await read("anything"))?.accountId).toBe(stripe.id);
-    expect(await withOrg(app, b.org, (tx) => connectorSecretFor(tx, "stripe", "anything"))).toBeNull(); // prettier-ignore
+    expect(await withOrg(pgx.worker, b.org, (tx) => connectorSecretFor(tx, "stripe", "anything"))).toBeNull(); // prettier-ignore
     expect((await withOrg(app, a.org, (tx) => connectorAccountFor(tx, a.org, "stripe", "x")))?.id).toBe(stripe.id); // prettier-ignore
   });
 
@@ -336,9 +338,7 @@ describePg("the Search Console account, one per site (0085, real Postgres)", () 
              and r.rolname like 'levyrail%' order by 1, 2`,
     );
     expect(granted).toEqual([
-      { f: "connector_secret_for(text)", r: "levyrail_app" },
       { f: "connector_secret_for(text)", r: "levyrail_worker" },
-      { f: "connector_secret_for(text,text)", r: "levyrail_app" },
       { f: "connector_secret_for(text,text)", r: "levyrail_worker" },
     ]);
   });

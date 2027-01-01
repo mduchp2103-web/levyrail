@@ -84,7 +84,7 @@ describePg("verify-only reads are pinned to their account: WooCommerce, Discord,
     },
   });
   const deps = (): ConnectorReadDeps => ({
-    db: pgx.app,
+    db: pgx.worker,
     key,
     devPort: site.port,
     read: {

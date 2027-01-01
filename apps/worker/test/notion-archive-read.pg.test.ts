@@ -53,7 +53,7 @@ describePg("connector_read: notion.archive_page read-back (real Postgres, fake N
   const SECRET = { a: "NOTION_READ_OF_A", b: "NOTION_READ_OF_B" };
 
   const deps = () => ({
-    db: pgx.app,
+    db: pgx.worker,
     key,
     devPort: site.port,
     now: () => NOW,

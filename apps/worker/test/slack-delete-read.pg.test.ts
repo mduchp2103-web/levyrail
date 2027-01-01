@@ -52,7 +52,7 @@ describePg("connector_read: slack.delete_message read-back (real Postgres, fake 
   const SECRET = { a: "SLACK_READ_OF_A", b: "SLACK_READ_OF_B" };
 
   const deps = () => ({
-    db: pgx.app,
+    db: pgx.worker,
     key,
     devPort: site.port,
     read: {

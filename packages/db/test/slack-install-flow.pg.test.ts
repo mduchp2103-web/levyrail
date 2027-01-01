@@ -138,7 +138,7 @@ describePg("the Slack install flow (0091, real Postgres)", () => {
     expect(await complete(fa.stateHash, a.org, teamA, 7)).toBe("installed");
     const mine = await live(a);
     expect(mine).toMatchObject({ orgId: a.org, teamId: teamA, installedByUserId: a.owner });
-    const secret = await withOrg(app, a.org, (tx) => slackInstallationSecretFor(tx));
+    const secret = await withOrg(pgx.worker, a.org, (tx) => slackInstallationSecretFor(tx));
     expect(Buffer.from(secret?.sealed.nonce ?? []).equals(Buffer.alloc(12, 7))).toBe(true);
     expect(await live(b)).toBeNull();
     // Used up: not found, and a second callback with it changes nothing.

@@ -58,7 +58,7 @@ describePg("the WooCommerce account, one per store (0142, real Postgres)", () =>
   const account = (t: DelegatedTenant, host: string | null) =>
     withOrg(app, t.org, (tx) => connectorAccountFor(tx, t.org, "woocommerce", host));
   const secret = (t: DelegatedTenant, host: string | null) =>
-    withOrg(app, t.org, (tx) => connectorSecretFor(tx, "woocommerce", host));
+    withOrg(pgx.worker, t.org, (tx) => connectorSecretFor(tx, "woocommerce", host));
 
   it("an org holds one account per store and many stores; the same store in two orgs is two accounts", async () => {
     const [a, b] = await pair();
@@ -90,7 +90,7 @@ describePg("the WooCommerce account, one per store (0142, real Postgres)", () =>
     expect(await secret(a, null)).toBeNull();
     // The older one-argument read never returns a store's key either (it would pick any store).
     expect(
-      await withOrg(app, a.org, (tx) =>
+      await withOrg(pgx.worker, a.org, (tx) =>
         queryRows(tx, sql`select 1 from connector_secret_for('woocommerce')`),
       ),
     ).toEqual([]);

@@ -53,7 +53,7 @@ describePg("a Notion page whose state is not in the answer (real Postgres, fake 
   const SECRET = { a: "NOTION_READ_OF_A", b: "NOTION_READ_OF_B" };
 
   const deps = () => ({
-    db: pgx.app,
+    db: pgx.worker,
     key,
     devPort: site.port,
     now: () => NOW,

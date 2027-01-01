@@ -45,7 +45,7 @@ describePg("connector_read port: F1c reads (real Postgres, fake providers)", () 
   const SECRET = { a: "SECRET_OF_A", b: "SECRET_OF_B", c: "SECRET_OF_C" };
 
   const deps = (over: Record<string, unknown> = {}) => ({
-    db: pgx.app,
+    db: pgx.worker,
     key,
     devPort: site.port,
     now: () => NOW,
