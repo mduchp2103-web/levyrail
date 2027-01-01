@@ -5655,6 +5655,10 @@ export const verificationJobs = pgTable(
       .on(t.verificationId)
       .where(sql`${t.status} IN ('queued', 'claimed')`),
     index("verification_jobs_due_idx").on(t.status, t.runAfter),
+    // C-6: one org's open jobs in claim order, for the claim's turn per org.
+    index("verification_jobs_org_open_idx")
+      .on(t.orgId, t.runAfter, t.id)
+      .where(sql`${t.status} IN ('queued', 'claimed')`),
   ],
 );
 
@@ -6249,4 +6253,24 @@ export const orgSiteSlowness = pgTable(
     updatedAt: tstz("updated_at").notNull(),
   },
   (t) => [check("org_site_slowness_strikes", sql`${t.strikes} BETWEEN 0 AND 12`)],
+);
+
+/**
+ * C-6 (ADR-032 §3.10): the time each org was last served by a job claim, per lane. A claim serves
+ * the orgs least recently served first, one job each per round, so one org's backlog cannot hold
+ * the others back. No runtime role has a grant; only the SECURITY DEFINER claims write it.
+ */
+export const orgClaimTurns = pgTable(
+  "org_claim_turns",
+  {
+    lane: text("lane").notNull(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    lastClaimedAt: tstz("last_claimed_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.lane, t.orgId] }),
+    check("org_claim_turns_lane", sql`${t.lane} IN ('verification')`),
+  ],
 );
