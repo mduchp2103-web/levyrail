@@ -1600,16 +1600,15 @@ no hold, no event. It is a `409`, and never shows another wallet's or tenant's f
 - `wallet_recipient_not_allowed`: the wallet has a list of recipients and `pay_to` is not on it;
 - `wallet_limit_exceeded`: the problem has `limit` (`per_payment`, `per_day` or `per_month`) and, for
   the last two, `held`: how much of that limit pending proposals hold, an atomic string. A day and a
-  month are UTC; an amount counts in the day and month of its hold and never moves. **Proposed**
-  (ADR-009 §2.4b, not in force): an amount counts in the current day until its token is issued, and
-  from then on in the day of the token.
+  month are UTC; an amount counts in the current day and month until its execution
+  token is issued, and from then on in the day and month of the token (ADR-009 §2.4b).
 
 The limit is checked again at the approval and at the token, against the row as it is then: a
 recipient removed, a lower per-payment limit or a closed wallet (every limit zero) invalidates the
 action, with the closed reason `wallet_limit_changed`, and releases the hold. **Once a token is
 issued the agent may pay, and a limit lowered after that moment cannot recall it.** The day and month
-totals are **not** compared again. So amounts proposed on several days can all be paid on one day, each
-within the limit of its own day, and a day or month limit that is lowered, but not to zero, stops new
+totals are **not** compared again: an amount that waits is already part of them, every day until it
+starts. A day or month limit that is lowered, but not to zero, stops new
 proposals only, not the amounts already held. To stop those, lower the per-payment limit, close the
 wallet or use the kill switch. What each caller gets:
 
@@ -1651,7 +1650,7 @@ exact, never rounded; made by the server from the closed list) and `asset_symbol
 three limits as they were at the hold (`max_per_payment`, `max_per_day`, `max_per_month`, each an
 atomic string or `null` for none) and `left_today`, `left_this_month` after this hold (`null`
 without such a limit), so a receipt does not change when a limit changes later; `counted_day` (the
-UTC day of the **hold**, not of the payment); `state` (`held`, `spent`, `released`); `reported` (the
+UTC day its token was issued; the day of the hold while there is none); `state` (`held`, `spent`, `released`); `reported` (the
 block above, addresses lower-case, or `null`); `mismatch` (names of reported fields that differ;
 empty when equal) and `note`, the fixed code `not_sent_by_levyrail` (an open set: a client shows
 one it does not know as "see the dashboard").

@@ -1457,6 +1457,13 @@
       "when": 1798500854626,
       "tag": "0207_mainnet_ceiling",
       "breakpoints": true
+    },
+    {
+      "idx": 208,
+      "version": "7",
+      "when": 1798819175620,
+      "tag": "0208_wallet_paid_day",
+      "breakpoints": true
     }
   ]
 }

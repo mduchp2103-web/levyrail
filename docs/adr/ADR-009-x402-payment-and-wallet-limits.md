@@ -128,8 +128,8 @@ cost-budget steps:
 1. `SELECT … FOR UPDATE` on the wallet's limit row. No row → `wallet_not_registered`.
 2. `allowed_recipients` set and `pay_to` not in it → `wallet_recipient_not_allowed`.
 3. `amount > max_per_payment` → `wallet_limit_exceeded` (`per_payment`).
-4. Sum of the counted amounts of this wallet's rows that are not `RELEASED`, for `counted_day` =
-   today and for the same month, plus `amount`, against `max_per_day` and `max_per_month` →
+4. Sum of the counted amounts of this wallet's rows that are not `RELEASED`, for today and for the same
+   month (which day an amount counts in: §2.4b), plus `amount`, against `max_per_day` and `max_per_month` →
    `wallet_limit_exceeded` (`per_day` or `per_month`).
 5. Otherwise insert the row and its `HELD` event.
 
@@ -160,7 +160,7 @@ Stated limit: once a token is issued the agent may pay; a limit lowered after th
 recall it. The kill switch does not either, for the same reason. Token lifetimes are short
 (ADR-007).
 
-### 2.4b An amount counts on the day it may be paid (proposed, needs maintainer approval)
+### 2.4b An amount counts on the day it may be paid (accepted by the maintainer, 1/1/2027)
 
 The daily and monthly limits bound what a wallet pays in a UTC day and month, not what is proposed in
 them. Levyrail does not see the payment; the agent may pay from the moment its execution token is
@@ -256,9 +256,8 @@ The receipt gains one additive, nullable block `x402` (null for every other type
   and `asset_symbol` (from the closed list);
 - `limit`: the three limits and what was left of the day and month **after** this hold, from
   `limit_snapshot` (so a receipt does not change when a limit changes later);
-- `counted_day`: the UTC day this amount counts in, which is the day of the hold, not of the
-  payment (a payment held at 23:59 and paid the next day counts on the earlier day; the receipt
-  says so);
+- `counted_day`: the UTC day this amount counts in: the day its token was issued, and the day of the
+  hold while there is no token (§2.4b);
 - `state`: `held`, `spent` or `released`; `reported` (the block of §2.6 or null); `mismatch` (a
   list of field names, empty when equal);
 - `note`: the fixed code `not_sent_by_levyrail`.
