@@ -14,6 +14,7 @@ import {
   type DelegatedTenant,
   delegatedTenant,
 } from "../../../packages/db/test/delegated-fixtures.js";
+import { connectFlow } from "../../../packages/db/test/connector-flow-fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres } from "../../../packages/db/test/pg.js";
 import { type ConnectorReadDeps, connectorReadPort } from "../src/verify/connector-read.js";
 import type { discordReader } from "../src/verify/discord-read.js";
@@ -60,6 +61,7 @@ describePg("Teams verify-only read: two live bindings of one team", () => {
     (connectorReadPort(deps(), t.org) as (r: ConnectorReadRequest) => Promise<ConnectorRead<unknown>>)(req); // prettier-ignore
   const bind = async (t: DelegatedTenant, host: string, teams: string[]) => {
     const r = await connectConnectorBinding(pgx.app, t.org, {
+      stateHash: await connectFlow(pgx, t.org, t.user, "teams"),
       id: randomUUID(),
       userId: t.user,
       provider: "teams",

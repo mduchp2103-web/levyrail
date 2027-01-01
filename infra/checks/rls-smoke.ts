@@ -154,7 +154,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "confirmation_view(text)",
   "connect_connector_account(uuid, uuid, text, text, text, text, bytea, bytea)",
   "connect_connector_account(uuid, uuid, text, text, text, text, bytea, bytea, text[], text, text[])",
-  "connect_connector_binding(uuid, uuid, text, text, text, text[])",
+  "connect_connector_binding(text, uuid, uuid, text, text, text, text[])",
   "connector_account_public_links(uuid)",
   "connector_secret_for(text)",
   "connector_secret_for(text, text)",
