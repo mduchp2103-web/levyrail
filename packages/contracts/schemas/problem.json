@@ -89,6 +89,8 @@
         "hold_expired",
         "not_unknown",
         "cms_unavailable",
+        "cost_already_settled",
+        "execution_open",
         "credential_can_write",
         "credential_refused",
         "connector_exists",
