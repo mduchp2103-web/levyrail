@@ -2721,7 +2721,7 @@ export const budgets = pgTable(
     currency: text("currency").notNull(),
     limitMicros: bigNumeric("limit_micros").notNull(),
     period: text("period").notNull().default("month"),
-    /** Set with an overage; only the operator role clears it (ADR-004a §4). */
+    /** Set with an overage; an owner clears it (`clear_budget_block`, ADR-004d). */
     blockedAt: tstz("blocked_at"),
     blockedReason: text("blocked_reason"),
     /** The org's sandbox budget (ADR-014 §2.2): holds sandbox actions only, never read as real. */
@@ -2934,6 +2934,43 @@ export const costEvents = pgTable(
     ),
     oneOf("cost_events", t.fromStatus, "from_status", COST_STATUSES),
     oneOf("cost_events", t.toStatus, "to_status", COST_STATUSES),
+  ],
+);
+
+/**
+ * ADR-004d §2.5: every block of a budget, and the clearing of one by an owner; append-only. An
+ * overage writes its `blocked` row also while the budget is blocked already, so none is cleared unread.
+ */
+export const budgetEvents = pgTable(
+  "budget_events",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    budgetId: uuid("budget_id")
+      .notNull()
+      .references(() => budgets.id),
+    kind: text("kind").notNull(),
+    reason: text("reason"),
+    /** The operation that caused a block; null for a block older than this table. */
+    operationId: uuid("operation_id").references(() => modelOperations.id),
+    /** For a clearing: the block it clears, once. */
+    blockId: uuid("block_id").references((): AnyPgColumn => budgetEvents.id),
+    actorUserId: uuid("actor_user_id").references(() => users.id),
+    note: text("note"),
+    occurredAt: tstz("occurred_at").notNull().defaultNow(),
+  },
+  (t) => [
+    oneOf("budget_events", t.kind, "kind", ["blocked", "cleared"]),
+    check(
+      "budget_events_shape",
+      sql`CASE ${t.kind}
+        WHEN 'blocked' THEN ${t.reason} IS NOT NULL AND num_nonnulls(${t.blockId}, ${t.actorUserId}, ${t.note}) = 0
+        ELSE num_nulls(${t.blockId}, ${t.actorUserId}, ${t.note}) = 0 AND num_nonnulls(${t.reason}, ${t.operationId}) = 0 END`,
+    ),
+    uniqueIndex("budget_events_cleared_once").on(t.blockId),
+    index("budget_events_budget_idx").on(t.budgetId, t.occurredAt),
   ],
 );
 
