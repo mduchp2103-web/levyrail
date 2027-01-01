@@ -569,7 +569,7 @@ describe("landing pages: what the page may and may not say", () => {
       ],
       [
         "How much does it cost?",
-        "Free during launch, with a daily action limit. Paid plans follow after launch.",
+        "Free while we launch, with a limit on how many actions your agents can run each day. Paid plans come after launch.",
       ],
       [
         "Who built Levyrail?",
@@ -600,7 +600,7 @@ describe("landing pages: what the page may and may not say", () => {
       "Levyrail was founded by Duc Do (Đỗ Minh Đức), based in Warsaw, Poland.",
     );
     expect(faq).toContain(
-      "Free during launch, with a daily action limit. Paid plans follow after launch.",
+      "Free while we launch, with a limit on how many actions your agents can run each day. Paid plans come after launch.",
     );
     // what C2 ruled out (7503387485) and channels not running yet (integrations: coming soon)
     for (const t of [faq, about]) {

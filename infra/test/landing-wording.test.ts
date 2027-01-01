@@ -51,7 +51,7 @@ describe("C6 pages use launch-accurate wording", () => {
       "Agent keys can propose actions and report results. Only a person can approve.",
     );
     expect(t).toContain(
-      "Once the action is allowed or approved, the agent asks for one execution token",
+      "Once your rules or a person allow an action, the agent gets a one-time permission to run it",
     );
   });
 
