@@ -79,6 +79,7 @@ describePg("the client's link (real Postgres)", () => {
           "agencyName",
           "checks",
           "clientConfirmedVersion",
+          "targetHost",
           "type",
         ]);
         expect(v?.clientConfirmedVersion).toBeNull();
