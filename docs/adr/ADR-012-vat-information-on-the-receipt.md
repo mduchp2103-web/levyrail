@@ -7,6 +7,7 @@
   `docs/debut/f7-vat-rules-table.md` (the 27 rates and their sources), both by C2. This ADR fixes
   what hard rule 8 asks for before code: the new object of the propose body, the stored rows, the
   receipt field, the packages and the worker job. It changes no row of the rule.
+- Amendment A1 (§6, off at launch): **Accepted** by the maintainer, 31/12/2026
 - Amends: ADR-006 (one optional top-level field of a proposal, part of the snapshot), the receipt
   (one additive block), ADR-001 §11.3 (the archive plan of `packages/taxid`),
   `docs/decisions/2026-11-17-vies.md` (a check without a requester)
@@ -141,3 +142,22 @@ adds both rows to the erasure classes.
    route; the job `vat.info` in the settlement paths and the worker; the receipt field. Each a
    whole slice with its tests first (spec §7).
 3. C2: the web block. Codex checks the rates table against its sources.
+
+## 6. Amendment A1 (accepted by the maintainer, 31/12/2026): off at launch
+
+No receipt carries a VAT block at launch. Until now the propose route checked `vat` and then dropped
+it, so a caller could take its facts for recorded.
+
+- One setting of the API, **`LEVYRAIL_VAT_INFO`**, `off` (the default) or `on`. Another word stops
+  the start-up. It is for the deployment, not for an organisation.
+- **Off:** a proposal that carries `vat` is `400 validation_failed`, with the path `$.vat` and "VAT
+  information is not available". Nothing is written, and the same key can be used again without `vat`.
+  The refusal comes after the replay and the kill switch: a key that was accepted while the setting was
+  on still gets its own action, so that a retry never leads to a second one.
+- **On:** §2 as written: the facts go into the snapshot, and settlement queues the job.
+- The setting looks at new proposals only. An action proposed while it was on keeps its facts, its
+  job and its block, and a receipt that was issued never changes.
+- It is switched on by hand, after the texts that describe the block are decided.
+
+Rejected: dropping `vat` in silence (the caller is not told); a switch of the worker alone (nobody
+would claim the job, so the receipt would stay `pending`).

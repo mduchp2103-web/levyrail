@@ -229,6 +229,11 @@ export interface ApiDeps {
    */
   readonly connectOAuth?: Pick<ConnectOAuthDeps, "providers" | "flows" | "fetch" | "appOrigin">;
   /**
+   * VAT information (ADR-012 §6): only `true` takes `vat` in a proposal. Absent → off, and a
+   * proposal that carries it is `400 validation_failed`. `main.ts` reads `LEVYRAIL_VAT_INFO`.
+   */
+  readonly vatInfo?: boolean;
+  /**
    * The WooCommerce connect (spec docs/connectors/woocommerce.md §5, ADR-011c): the flow store and
    * the dashboard's origin. The session gate, the sealing key and the limits are the app's own.
    * Absent → the three routes are not registered (404); `main.ts` gives it only when
