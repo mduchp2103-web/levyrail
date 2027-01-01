@@ -107,6 +107,11 @@ export function OAuthSignIn({
               Continue with {p.label}
             </button>
           ))}
+          {/* Always here, for everybody: it says nothing about an address or a limit (ADR-005 §20). */}
+          <p className="auth-no-mail">
+            No e-mail after a few minutes? Sign in with {providers.map((p) => p.label).join(" or ")}
+            .
+          </p>
         </div>
       )}
     </>

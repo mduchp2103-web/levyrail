@@ -920,6 +920,11 @@ main.auth-card {
   flex: 1;
   border-top: 1px solid var(--line);
 }
+.auth-no-mail {
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+}
 .auth-card [role="alert"] {
   margin: 12px 0 0;
 }
