@@ -118,7 +118,7 @@ describePg("the confirmations' anchor migrations on a database with rows (real P
         const out: Record<string, string> = {};
         for (const t of old.filter((x) => x !== "erasure_columns")) {
           const r = await adminPool.query<{ c: string }>(
-            `select count(*) || ' ' || coalesce(md5(string_agg(md5(j), '' order by md5(j))), '') as c from (select (to_jsonb(t) - ARRAY['untrusted_from','public_check_id','public_check_url','check_secret_sha256'])::text as j from "${t}" t) x`,
+            `select count(*) || ' ' || coalesce(md5(string_agg(md5(j), '' order by md5(j))), '') as c from (select (to_jsonb(t) - ARRAY['untrusted_from','public_check_id','public_check_url','check_secret_sha256']${t === "receipt_confirmations" ? " - 'channel'" : ""})::text as j from "${t}" t) x`,
           );
           out[t] = r.rows[0]?.c ?? "";
         }

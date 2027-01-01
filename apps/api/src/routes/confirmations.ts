@@ -86,7 +86,7 @@ async function listOf(
       receipt_id: receiptId,
       receipt_version: r.receiptVersion,
       as: r.as,
-      channel: r.as === "agency" ? "session" : "email_link",
+      channel: r.channel,
       withdraws: r.withdraws,
       confirmed_at: r.confirmedAt.toISOString(),
       signature_status: r.signatures.length > 0 ? "signed" : "pending",
