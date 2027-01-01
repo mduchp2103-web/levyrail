@@ -41,8 +41,8 @@ export async function startChatLink(
  * The provider's webhook redeems a code: NO org context and no credential, so call it on the
  * tenant pool itself, as its own statement. `pending`: the code is used up and the account waits
  * for its user's confirmation in the dashboard. `invalid`: unknown, used, expired or another
- * provider's code (counted). `throttled`: 5 wrong codes of this account or 200 of the whole
- * system this hour; nothing was looked up, and the bot answers nothing.
+ * provider's code (counted). `throttled`: 5 wrong codes of this account or 20,000 of the
+ * whole provider this hour (0206); nothing was looked up, and the bot answers nothing.
  * Slack (migration 0088): the code's org must have a live installation of the account's
  * workspace; otherwise `invalid`, counted, and the code is not used up. A Slack account or
  * destination of another shape is the caller's bug and throws.
@@ -95,6 +95,18 @@ export async function revokeChatIdentity(
   );
   if (row === undefined) throw new Error("revoke_chat_identity returned no row");
   return row.outcome;
+}
+
+/**
+ * The chat account itself releases its links (migration 0207): every pending or live identity of it,
+ * in whatever org, is revoked for good. NO org context, as `redeemChatLinkCode`: `externalId` is the
+ * sender the provider names, never message text. Whether there was a link is not told.
+ */
+export async function releaseChatIdentity(
+  db: Db,
+  o: { readonly provider: ChatProvider; readonly externalId: string },
+): Promise<void> {
+  await db.execute(sql`select release_chat_identity(${o.provider}, ${o.externalId})`);
 }
 
 export interface ChatIdentity {
