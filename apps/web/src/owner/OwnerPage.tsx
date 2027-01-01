@@ -346,6 +346,8 @@ function Totals({ totals }: { totals: OwnerTotals }) {
               </li>
             ))}
           </ul>
+          {/* `owner_totals` leaves NOT_CHECKED out, so a run may be missing here (C14). */}
+          <p className="owner-note">Actions without a check are not counted.</p>
         </Card>
         <Card title="Accounts">
           <LineChart

@@ -174,7 +174,9 @@ describe("landing content pages", () => {
     const html = read("levyrail-vs-approval-tools.html");
     const t = text(main(html));
     expect(t).toContain("When an approval-only tool is enough");
-    expect(t).toMatch(/Approve from a chat app Often Not at launch/);
+    expect(t).toMatch(
+      /Approve from a chat app Often In the dashboard, or in a linked chat account when it is turned on/,
+    );
     expect(t).toMatch(
       /Checks the result at the source Rarely Yes where it can read it back, otherwise marked self-reported/,
     );
