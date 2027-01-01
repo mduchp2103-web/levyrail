@@ -152,7 +152,7 @@ describePg("connector boundaries under levyrail_app", () => {
           site.routes.set(`api.stripe.com ${endpoint}`, { status, json: { error: "fixture" } });
           const read = connectorReadPort(
             {
-              db: pg.app,
+              db: pg.worker,
               key,
               devPort: site.port,
               read: {
