@@ -19,7 +19,8 @@ const SECRET = "s".repeat(40);
 const ORIGIN = "https://app.example.com";
 const STATE = "a".repeat(43);
 const deps: AuthDeps = {
-  authDb: {} as never,
+  // The one read before the provider (F14-4) answers "live"; nothing else is read or written.
+  authDb: { execute: () => Promise.resolve({ rows: [{ live: true }] }) } as never,
   limitDb: {} as never,
   humanCheck: fakeHumanCheck(),
   emailSender: new FakeEmailSender(),

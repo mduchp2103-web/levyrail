@@ -10,7 +10,7 @@
 import { PROBLEM_BASE, PROBLEM_CONTENT_TYPE, problem } from "@levyrail/contracts";
 import { AuthProvidersResponse } from "@levyrail/contracts/api";
 import { OAuthCallbackQuery } from "@levyrail/contracts/api";
-import { oauthBeginLogin, oauthCompleteLogin } from "@levyrail/db";
+import { oauthBeginLogin, oauthCompleteLogin, oauthLoginFlowLive } from "@levyrail/db";
 import {
   type FetchLike,
   LOGIN_PROVIDERS,
@@ -271,8 +271,8 @@ const boundedFetch = async (
 /**
  * `GET /v1/auth/oauth/{provider}/callback`: always `303`, to the web's callback page with the
  * one-time token in the fragment, or to the sign-in page with one code of the closed list. The
- * order: the browser binding (before any database read), the provider's answer, the provider's
- * identity (an address only when it is verified), then the one database step.
+ * order: the browser binding (before any database read), the provider's answer, whether the flow is
+ * live (a read, F14-4), the provider's identity (an address only when it is verified), then the one database step.
  */
 export function registerOAuthLoginCallback(
   app: Hono,
@@ -316,6 +316,19 @@ export function registerOAuthLoginCallback(
       auth.logger?.error("oauth callback: client address unavailable");
       return failed("provider_unavailable");
     }
+
+    // 1b. A flow that is no longer live gets no call to the provider (F14-4, ADR-011 §2.2). This is
+    // a read and an early stop only: the consuming step in 4 still decides, so a flow that ends
+    // between the two is refused there as before. An unknown, used, expired or other provider's
+    // flow answers like any other refusal, so nothing is learned from the difference.
+    let live: boolean;
+    try {
+      live = await oauthLoginFlowLive(auth.authDb, sha256Hex(state), provider);
+    } catch {
+      auth.logger?.error("oauth callback: database error");
+      return failed("oauth_failed");
+    }
+    if (!live) return failed("oauth_failed");
 
     // 2. Who it is, from the provider. Its tokens live only in this block. One deadline for the
     // whole block: the default fetch stops with it, and the block is left at once whatever the
