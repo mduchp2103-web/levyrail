@@ -198,8 +198,8 @@ leave a hold behind and no caller can end one early (amended 7/12 with the migra
 | reports `unknown`, or its token expires with no report        | none: stays `HELD`   |
 | is resolved by a person as succeeded / as failed              | `SPENT` / `RELEASED` |
 
-Unknown is never assumed unpaid (hard rule 5). A held amount keeps counting in its `counted_day`
-only.
+Unknown is never assumed unpaid (hard rule 5). A held amount keeps counting in the
+day §2.4b gives it, and in no other.
 
 **A `failed` report that names a transaction is not a release** (amendment of 8/12/2026, issue #845
 item 2; for `x402.payment` only, every other type keeps ADR-007 §2.5). "Names a transaction" means
