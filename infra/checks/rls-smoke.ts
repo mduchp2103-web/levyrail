@@ -196,6 +196,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   // R10-F2 (0191): gated by app_org_visible and the erasure check; returns only the public host.
   "receipt_target_host(uuid)",
   "redeem_chat_link_code(text, text, text, text, text)",
+  "release_chat_identity(text, text)",
   "record_provider_rejection(uuid, integer, text)",
   "record_report_export(uuid, text, integer)",
   "record_usage(uuid, text, integer, integer)",
