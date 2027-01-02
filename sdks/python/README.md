@@ -143,6 +143,9 @@ contract has none) is read as a `Decimal`, never a `float`.
 - It never follows a redirect (code `unexpected_redirect`), refuses an id that is not a UUID before
   sending, makes `list_all` raise `invalid_response` at a repeated or empty cursor or at a page that is not a page, answers `invalid_response` to a 2xx that is not an object (no route of the API answers a list), and does not read an
   answer over 1 MiB (an evidence pack: 25 MiB). Only an `application/problem+json` answer is taken for the API's own.
+- `actions.list_all` reads at most 1,000 pages. If the list goes on after them, it hands over all that they held and then raises
+  `LevyrailError` with the code `page_limit_reached`: a loop that ends without an error has seen the whole list. To read more, pass
+  a larger limit: `list_all(query, max_pages=5000)`.
 
 The tests run the shared cases of `tests/contract/vectors/retry.json` and `retry-after.json`, and the
 sample workflow against the mock (skipped without node and pnpm, never in CI).
