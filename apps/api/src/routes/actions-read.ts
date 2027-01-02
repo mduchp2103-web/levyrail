@@ -13,6 +13,7 @@ import type { Hono } from "hono";
 import { type Env, requireScope } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
+import { receiptAnchors } from "../receipt-anchors.js";
 import { buildReceipt, statusOf } from "../receipt-json.js";
 import { notFound } from "./actions.js";
 import { agentPrincipal } from "./agent-principal.js";
@@ -106,11 +107,14 @@ export function registerActionReadRoutes(app: Hono<Env>, deps: ApiDeps): void {
     // One read-only REPEATABLE READ snapshot for the ownership check and every receipt read.
     const receipt = await withOrgSnapshot(deps.db, key.orgId, async (tx) => {
       const owned = await findOwnedAction(tx, principal, id);
-      return owned === undefined
-        ? null
-        : buildReceipt(tx, key.orgId, id, currency, deps.receiptIssuer ?? null, () => {
-            deps.logger?.error("receipt: the signing fields could not be read");
-          });
+      if (owned === undefined) return null;
+      const r = await buildReceipt(tx, key.orgId, id, currency, deps.receiptIssuer ?? null, () => {
+        deps.logger?.error("receipt: the signing fields could not be read");
+      });
+      const anchors = await receiptAnchors(tx, id, r.signatures, "private", () => {
+        deps.logger?.error("receipt: the anchors could not be read");
+      });
+      return { ...r, ...anchors };
     });
     return receipt === null ? notFound() : c.json(receipt, 200);
   });
