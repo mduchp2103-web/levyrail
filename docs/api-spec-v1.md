@@ -1276,7 +1276,7 @@ and a `cursor` that cannot be read are `400 validation_failed`.
 | `vat`            | receipt              | VAT information of a settled action with facts (§4.13); `null`, `{ "status": "pending" }` or the block; additive, absent reads as `null`                                                                                                                                               |
 | `sandbox`        | status, receipt      | `true` for an action proposed with a sandbox key, `false` for every other, old actions included; always present (§4.16, ADR-014 §2.6)                                                                                                                                                  |
 | `signatures`     | receipt, public      | the action's own signatures, newest version first, and `unsigned_reason` beside them (§6.6d); `planned`: absent until signing runs on production                                                                                                                                       |
-| `anchors`        | receipt, public      | where each signature sits in a day's Merkle tree and that tree's record on chain, in the order of `signatures` (§6.6e); `planned`: absent until production anchors on mainnet                                                                                                          |
+| `anchors`        | receipt, public      | where each signature sits in a day's Merkle tree and that tree's record on chain, in the order of `signatures` (§6.6e). Absent where no signature is served, or when the record could not be read                                                                                      |
 
 `workflow_id`, `site_id` and `post_id` are **nullable** in the status answer (ADR-006 §2.7).
 `evidence_level` follows verification down as well as up and is independent of the execution
@@ -3094,9 +3094,9 @@ JWKS (RFC 7517) of this deployment's issuer only:
 
 ### 6.6e Receipt anchoring (ADR-023; `planned`)
 
-`GET /public/receipts/{public_id}` serves `anchors[]`, only beside `signatures[]` (§6.6d): one entry for
-each signature that is in a day's batch. The private receipt (`GET /v1/actions/{id}/receipt`) has the
-same field in its contract and does not serve it yet. Each entry is a `levyrail.receipt_anchor.v1` object (`ReceiptAnchor`):
+Both receipts (`GET /v1/actions/{id}/receipt` and, for an eligible action,
+`GET /public/receipts/{public_id}`) serve `anchors[]`, only beside `signatures[]` (§6.6d): one entry for
+each signature that is in a day's batch. Each entry is a `levyrail.receipt_anchor.v1` object (`ReceiptAnchor`):
 
 ```json
 {
