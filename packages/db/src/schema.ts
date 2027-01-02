@@ -4088,7 +4088,10 @@ export const erasureRequests = pgTable(
     personId: uuid("person_id")
       .notNull()
       .references(() => people.id),
+    /** The own orgs, whose content was erased; empty exactly when `scope` is `joined_only`. */
     orgIds: uuid("org_ids").array().notNull(),
+    /** What the request covered (ADR-017a §2.7a); the ids of joined orgs are kept nowhere. */
+    scope: text("scope").notNull().default("own_only"),
     emailSha256: text("email_sha256").notNull(),
     requestedBy: text("requested_by").notNull(),
     reason: text("reason").notNull(),
@@ -4096,7 +4099,14 @@ export const erasureRequests = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
-    check("erasure_requests_org_ids", sql`cardinality(${t.orgIds}) >= 1`),
+    check(
+      "erasure_requests_scope_known",
+      sql`${t.scope} IN ('own_only', 'own_and_joined', 'joined_only')`,
+    ),
+    check(
+      "erasure_requests_org_ids",
+      sql`(cardinality(${t.orgIds}) = 0) = (${t.scope} = 'joined_only')`,
+    ),
     check("erasure_requests_email_sha256", sql`${t.emailSha256} ~ '^[0-9a-f]{64}$'`),
     check("erasure_requests_requested_by", sql`kill_switch_note_ok(${t.requestedBy}, 200)`),
     check("erasure_requests_reason", sql`kill_switch_note_ok(${t.reason}, 200)`),

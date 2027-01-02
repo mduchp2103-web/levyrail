@@ -6,17 +6,23 @@
 #
 #   MIGRATION_DATABASE_URL=<owner url> infra/ops/erase-account.sh --find-email ADDRESS|-
 #   MIGRATION_DATABASE_URL=<owner url> infra/ops/erase-account.sh --person PERSON_ID --by LABEL --reason TEXT
-#   MIGRATION_DATABASE_URL=<owner url> infra/ops/erase-account.sh --person PERSON_ID --by LABEL --reason TEXT --execute
+#   MIGRATION_DATABASE_URL=<owner url> infra/ops/erase-account.sh --person PERSON_ID --by LABEL --reason TEXT --execute [--confirm CODE]
 #
-# * --find-email prints "person=<id> orgs=<ids>" and nothing else; the orgs are the roots of the erasure
-#   set (erasure_roots, migration 0108: the orgs where the person has a user and, for a signed-up person,
-#   the account org above their workspace), which are the ones to lock. Give "-" instead of the address
+# * --find-email prints "person=<id> orgs=<ids>" and nothing else; the orgs are the person's own ones
+#   (erasure_roots: the account the person holds and its clients, ADR-017a §2.7a), which are the ones
+#   to lock. None for a person who is only a member of other accounts. Give "-" instead of the address
 #   to read it from standard input, so it stays out of the shell history and the process list.
+# * Both modes first list every org of the person: "org <id> own" (its content is erased) or
+#   "org <id> joined agent_keys=<n>" (someone else's org: only what is the person's there is changed,
+#   and n agent keys the person made are revoked, so agents that use them stop: tell its owner first).
+#   When an org is joined, the dry run ends with a code for that list, and --execute needs it
+#   (--confirm CODE): the operator confirms the list that was read, and a list that changed is refused.
 # * Without --execute it is a dry run: it prints the rows per class the real run would change and
 #   "dry run: nothing changed". The account must already be locked (infra/ops/account-lock.sh lock):
 #   the function refuses an unlocked account, and a dry run never locks anything.
-# * Both modes first refuse a shared account (another person has a user in the erasure set) with
-#   refused_shared_account, before anything is locked (R6PD-1).
+# * Both modes first refuse, before anything is locked (erasure_refusal; R6PD-1): an own org that
+#   another person is a member of (refused_shared_account), a joined org whose last owner the person is
+#   (refused_last_owner), and a joined org whose account has no recorded holder (refused_no_holder).
 # * With --execute it first locks the account (its own committed step, so a refusal afterwards leaves
 #   the account locked: unlock it with account-lock.sh), then erases, then prints the rows per class
 #   and the id of the erasure_requests row.
@@ -31,7 +37,7 @@ umask 077
 usage() {
   cat >&2 <<'USAGE'
 Usage: erase-account.sh --find-email ADDRESS|-
-       erase-account.sh --person PERSON_ID --by OPERATOR_LABEL --reason TEXT [--execute]
+       erase-account.sh --person PERSON_ID --by OPERATOR_LABEL --reason TEXT [--execute [--confirm CODE]]
   needs MIGRATION_DATABASE_URL (the owner of the database) in the environment
 USAGE
   exit 2
@@ -44,6 +50,7 @@ person=
 by=
 reason=
 execute=0
+confirm=
 while (( $# > 0 )); do
   case $1 in
     --find-email) (( $# >= 2 )) || usage; mode=find; find_email=$2; shift 2 ;;
@@ -51,12 +58,13 @@ while (( $# > 0 )); do
     --by) (( $# >= 2 )) || usage; by=$2; shift 2 ;;
     --reason) (( $# >= 2 )) || usage; reason=$2; shift 2 ;;
     --execute) execute=1; shift ;;
+    --confirm) (( $# >= 2 )) || usage; confirm=$2; shift 2 ;;
     *) usage ;;
   esac
 done
 
 if [[ $mode == find ]]; then
-  [[ -z $person$by$reason ]] || usage
+  [[ -z $person$by$reason$confirm ]] || usage
   (( execute == 0 )) || usage
   if [[ $find_email == - ]]; then IFS= read -r find_email || true; fi
   if [[ -z ${find_email//[[:space:]]/} ]]; then
@@ -137,42 +145,37 @@ SQL
   exit 0
 fi
 
-# The roots of the erasure set (migration 0108, erasure_roots): the orgs the person has users in and,
-# for a signed-up person, the account org above their workspace. lock_account() of a root locks it and
-# its children, which is exactly the set erase_account() erases.
+# The person's own orgs (erasure_roots): the account the person holds and its clients, which is exactly
+# the set whose content erase_account() erases.
 orgs=$("${PSQL[@]}" -v "person=$person" <<'SQL'
 SELECT r.org_id FROM public.erasure_roots(:'person'::uuid) r ORDER BY r.org_id::text;
 SQL
 ) || { echo 'erase-account: the lookup failed.' >&2; exit 1; }
-# No user row: either no such person or an account already erased and detached; the function says which.
+# None: no such person, or a person who is only a member of other accounts; the function says which.
 
 label=dry
 (( execute == 1 )) && label=execute
 
-# R6PD-1: a shared account is refused before anything is locked. The set and the test are the ones
-# erase_account() uses after its locks (0108; its latest definition is in 0115): the roots and their children, and a user there
-# of another person. Locking first would lock the org for every person in it, only to learn that
-# refusal. Read only; the function checks again after its own locks, so a person who joins in
-# between is still refused (the account then stays locked, as before).
-shared=$("${PSQL[@]}" -v "person=$person" <<'SQL'
-SELECT EXISTS (
-  SELECT 1 FROM public.users u
-  WHERE u.person_id IS NOT NULL AND u.person_id <> :'person'::uuid
-    AND u.org_id IN (SELECT g.id FROM public.organizations g
-                      WHERE g.id IN (SELECT r.org_id FROM public.erasure_roots(:'person'::uuid) r)
-                         OR g.parent_org_id IN (SELECT r.org_id FROM public.erasure_roots(:'person'::uuid) r)));
+# R6PD-1: what would be refused is refused before anything is locked. Locking first would lock the org
+# for every person in it, only to learn that refusal. The question is the one erase_account() asks
+# before and after its own locks (erasure_refusal), so a person who joins in between is still refused
+# (the account then stays locked, as before). Not for a person already erased.
+refusal=$("${PSQL[@]}" -v "person=$person" <<'SQL'
+SELECT coalesce(public.erasure_refusal(p.id), '') FROM public.people p WHERE p.id = :'person'::uuid AND p.deleted_at IS NULL;
 SQL
 ) || { echo 'erase-account: the lookup failed.' >&2; exit 1; }
 audit() { printf 'erase-account: %s by=%s person=%s mode=%s result=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$by" "$person" "$label" "$1"; }
 
 # A refusal is the function's own word (a known code); anything else is a failure whose first line is shown.
-known='no_such_person|account_not_locked|refused_shared_account|refused_legal_hold|refused_active_actions'
+known='no_such_person|account_not_locked|refused_no_holder|refused_last_owner|refused_shared_account|refused_legal_hold|refused_active_actions'
 refuse() {
-  local err=$1 code
+  local err=$1 code org
   code=$(printf '%s' "$err" | grep -Eo "$known" | head -n 1 || true)
   if [[ -n $code ]]; then
     audit "refused:$code" >&2
-    echo "erase-account: refused: $code" >&2
+    # The org whose open work holds the erasure back, when the function names one (a joined org).
+    org=$(printf '%s' "$err" | grep -Eo "$code org=[0-9a-f-]{36}" | head -n 1 | sed "s/^$code//" || true)
+    echo "erase-account: refused: $code$org" >&2
     if [[ $code == account_not_locked ]]; then
       echo 'erase-account: lock the account first: infra/ops/account-lock.sh lock ORG_ID LABEL REASON, for each org --find-email prints, the account org included (a dry run never locks).' >&2
     fi
@@ -183,8 +186,28 @@ refuse() {
   exit 1
 }
 
-if [[ $shared == t ]]; then
-  refuse 'erase_account: refused_shared_account'
+if [[ -n $refusal ]]; then
+  refuse "erase_account: $refusal"
+fi
+
+# Every org of the person, once, as own or joined (ADR-017a §2.7a), before anything is changed.
+list=$("${PSQL[@]}" -v "person=$person" <<'SQL'
+SELECT 'org ' || s.org_id || ' ' || s.scope || CASE WHEN s.scope = 'own' THEN '' ELSE ' agent_keys=' || (
+         SELECT count(*) FROM public.api_keys k JOIN public.users u ON u.id = k.created_by_user_id
+          WHERE k.org_id = s.org_id AND k.agent_id IS NOT NULL AND k.revoked_at IS NULL
+            AND u.person_id = :'person'::uuid) END
+  FROM public.erasure_orgs(:'person'::uuid) s ORDER BY s.scope DESC, s.org_id;
+SQL
+) || { echo 'erase-account: the lookup failed.' >&2; exit 1; }
+code=
+[[ -z $list ]] || printf '%s\n' "$list"
+if [[ $list == *' joined '* ]]; then
+  code=$(printf '%s' "$list" | sha256sum | cut -c1-12)
+  if (( execute == 1 )) && [[ $confirm != "$code" ]]; then
+    echo 'erase-account: the person is a member of an org that belongs to someone else (joined above). Run the dry run, read its list, tell the owner of each joined org about its agent keys, then pass its code: --confirm CODE. Nothing was changed.' >&2
+    audit not-confirmed >&2
+    exit 2
+  fi
 fi
 
 if (( execute == 1 )); then
@@ -233,6 +256,7 @@ SQL
   echo "erased. erasure_requests id: ${req:-unknown}"
   audit ok
 else
+  [[ -z $code ]] || echo "to confirm this list: --confirm $code"
   echo 'dry run: nothing changed.'
   audit ok
 fi
