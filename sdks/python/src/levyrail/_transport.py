@@ -30,6 +30,7 @@ from typing import Any, Literal
 from urllib.parse import quote, unquote, urlsplit
 
 from levyrail._retry import Failure, HttpFailure, NetworkFailure, ProblemFailure, parse_retry_after
+from levyrail._user_agent import user_agent
 from levyrail.errors import FieldError, LevyrailError, LevyrailNetworkError
 
 DEFAULT_BASE_URL = "https://api.levyrail.com"
@@ -296,7 +297,7 @@ class Transport:
         safe = "-_.!~*'()"  # what encodeURIComponent leaves
         query = "&".join(f"{quote(k, safe)}={quote(v, safe)}" for k, v in pairs if v is not None)
         accept = f"{call.file}, application/problem+json" if call.file else "application/json"
-        headers = {"Accept": accept}
+        headers = {"Accept": accept, "User-Agent": user_agent()}
         if call.body is not None:
             headers["Content-Type"] = "application/json"
         if key is not None:  # an RFC 9651 string: a quote and a backslash are escaped

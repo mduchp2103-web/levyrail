@@ -21,6 +21,7 @@ from typing import Any, Literal
 from levyrail._anchor import _Entry, _int, _is_chain_entry, _parse_entry
 from levyrail._erc8021 import anchor_data_holds
 from levyrail._rfc3339 import _EPOCH, _rfc3339_ms
+from levyrail._user_agent import user_agent
 
 AnchorChainResult = Literal[
     "anchored",
@@ -162,7 +163,11 @@ def _urllib_post(url: str, body: bytes, timeout: float) -> tuple[int, bytes]:
 def _post_once(url: str, body: bytes, timeout: float) -> tuple[int, bytes]:
     # the scheme is https, or http for a loopback host, checked by check_anchor_on_chain first
     request = urllib.request.Request(  # noqa: S310
-        url, data=body, method="POST", headers={"Content-Type": "application/json"}
+        url,
+        data=body,
+        method="POST",
+        # urllib's own name is refused by some public RPCs (403), Base's among them
+        headers={"Content-Type": "application/json", "User-Agent": user_agent()},
     )
     handlers: list[urllib.request.BaseHandler] = [_NoRedirect()]
     if urllib.parse.urlsplit(url).scheme.lower() == "http":
