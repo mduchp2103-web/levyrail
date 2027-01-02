@@ -14,7 +14,11 @@ const CODE = /^[A-Za-z0-9_.:-]{1,64}$/;
 /** The API's words for a fault, letters and underscores only: no key, id or customer text has this shape. */
 const WORD = /^[a-z]{1,20}(?:_[a-z]{1,20}){0,5}$/;
 
-/** An answer of the API that is a problem (RFC 9457 `application/problem+json`). */
+/**
+ * An answer of the API that is a problem (RFC 9457 `application/problem+json`), or an answer the SDK
+ * cannot use (`unknown`, `invalid_response`, `unexpected_redirect`), or a list longer than the pages
+ * `listAll` may read (`page_limit_reached`).
+ */
 export class LevyrailError extends Error {
   override readonly name = "LevyrailError";
   /** The problem `code`; an open set, so a code this SDK does not know is still a string. */
@@ -66,11 +70,16 @@ export class LevyrailError extends Error {
     attempts: number;
     outcomeUnknown?: boolean;
     idempotencyKey?: string;
+    /** The SDK's own words, in place of the message made from `code`: never a text of the server. */
+    message?: string;
   }) {
     // named only when it has the shape of a code: a server's text cannot write lines into a log
     // and so is `detail`, which says what is wrong with an `invalid_payload` (never a sentence)
     const why = typeof init.detail === "string" && WORD.test(init.detail) ? `: ${init.detail}` : "";
-    super(`${CODE.test(init.code) ? init.code : "invalid_code"}${why} (${String(init.status)})`);
+    super(
+      init.message ??
+        `${CODE.test(init.code) ? init.code : "invalid_code"}${why} (${String(init.status)})`,
+    );
     this.outcomeUnknown = init.outcomeUnknown ?? false;
     if (init.idempotencyKey !== undefined) this.idempotencyKey = init.idempotencyKey;
     this.code = init.code;

@@ -31,6 +31,10 @@ export type ProposeBody = components["schemas"]["ProposeGenericActionRequest"];
 export type ProposeReply = components["schemas"]["ProposeGenericActionResponse"];
 export type ListActionsQuery = Query<"listActions">;
 export type ActionsPage = Reply<"listActions">;
+export interface ListAllOptions {
+  /** The most pages to read, 1 or more (default 1000). A longer list ends with `page_limit_reached`. */
+  readonly maxPages?: number;
+}
 
 export function createClient(options: ClientOptions) {
   const { send } = createSender(options);
@@ -57,6 +61,26 @@ export function createClient(options: ClientOptions) {
   /** A state-setting write with no key (idempotent by state, spec §1.6): never sent again by itself. */
   const put = <T>(path: string, body: unknown) => send<T>({ method: "PUT", path, body });
 
+  async function* allPages(query: Omit<ListActionsQuery, "cursor">, maxPages: number) {
+    const followed = new Set<string>();
+    let cursor: string | undefined;
+    for (let read = 0; read < maxPages; read++) {
+      const page = checkPage(
+        await get<ActionsPage>("/v1/actions", {
+          ...query,
+          ...(cursor === undefined ? {} : { cursor }),
+        }),
+      );
+      yield* page.data;
+      cursor = page.next_cursor ?? undefined;
+      if (cursor === undefined) return;
+      // An empty cursor, or one already followed, would loop for ever: the server is wrong.
+      if (cursor === "" || followed.has(cursor)) throw notAPage();
+      followed.add(cursor);
+    }
+    throw pageLimitReached(maxPages);
+  }
+
   return {
     actions: {
       /** Propose an action (spec §4.1). The SDK makes the `Idempotency-Key`; give your own to resend by hand. */
@@ -68,25 +92,20 @@ export function createClient(options: ClientOptions) {
        * Every page of `list`, following `next_cursor`. Stops with `invalid_response` at a cursor the
        * server repeats or leaves empty, and at an answer that is no page, after handing over what the
        * earlier pages held.
+       *
+       * It reads at most `maxPages` pages (1000). When the list goes on after the last of them it
+       * throws `page_limit_reached`, after handing over all that they held: a loop that ends without
+       * an error has seen the whole list. `maxPages` is a whole number, 1 or more; anything else is a
+       * `TypeError` at the call.
        */
-      async *listAll(query: Omit<ListActionsQuery, "cursor"> = {}) {
-        const followed = new Set<string>();
-        let cursor: string | undefined;
-        do {
-          const page = checkPage(
-            await get<ActionsPage>("/v1/actions", {
-              ...query,
-              ...(cursor === undefined ? {} : { cursor }),
-            }),
-          );
-          yield* page.data;
-          cursor = page.next_cursor ?? undefined;
-          // An empty cursor, or one already followed, would loop for ever: the server is wrong.
-          if (cursor !== undefined) {
-            if (cursor === "" || followed.has(cursor)) throw notAPage();
-            followed.add(cursor);
-          }
-        } while (cursor !== undefined);
+      listAll: (
+        query: Omit<ListActionsQuery, "cursor"> = {},
+        { maxPages = 1000 }: ListAllOptions = {},
+      ) => {
+        if (!Number.isInteger(maxPages) || maxPages < 1)
+          throw new TypeError("maxPages must be a whole number, 1 or more");
+        // apart, since the body of a generator, its checks too, runs only at the first item
+        return allPages(query, maxPages);
       },
       receipt: (actionId: string) =>
         get<Reply<"getActionReceipt">>("/v1/actions/{id}/receipt", undefined, actionId),
@@ -217,6 +236,20 @@ export type LevyrailClient = ReturnType<typeof createClient>;
 
 const notAPage = () =>
   new LevyrailError({ status: 200, code: "invalid_response", retryable: false, attempts: 1 });
+
+const pageLimitReached = (maxPages: number) => {
+  const title = `listAll stopped at its limit, maxPages=${String(maxPages)}, and the list is not complete.`;
+  const remediation = "Pass a larger maxPages to read more.";
+  return new LevyrailError({
+    status: 200,
+    code: "page_limit_reached",
+    retryable: false,
+    attempts: 1,
+    title,
+    remediation,
+    message: `page_limit_reached: ${title} ${remediation}`,
+  });
+};
 
 /** The answer, if it is an object with a list in `data` and a text or no cursor. */
 function checkPage(answer: ActionsPage): ActionsPage {
