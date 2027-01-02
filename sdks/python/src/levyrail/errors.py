@@ -33,7 +33,8 @@ def _rebuild(cls: type[BaseException], args: tuple[object, ...], state: dict[str
 
 class LevyrailError(Exception):
     """An answer of the API that is a problem (RFC 9457 ``application/problem+json``), or an answer
-    the SDK cannot use (``unknown``, ``invalid_response``, ``unexpected_redirect``)."""
+    the SDK cannot use (``unknown``, ``invalid_response``, ``unexpected_redirect``), or a list
+    longer than the pages ``list_all`` may read (``page_limit_reached``)."""
 
     def __init__(
         self,

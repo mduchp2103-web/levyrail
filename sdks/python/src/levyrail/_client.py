@@ -65,13 +65,28 @@ class Actions(_Routes):
     def list(self, query: s.ListActionsQuery | None = None) -> s.ListActionsResponse:
         return cast("s.ListActionsResponse", self._get("/v1/actions", query))
 
-    def list_all(self, query: s.ListActionsQuery | None = None) -> Iterator[s.ActionStatusV1]:
+    def list_all(
+        self, query: s.ListActionsQuery | None = None, *, max_pages: int = 1000
+    ) -> Iterator[s.ActionStatusV1]:
         """Every page of ``list``, following ``next_cursor``; raises ``invalid_response`` at a
         cursor the server repeats or leaves empty, or at a page that is not a page, after handing
-        over what the earlier pages held."""
+        over what the earlier pages held.
+
+        It reads at most ``max_pages`` pages. When the list goes on after the last of them it
+        raises ``page_limit_reached``, after handing over all that they held: a loop that ends
+        without an error has seen the whole list. ``max_pages`` is a whole number, 1 or more;
+        anything else is a ``ValueError`` at the call."""
+        if not isinstance(max_pages, int) or isinstance(max_pages, bool) or max_pages < 1:
+            raise ValueError("max_pages must be a whole number, 1 or more")
+        # apart, since the body of a generator, its checks too, runs only at the first item
+        return self._pages(query, max_pages)
+
+    def _pages(
+        self, query: s.ListActionsQuery | None, max_pages: int
+    ) -> Iterator[s.ActionStatusV1]:
         followed: set[str] = set()
         cursor: str | None = None
-        while True:
+        for _ in range(max_pages):
             q: dict[str, object] = {k: v for k, v in (query or {}).items() if k != "cursor"}
             if cursor is not None:
                 q["cursor"] = cursor
@@ -93,6 +108,21 @@ class Actions(_Routes):
                     status=200, code="invalid_response", retryable=False, attempts=1
                 )
             followed.add(cursor)
+        stopped = (
+            f"list_all stopped at its limit, max_pages={max_pages}, and the list is not complete."
+        )
+        remedy = "Pass a larger max_pages to read more."
+        error = LevyrailError(
+            status=200,
+            code="page_limit_reached",
+            retryable=False,
+            attempts=1,
+            title=stopped,
+            remediation=remedy,
+        )
+        # the SDK's own words, nothing of the server's, so the message may say them
+        error.args = (f"{error.code}: {stopped} {remedy}",)
+        raise error
 
     def receipt(self, action_id: str) -> s.ActionReceiptV1:
         return cast("s.ActionReceiptV1", self._get("/v1/actions/{id}/receipt", None, action_id))
