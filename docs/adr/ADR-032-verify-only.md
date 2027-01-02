@@ -682,7 +682,7 @@ reported, until its port reads the order's list as well.
   A replay does not count, and neither does a re-check Levyrail made itself.
 - **The free tier's daily number** is 20 verifications (§9), a configuration value
   (`LEVYRAIL_FREE_VERIFICATIONS_PER_DAY`, default 20). Over it, the answer is
-  `429 quota_exceeded`.
+  `429 quota_exceeded`. It is counted per account (ADR-005 §2.10, amendment of 2/1/2027).
 - **The dashboard's receipt counter** (must-have 3, built by C5/C8) shows verifications on their
   own line.
 - **Cost (rule 7).** Lite has no model cost. The reads have a declared cost of `0`, which

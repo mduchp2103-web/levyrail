@@ -1625,6 +1625,13 @@
       "when": 1798798201383,
       "tag": "0231_x402_late_report",
       "breakpoints": true
+    },
+    {
+      "idx": 232,
+      "version": "7",
+      "when": 1798798801383,
+      "tag": "0232_quota_per_account",
+      "breakpoints": true
     }
   ]
 }

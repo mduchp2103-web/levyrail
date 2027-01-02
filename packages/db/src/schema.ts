@@ -1672,7 +1672,8 @@ export const planReservations = pgTable(
 );
 
 /**
- * Actions and verifications created per org and UTC day (ADR-005 §2.10, ADR-032 §3.8). A tenant
+ * Actions and verifications created per account and UTC day (ADR-005 §2.10, ADR-032 §3.8): the row
+ * of a client's parent org, or of an org without one. Older rows are per org (before 0232). A tenant
  * reads its own rows; `actions` moves only through `take_action_quota()`, inside the propose
  * transaction, and `verifications` only through `create_verification()` (0158), for a new row.
  */

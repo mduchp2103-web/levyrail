@@ -1,9 +1,9 @@
-// GET /v1/usage (ADR-005 §2.10, docs/api-spec-v1.md §6.5): the org's actions of today against the
-// daily quota. Counts, not money. The day is the UTC day of the DATABASE clock, the clock that
+// GET /v1/usage (ADR-005 §2.10, docs/api-spec-v1.md §6.5): what the account of the
+// credential's org created today against the daily quotas; the keys are the org's own. Counts, not money. The day is the UTC day of the DATABASE clock, the clock that
 // decides the quota (`take_action_quota`), so a skewed API host cannot show a day the quota is
 // not counting. Answers are checked against the public contract before they are sent.
 import { UsageResponse } from "@levyrail/contracts/api";
-import { withOrg } from "@levyrail/db";
+import { accountUsageToday, withOrg } from "@levyrail/db";
 import { sql } from "drizzle-orm";
 import type { Hono } from "hono";
 import { type Env, requireScope } from "../auth.js";
@@ -32,14 +32,7 @@ export function registerUsageRoute(app: Hono<Env>, deps: ApiDeps): void {
     // many keys the org holds (least disclosure, ADR-032 §3.8).
     const person = userId !== undefined;
     const read = await withOrg(deps.db, orgId, async (tx) => {
-      // The org's own row of today only: row-level security also shows an agency its clients'.
-      const r: unknown = await tx.execute(sql`
-        select to_char(d.day, 'YYYY-MM-DD') as day,
-               coalesce((select u.actions from org_daily_usage u
-                          where u.org_id = ${orgId}::uuid and u.day = d.day), 0)::int as used,
-               coalesce((select u.verifications from org_daily_usage u
-                          where u.org_id = ${orgId}::uuid and u.day = d.day), 0)::int as verified
-          from (select (clock_timestamp() at time zone 'UTC')::date as day) d`);
+      const today = await accountUsageToday(tx);
       // The count of the 409 check (`check_api_key_creator`, migration 0070): the org's own keys,
       // unrevoked and not expired, whatever their kind (a sandbox key is a row too). This query and
       // that trigger must change together: OAuth grants (ADR-011a §2.7) are planned as a table of
@@ -54,24 +47,20 @@ export function registerUsageRoute(app: Hono<Env>, deps: ApiDeps): void {
         keys = (k as { rows: { live: number }[] }).rows[0]?.live;
         if (typeof keys !== "number") throw new Error("api key count returned no row");
       }
-      // Both counts in one statement, so they report the same day at UTC midnight (ADR-032 §3.8).
-      return {
-        row: (r as { rows: { day: string; used: number; verified: number }[] }).rows[0],
-        keys,
-      };
+      // Both counts come from one statement, so they report the same day at UTC midnight.
+      return { today, keys };
     });
-    const { row, keys } = read;
-    if (row === undefined) throw new Error("usage read returned no row");
-    const used = row.used;
-    const resetsAt = new Date(Date.parse(`${row.day}T00:00:00Z`) + 86_400_000).toISOString();
+    const { today, keys } = read;
+    const { day, actions: used, verifications: verified } = today;
+    const resetsAt = today.resetsAt.toISOString();
     const body = UsageResponse.parse({
       plan: "free",
-      day: row.day,
+      day,
       actions: { limit, used, remaining: Math.max(0, limit - used), resets_at: resetsAt },
       verifications: {
         limit: verifyLimit,
-        used: row.verified,
-        remaining: Math.max(0, verifyLimit - row.verified),
+        used: verified,
+        remaining: Math.max(0, verifyLimit - verified),
         resets_at: resetsAt,
       },
       ...(keys === undefined ? {} : { api_keys: { limit: maxKeys, live: keys } }),

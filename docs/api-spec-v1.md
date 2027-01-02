@@ -2677,6 +2677,8 @@ key. A human key with it, or any other value, is `400 validation_failed`.
 `GET /v1/usage` — session or any key with `actions:read`:
 `{ "plan": "free", "day": "2026-12-10", "actions": { "limit", "used", "remaining", "resets_at" }, "verifications": { … } }`;
 `plan` is an open label (`^[a-z][a-z0-9_]{0,63}$`) whose only value today is `free`.
+Both counts are the **account's**: every client of one account shares them, and a client's key sees
+the account's `used` and `remaining`, never which client used them (ADR-005 §2.10).
 These are counts, not money: plain non-negative integers, with `remaining` equal to what is left of
 `limit` (never below 0) and `resets_at` the next UTC midnight after `day`. An action is counted when it is **created**, a replay or a refused
 body costs nothing, and a `DENY` decision counts. Over the limit, propose answers
