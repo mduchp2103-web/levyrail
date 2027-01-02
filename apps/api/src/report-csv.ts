@@ -4,7 +4,7 @@
 //
 // Per field, in this order:
 //   1. Hidden text goes first: every control character except tab, the bidirectional controls and
-//      marks, the line and paragraph separators and the tag characters become U+FFFD, so a cell
+//      marks, the separators, the tag characters and three invisible characters become U+FFFD, so a cell
 //      never shows other text than it holds and a row is always one line.
 //   2. No formula runs: looking past leading spaces (U+0020, U+00A0, U+3000) and tabs, a field whose
 //      first other character is `=`, `+`, `-`, `@` or their full-width forms gets a single quote as
@@ -20,11 +20,12 @@ export const BOM = "\uFEFF";
 const REPLACEMENT = "\uFFFD";
 
 // U+0000-U+0008, U+000A-U+001F (tab U+0009 stays), U+007F-U+009F, U+061C, U+200E, U+200F,
-// U+2028, U+2029, U+202A-U+202E, U+2066-U+2069 and the tag characters U+E0000-U+E007F.
+// U+2028, U+2029, U+202A-U+202E, U+2066-U+2069, the tag characters U+E0000-U+E007F, and U+200B, U+2060
+// and U+FEFF. The joiners U+200C and U+200D stay: emoji and some scripts need them.
 // The control characters are the point of this expression (ADR-027 §2.8), so the rule is off for it.
 const HIDDEN =
   // eslint-disable-next-line no-control-regex
-  /[\u0000-\u0008\u000A-\u001F\u007F-\u009F\u061C\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069\u{E0000}-\u{E007F}]/gu;
+  /[\u0000-\u0008\u000A-\u001F\u007F-\u009F\u061C\u200B\u200E\u200F\u2028\u2029\u202A-\u202E\u2060\u2066-\u2069\uFEFF\u{E0000}-\u{E007F}]/gu;
 /** Characters some importers trim before they look at a field: skipped when looking for a formula. */
 const TRIMMED = new Set(["\u0020", "\u00A0", "\u3000", "\t"]);
 const FORMULA_START = new Set(["=", "+", "-", "@", "\uFF1D", "\uFF0B", "\uFF0D", "\uFF20"]);

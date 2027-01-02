@@ -64,14 +64,14 @@ export interface WeeklyReportEmail {
 }
 
 /**
- * The name of the org in the body: at most 80 code points, no control, bidirectional or tag character
- * (the set of ADR-027 §2.8; a zero-width joiner or non-joiner stays, as the report page keeps it).
+ * The name of the org in the body: at most 80 code points, no control, bidirectional, tag or invisible
+ * character (the set of ADR-027 §2.8; a zero-width joiner or non-joiner stays, as the report page keeps it).
  * Each such character becomes a space, so two words never join into one; runs of spaces collapse.
  */
 const NAME_MAX = 80;
 const NAME_HIDDEN =
   // eslint-disable-next-line no-control-regex
-  /[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u2028-\u202E\u2066-\u2069\u{E0000}-\u{E007F}]/gu;
+  /[\u0000-\u001F\u007F-\u009F\u061C\u200B\u200E\u200F\u2028-\u202E\u2060\u2066-\u2069\uFEFF\u{E0000}-\u{E007F}]/gu;
 
 export function cleanOrgName(name: string): string {
   const one = name
