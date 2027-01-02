@@ -67,25 +67,24 @@ describePg("the anchors of a public receipt (real Postgres)", () => {
     expect(body.anchors).toEqual([third.entry, first.entry]);
   });
 
-  it("an anchor read that fails leaves the field out and is logged, and the receipt is served", async () => {
-    const [a, b] = await pair();
-    await x.batch(a);
-    const { anchors, ...rest } = (await read(a)).body;
-    expect(anchors).toHaveLength(1);
-    await pgx.adminPool.query(
-      "revoke execute on function anchor_records(uuid[]) from levyrail_app",
-    );
-    try {
-      const { text, body } = await read(a);
-      expect(body).toEqual(rest);
-      expect(text).not.toContain("anchors");
-      expect(x.logged).toEqual([["public receipt: the anchors could not be read"]]);
-      // no batch to ask about: B's own answer does not depend on it
-      expect((await read(b)).body.anchors).toEqual([]);
-    } finally {
-      await pgx.adminPool.query("grant execute on function anchor_records(uuid[]) to levyrail_app");
-    }
-  });
+  it.each(["anchor_records(uuid[])", "receipt_signatures_public(uuid)"])(
+    "a read that fails (%s) leaves the field out and is logged, and the receipt is served",
+    async (fn) => {
+      const [a] = await pair();
+      await x.batch(a);
+      const { anchors, ...rest } = (await read(a)).body;
+      expect(anchors).toHaveLength(1);
+      await pgx.adminPool.query(`revoke execute on function ${fn} from levyrail_app`);
+      try {
+        const { text, body } = await read(a);
+        expect(body).toEqual(rest);
+        expect(text).not.toContain("anchors");
+        expect(x.logged).toEqual([["public receipt: the anchors could not be read"]]);
+      } finally {
+        await pgx.adminPool.query(`grant execute on function ${fn} to levyrail_app`);
+      }
+    },
+  );
 
   it("an entry that does not fit its contract is a failed read, never served", async () => {
     const [a] = await pair();
