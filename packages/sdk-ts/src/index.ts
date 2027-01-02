@@ -11,6 +11,7 @@ export type {
   CallOptions,
   ClientOptions,
   LevyrailClient,
+  ListAllOptions,
   ListActionsQuery,
   ProposeBody,
   ProposeReply,

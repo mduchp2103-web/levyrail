@@ -123,6 +123,9 @@ A problem's own members come with it: `scope` of a `kill_switch_active`, and `li
 - It never follows a redirect (`LevyrailError`, code `unexpected_redirect`), refuses an id that is not
   a UUID before sending, makes `listAll` throw `invalid_response` at a repeated or empty cursor, and does not read an answer over
   1 MiB (an evidence pack: 25 MiB).
+- `actions.listAll` reads at most 1,000 pages. If the list goes on after them, it hands over all that they held and then throws
+  `LevyrailError` with the code `page_limit_reached`: a loop that ends without an error has seen the whole list. To read more, pass
+  a larger limit: `listAll(query, { maxPages: 5000 })`.
 
 `tests/contract/vectors/retry.json` lists every case of the retry rule and `retry-after.json` how
 the header is read; the Python SDK ([`sdks/python`](https://github.com/mduchp2103-web/levyrail/blob/main/sdks/python/README.md)) passes the same ones.
