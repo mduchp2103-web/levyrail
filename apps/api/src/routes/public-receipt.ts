@@ -12,6 +12,7 @@ import type { Env } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
 import { sendProblem } from "../problems.js";
 import { projectPublicReceipt } from "../public-receipt.js";
+import { receiptAnchors } from "../receipt-anchors.js";
 import { buildReceipt } from "../receipt-json.js";
 import { notFound } from "./actions.js";
 
@@ -36,16 +37,27 @@ export function registerPublicReceiptRoute(app: Hono<Env>, deps: ApiDeps): void 
       const found = await findPublicReceiptAction(deps.db, id);
       if (found === null) return refused();
       const { orgId, actionId } = found;
-      // The undo first: a signing read that fails ends the transaction, and the receipt is still served.
-      const [undoneAt, receipt] = await withOrgSnapshot(deps.db, orgId, async (tx) => [
-        await readUndoneAt(tx, orgId, actionId),
-        await buildReceipt(tx, orgId, actionId, currency, deps.receiptIssuer ?? null, () => {
-          deps.logger?.error("public receipt: the signing fields could not be read");
-        }),
-      ]);
-      const shown = projectPublicReceipt(receipt);
-      // ADR-020 §13 A6: unsigned, and not part of the projection that the evidence pack shares.
-      body = shown && { ...shown, undone: undoneAt && { at: undoneAt.toISOString() } };
+      body = await withOrgSnapshot(deps.db, orgId, async (tx) => {
+        // The undo first: a signing read that fails ends the transaction, and the receipt is still served.
+        const undoneAt = await readUndoneAt(tx, orgId, actionId);
+        const receipt = await buildReceipt(
+          tx,
+          orgId,
+          actionId,
+          currency,
+          deps.receiptIssuer ?? null,
+          () => {
+            deps.logger?.error("public receipt: the signing fields could not be read");
+          },
+        );
+        const shown = projectPublicReceipt(receipt);
+        if (shown === null) return null;
+        const anchors = await receiptAnchors(tx, actionId, shown.signatures, "public", () => {
+          deps.logger?.error("public receipt: the anchors could not be read");
+        });
+        // ADR-020 §13 A6, ADR-023 §4.1: unsigned, and not part of the projection that the evidence pack shares.
+        return { ...shown, ...anchors, undone: undoneAt && { at: undoneAt.toISOString() } };
+      });
     } catch {
       // The driver's error names the query and its parameters, the public id among them: neither
       // the error nor its message is logged or passed on, and the answer names no `instance`.
