@@ -3094,10 +3094,9 @@ JWKS (RFC 7517) of this deployment's issuer only:
 
 ### 6.6e Receipt anchoring (ADR-023; `planned`)
 
-Both receipts (`GET /v1/actions/{id}/receipt` and, for an eligible action,
-`GET /public/receipts/{public_id}`) gain `anchors[]`, served only beside `signatures[]` (§6.6d)
-once production anchors on mainnet, and absent before that (a client reads an absent `anchors`
-as "not anchored"). `GET /public/receipts/{public_id}` serves it now; the private receipt does not yet. Each entry is a `levyrail.receipt_anchor.v1` object (`ReceiptAnchor`):
+`GET /public/receipts/{public_id}` serves `anchors[]`, only beside `signatures[]` (§6.6d): one entry for
+each signature that is in a day's batch. The private receipt (`GET /v1/actions/{id}/receipt`) has the
+same field in its contract and does not serve it yet. Each entry is a `levyrail.receipt_anchor.v1` object (`ReceiptAnchor`):
 
 ```json
 {
