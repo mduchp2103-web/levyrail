@@ -47,12 +47,12 @@ export async function rateLimitHit(
 }
 
 /**
- * Takes one unit of today's action quota for the org of this transaction (ADR-005 §2.10), or
- * returns false when the day is full (→ `429 quota_exceeded`).
+ * Takes one unit of today's action quota of the account of this transaction's org (ADR-005 §2.10;
+ * an org's account is its parent, or itself), or returns false when the day is full (→ `429 quota_exceeded`).
  *
  * Where to call it: in the SAME nested transaction (savepoint) as the insert of the action,
  * immediately before that insert. Then a replay (no insert) takes no unit, a raced replay or a
- * refused proposal returns its unit with the savepoint, and the org's usage row is not locked
+ * refused proposal returns its unit with the savepoint, and the account's usage row is not locked
  * while the CMS is read. Taken earlier, in the outer transaction, the unit would survive the
  * savepoint's rollback and a replay would pay.
  *

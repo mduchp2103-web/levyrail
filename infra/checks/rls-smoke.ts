@@ -133,6 +133,7 @@ const GLOBAL_TABLES = new Set([
  * is a finding until review adds it here. The test compares this list with the catalog both ways.
  */
 export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
+  "account_usage_today()",
   "anchor_records(uuid[])",
   "app_org_visible(uuid)",
   "assert_job_claim(uuid, uuid, text, uuid, uuid, timestamp with time zone)",

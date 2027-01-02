@@ -276,9 +276,17 @@ day, limit)` on table `org_daily_usage` (`org_id`, `day`, `actions`, primary key
 true`, `Retry-After` = seconds to the next UTC midnight). Nothing else is written: no action,
   no hold. Concurrent proposals at the limit cannot pass it (row lock). The call is added to
   the propose route by C1 (C1's file); the function and table come by `need-migration`.
+- **Counted per account** (amendment of 2/1/2027, **proposed**; it replaces "a Free org" above and
+  item 10 of §12 for this number and for the daily verifications of ADR-032 §3.8). The account of
+  an org is its parent, or the org itself when it has none: `coalesce(parent_org_id, id)`. Every
+  client of an account, and the account's own org, takes its units from the account's row of
+  `org_daily_usage`. The two limits, the unit, the refusal and the reset do not change, and there
+  is no new setting. Proposals of one account's clients wait for the same row for the length of
+  the write, as proposals of one org already do.
 - `GET /v1/usage` (any key with `actions:read`, or a session) →
   `{ plan: "free", day, actions: { limit, used, remaining, resets_at } }`. Numbers here are
-  counts, not money.
+  counts, not money. `used` and `remaining` are the account's, for a client's key too (proposed,
+  2/1/2027): a client learns how much of the shared number is left, never which client used it.
 
 ### 2.11 Public receipt
 
@@ -841,7 +849,9 @@ FOR UPDATE`), in the same transaction that inserts the new org, so two concurren
     server configuration (`LEVYRAIL_FREE_BUDGET_MICROS`), never from the body. The other free limits
     stay **per client org** (§2.9, §2.10, the preview's 120 per hour): each client multiplies
     them, bounded by this cap of 3 (spec question A-Q2: option (a), accepted for the
-    debut; a per-account count is a later ADR if abuse shows).
+    debut; a per-account count is a later ADR if abuse shows). **Amended 2/1/2027, proposed:** the
+    daily actions and the daily verifications are counted per account (§2.10), so a client no
+    longer multiplies them. The keys (§2.9) and the preview's 120 per hour stay per client org.
 11. **Rate limits (§2.5).** Both routes take the per-session bucket and the per-IP bucket like any
     session route. In addition `POST /v1/session/client` and `POST /v1/clients` share one bucket
     `clients:<person id>` of `LEVYRAIL_RL_CLIENTS_PER_HOUR` = 30 per hour (each switch writes a
