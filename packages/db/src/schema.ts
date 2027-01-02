@@ -4272,6 +4272,10 @@ export const chatIdentities = pgTable(
     index("chat_identities_open_external_idx")
       .on(t.provider, t.externalId)
       .where(sql`${t.state} IN ('pending', 'live')`),
+    /** The retention sweep `chat_retire()`: links that are over, or were never confirmed. */
+    index("chat_identities_retire_idx")
+      .on(sql`coalesce(${t.revokedAt}, ${t.linkedAt})`)
+      .where(sql`${t.state} <> 'live'`),
     oneOf("chat_identities", t.provider, "provider", CHAT_PROVIDERS),
     oneOf("chat_identities", t.state, "state", CHAT_IDENTITY_STATES),
     check(
@@ -4762,6 +4766,8 @@ export const chatDeliveries = pgTable(
       .on(t.nextAttemptAt)
       .where(sql`${t.status} IN ('pending', 'retry')`),
     index("chat_deliveries_org_idx").on(t.orgId, t.createdAt),
+    /** The retention sweep `chat_retire()`. */
+    index("chat_deliveries_expires_idx").on(t.expiresAt),
     oneOf("chat_deliveries", t.kind, "kind", CHAT_DELIVERY_KINDS),
     oneOf("chat_deliveries", t.channel, "channel", NOTIFICATION_CHANNELS),
     oneOf("chat_deliveries", t.status, "status", CHAT_DELIVERY_STATUSES),
