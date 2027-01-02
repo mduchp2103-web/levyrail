@@ -237,6 +237,14 @@ https://challenges.cloudflare.com/turnstile/v0/siteverify` with `LEVYRAIL_TURNST
     every saved e-mail destination on each save. It stays until the erasure of the account (or
     until a later ADR moves that proof elsewhere, e.g. onto `notification_destinations`).
     Before this change only the erasure of an account deleted either table.
+- Chat (amendment of 2/1/2027, **proposed; needs maintainer approval**, the number of days too),
+  deleted by the same housekeeping function:
+  - `chat_identities` (the chat account linked to a user): **30 days** after the link was removed, or
+    after it was made if the person never confirmed it, with its approval prompts and their messages.
+    A live link stays until the person removes it.
+  - `chat_deliveries` (the queue of chat and mail messages, with the address each went to): **30 days**
+    after the last moment the message could be sent. After that an action no longer shows whether its
+    prompt was delivered; the decision, its event and the receipt do not change.
 - Deletion on request (LEV-010) is an operator script: it sets `people.deleted_at`, replaces the
   address with a tombstone, revokes keys and sessions, and locks the account; ledger rows keep
   only the opaque user id.

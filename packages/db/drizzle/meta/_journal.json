@@ -1625,6 +1625,13 @@
       "when": 1798798201383,
       "tag": "0231_x402_late_report",
       "breakpoints": true
+    },
+    {
+      "idx": 232,
+      "version": "7",
+      "when": 1798883185424,
+      "tag": "0232_chat_retention",
+      "breakpoints": true
     }
   ]
 }
