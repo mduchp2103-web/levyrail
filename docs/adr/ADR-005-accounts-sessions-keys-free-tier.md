@@ -1223,3 +1223,21 @@ the token exists and a new sign-in error code in the closed list of ADR-011 §2.
 **Acceptance (real PostgreSQL, two people, two askers).** (a) Strangers stop at half, and a person with an account still gets a mail. (b) At 80 % a new network is refused, and the person's own goes on to N; one person's network is no returning network for another. (c) The same answer in every case. (d) Fifty requests at once do not pass a step. (e) The next UTC day is free. (f) A refusal voids nothing. (g) Unset behaves as before.
 
 **Rejected.** (a) Fixed shares for each kind: what strangers leave unused would be lost to customers. (b) A `429` when the ceiling is reached: it tells a stranger that an address is unknown. (c) Counting after the send: requests at the same moment would pass the ceiling together.
+
+## 21. Amendment of 2/1/2027: a slow sign-in does not spend the link or the code (R7-7)
+
+**Status:** proposed. Amends §2.1 (verify) and ADR-005b §2.2. No migration; no new field, code or header.
+
+**The problem.** The request's time budget (`LEVYRAIL_REQUEST_TIMEOUT_MS`) answers `503` and cannot stop the handler. When the database was slow, the sign-in could commit after that answer: the link or code was used, and nobody held the session.
+
+**Decision.** Only for `POST /v1/auth/magic-link/verify` and `POST /v1/auth/sign-in-code/verify`, with the pattern of §19:
+
+1. First in the sign-in's transaction, after the wait for a connection, the route looks at the time since the request's start. Once half of the budget is gone it stops, before the link or code is used.
+2. Otherwise it gives the transaction a `statement_timeout` of the time left to that half. The statement so begins in the first half and ends before the budget does; one that is longer is rolled back.
+3. Both answer the `503` that exists: `retryable: true`, `Retry-After: 5`. The same link or code works again.
+
+A wrong code whose statement is rolled back is not counted, and the answer does not say that it was wrong.
+
+**What it does not do.** There is no cancel signal for other routes (api-spec §1.8 says how to send again). A commit, or the read of the new session after it, that is slow enough to pass the whole budget can still cost the link; that is accepted.
+
+**Acceptance (real PostgreSQL, two people).** For the link and for the code: (a) a statement that waits for a lock is answered inside the budget, writes no session, also after the lock is free, and the same link or code then signs in; (b) so does one whose connection comes after half of the budget; (c) the limit does not stay on the connection.

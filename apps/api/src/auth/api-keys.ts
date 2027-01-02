@@ -27,6 +27,7 @@ import {
   refuseKey,
   unauthorized,
 } from "./session.js";
+import { halfBudgetDeadline, requestStartedAt } from "../request-budget.js";
 import { nameOrNull } from "./identity.js";
 import { requireRole, roleAtLeast } from "./member-role.js";
 
@@ -52,12 +53,6 @@ export const REVOKE_CANCEL_MAX_BATCHES = 20;
 /** ADR-005 §19: the longest wait for one lock while cancelling, ms. */
 export const REVOKE_CANCEL_LOCK_WAIT_MS = 250;
 
-/** `performance.now()` at the start of the request (the budget middleware sets it), else now. */
-function requestStartedAt(c: Context): number {
-  const v: unknown = (c as unknown as { get(key: string): unknown }).get("requestStartedAt");
-  return typeof v === "number" ? v : performance.now();
-}
-
 /**
  * ADR-005 §19: after a key's revocation has committed, cancels the actions it proposed that have not
  * started, as the signed-in person, in batches that each commit on their own, inside half of the
@@ -74,7 +69,7 @@ export async function cancelOpenActionsAfterRevoke(
   started: number,
   maxBatches: number = REVOKE_CANCEL_MAX_BATCHES,
 ): Promise<void> {
-  const deadline = started + Math.floor((deps.timeoutMs ?? 10_000) / 2);
+  const deadline = halfBudgetDeadline(started, deps.timeoutMs);
   const left = () => Math.floor(deadline - performance.now());
   const c = { cancelled: 0, skipped: 0, more: false, failed: false };
   const roleRefused = !roleAtLeast(who.role, "approver");

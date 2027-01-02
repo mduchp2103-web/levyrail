@@ -30,6 +30,12 @@ import {
   readSessionView,
 } from "./session.js";
 import { csrfToken, newSessionSecret } from "./session-cookie.js";
+import {
+  NoTimeLeft,
+  halfBudgetDeadline,
+  limitToDeadline,
+  requestStartedAt,
+} from "../request-budget.js";
 import { sqlState } from "../sql-state.js";
 import { requestClientIp } from "./request-address.js";
 import type { ClientAddressSource } from "./client-address.js";
@@ -66,6 +72,8 @@ export interface VerifyDeps {
   readonly freeBudgetMicros: bigint;
   /** Budget for one counter write, ms (default 2 000). */
   readonly hitTimeoutMs?: number;
+  /** The request budget, ms (`timeoutMs` of the app; default 10 000): the sign-in statement gets what is left of its first half (ADR-005 §21). */
+  readonly timeoutMs?: number;
   readonly logger?: { error(message: string, error?: unknown): void };
   readonly socketAddress?: (c: Context) => string | undefined;
 }
@@ -145,7 +153,12 @@ export function signInErrorResponse(
   }
   // Locked by the operator: no session, no cookie; nothing was written, the token is kept.
   if (state === ACCOUNT_LOCKED) return accountLocked();
-  // A serialization failure or deadlock rolled everything back: the token is still valid.
+  // ADR-005 §21: the statement was not sent, so the same link or code works again.
+  if (e instanceof NoTimeLeft) {
+    o.logger?.error(`${o.label}: no time left in the request`);
+    return unavailable();
+  }
+  // A serialization failure, a deadlock or the statement's limit (`57014`, ADR-005 §21) rolled everything back: the token is still valid.
   // Say "try again", not "invalid": the person must not give up on a working link.
   // Never the error itself: its detail can hold the address and the hashes.
   o.logger?.error(`${o.label}: database error ${state ?? "unknown"}`);
@@ -244,6 +257,7 @@ export function registerMagicLinkVerify(app: Hono, deps: VerifyDeps): void {
   });
 
   app.post("/v1/auth/magic-link/verify", async (c) => {
+    const deadline = halfBudgetDeadline(requestStartedAt(c), deps.timeoutMs);
     if (c.req.header("Authorization") !== undefined)
       return badRequest("this route takes no credential");
     if (!/^application\/json\s*(;|$)/i.test(c.req.header("Content-Type") ?? ""))
@@ -291,8 +305,9 @@ export function registerMagicLinkVerify(app: Hono, deps: VerifyDeps): void {
     let signedIn: Awaited<ReturnType<typeof signInWithMagicLink>>;
     try {
       signedIn = await deps.authDb.transaction(
-        (tx) =>
-          signInWithMagicLink(tx, {
+        async (tx) => {
+          await limitToDeadline(tx, deadline);
+          return signInWithMagicLink(tx, {
             tokenHash: hash,
             sessionSecretHash: secretHash,
             ipHmac: ipSubjectHash(deps.ipHashKey, ip),
@@ -301,7 +316,8 @@ export function registerMagicLinkVerify(app: Hono, deps: VerifyDeps): void {
             budgetLimitMicros: deps.freeBudgetMicros,
             budgetCurrency: "USD",
             ...(binding === undefined ? {} : { bindingHash: sha256Hex(binding) }),
-          }),
+          });
+        },
         { isolationLevel: "read committed" },
       );
     } catch (e) {

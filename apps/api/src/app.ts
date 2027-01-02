@@ -151,7 +151,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
           : c.req.method === "POST" && c.req.path === "/public/checks"
             ? publicCheckBudgetMs(deps, timeoutMs)
             : timeoutMs;
-    // The start of the request, for the steps that use part of the budget (ADR-005 §19).
+    // The start of the request, for the steps that use part of the budget (ADR-005 §19, §21).
     (c as unknown as { set(key: string, ms: unknown): void }).set(
       "requestStartedAt",
       performance.now(),
@@ -262,6 +262,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
             ? {}
             : { verifyIpPerHour: verify.verifyIpPerHour }),
           signupsPerIpDay: verify.signupsPerIpDay,
+          ...(deps.timeoutMs === undefined ? {} : { timeoutMs: deps.timeoutMs }),
           ...(verify.signupsOpen === undefined ? {} : { signupsOpen: verify.signupsOpen }),
           freeBudgetMicros: verify.freeBudgetMicros,
           ...(deps.auth.hitTimeoutMs === undefined ? {} : { hitTimeoutMs: deps.auth.hitTimeoutMs }),
