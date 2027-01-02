@@ -5,7 +5,7 @@
  * (`packages/contracts/src/api/receipt-anchor.ts`): an entry that does not fit gives no line at
  * all, never a guess.
  *
- * - `anchors` absent (the field is `planned` until production anchors on mainnet): no line.
+ * - `anchors` absent: no line.
  * - `anchors: []`: "Not anchored yet".
  * - otherwise one line per chain, in chain order: "Anchored on <chain> on <date>", "Anchoring on
  *   <chain>: in progress", or "Anchoring on <chain>: held for review".
@@ -124,7 +124,7 @@ export function line(e: ChainEntry): string {
     : `Anchoring on ${name}: held for review`;
 }
 
-/** A receipt's `anchors` field, whatever the receipt's type says (the field is `planned`). */
+/** A receipt's `anchors` field, whatever the receipt's type says. */
 export const anchorsOf = (receipt: object): unknown => (receipt as { anchors?: unknown }).anchors;
 const PERIOD = /^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
 

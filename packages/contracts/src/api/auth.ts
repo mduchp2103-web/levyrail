@@ -537,8 +537,7 @@ export const PublicReceiptV1 = z
     unsigned_reason: PublicReceiptUnsignedReason.nullable().optional(),
     /**
      * Where each signature sits in a day's Merkle tree and that tree's record on chain (ADR-023
-     * §4.1; spec §6.6e). `planned`: absent until production anchors on mainnet; only with
-     * `signatures`.
+     * §4.1; spec §6.6e). Only with `signatures`; `[]` is "not anchored yet", and absent says nothing.
      */
     anchors: ReceiptAnchors.optional(),
     /**

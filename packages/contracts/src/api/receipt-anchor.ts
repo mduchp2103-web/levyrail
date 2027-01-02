@@ -214,7 +214,7 @@ export const ReceiptAnchors = z
 
 /**
  * `anchors[]` comes only with `signatures[]`, and each entry points at one of them, in their order
- * (ADR-023 §4.1). Absent while anchoring is `planned`.
+ * (ADR-023 §4.1).
  */
 export const checkAnchorFields = (
   r: {

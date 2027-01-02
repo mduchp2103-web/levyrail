@@ -196,6 +196,17 @@ export interface EvidencePackSignatures {
 }
 
 /**
+ * Whether the public view of an action of the session's org may hold its signatures, and so their anchors
+ * (ADR-037 §4). False for an action that the session does not see.
+ */
+export const receiptSignaturesPublic = (tx: Db, actionId: string): Promise<boolean> =>
+  signFlag(
+    tx,
+    "receipt_signatures_public",
+    sql`select receipt_signatures_public(${actionId}::uuid) as ok`,
+  );
+
+/**
  * Reads them for a receipt of the session's own org (another org's has none). The worker and the pack
  * route both use this read, each inside its `withOrgSnapshot` with the receipt, so that the same rows
  * give the same files. Whether the receipt is public is the caller's question (§4.1).
@@ -211,12 +222,7 @@ export async function evidencePackSignatures(
     // Only an action's receipt has a rule for what its public view shows: a verification's is withheld, as
     // the writer's own answer for one is not "yes" (0178), until its publication has a rule here.
     if (q.kind !== "action") return { withheld: true, ...none };
-    const shown = await signFlag(
-      tx,
-      "receipt_signatures_public",
-      sql`select receipt_signatures_public(${id}) as ok`,
-    );
-    if (!shown) return { withheld: true, ...none };
+    if (!(await receiptSignaturesPublic(tx, q.receiptId))) return { withheld: true, ...none };
   }
   const own = await signCall(
     tx,
