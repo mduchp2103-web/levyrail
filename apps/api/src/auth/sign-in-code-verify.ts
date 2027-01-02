@@ -5,6 +5,7 @@ import { z } from "zod";
 import { verifySignInCode } from "@levyrail/db";
 import type { Context, Hono } from "hono";
 import { readBounded } from "../routes/actions.js";
+import { halfBudgetDeadline, limitToDeadline, requestStartedAt } from "../request-budget.js";
 import { keyedHash, normalizeEmail } from "./identity.js";
 import {
   HOUR,
@@ -73,6 +74,7 @@ export function registerSignInCodeVerify(
   });
 
   app.post("/v1/auth/sign-in-code/verify", async (c: Context) => {
+    const deadline = halfBudgetDeadline(requestStartedAt(c), deps.timeoutMs);
     if (c.req.header("Authorization") !== undefined)
       return badRequest("this route takes no credential");
     if (!/^application\/json\s*(;|$)/i.test(c.req.header("Content-Type") ?? ""))
@@ -119,8 +121,9 @@ export function registerSignInCodeVerify(
       // READ COMMITTED, and a refusal is a returned `null`, not an error: the wrong-code count the
       // function wrote commits with the transaction.
       signedIn = await deps.authDb.transaction(
-        (tx) =>
-          verifySignInCode(tx, {
+        async (tx) => {
+          await limitToDeadline(tx, deadline);
+          return verifySignInCode(tx, {
             email,
             codeHmac: signInCodeHmac(deps.sessionSecret, email, code),
             addressHmac: keyedHash(deps.ipHashKey, "email", email),
@@ -130,7 +133,8 @@ export function registerSignInCodeVerify(
             signupsPerIpDay: signupsOpen ? deps.signupsPerIpDay : 0,
             budgetLimitMicros: deps.freeBudgetMicros,
             budgetCurrency: "USD",
-          }),
+          });
+        },
         { isolationLevel: "read committed" },
       );
     } catch (e) {
