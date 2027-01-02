@@ -30,12 +30,15 @@ const SEEN = /[\p{L}\p{N}\p{P}\p{S}]/u;
 
 /**
  * The agency's name for its client: in the e-mail below, and on the page behind its link. A name that
- * shows nothing to a person is withheld as a link-like one is.
+ * shows nothing to a person is withheld as a link-like one is. Both are decided without the characters
+ * that nobody sees, taken out before the cleaning makes a space of some of them.
  */
 export const confirmationAgencyName = (name: string): string => {
-  const clean = cleanOrgName(name);
-  const read = clean.replace(UNSEEN, "").normalize("NFKC");
-  return LINK_LIKE.test(read) || !SEEN.test(read) ? "An agency that uses Levyrail" : clean;
+  const visible = name.replace(UNSEEN, "");
+  const read = cleanOrgName(visible).normalize("NFKC");
+  // `visible` too: for a name of nothing, `read` is the words "(no name)".
+  const shows = SEEN.test(visible) && SEEN.test(read);
+  return LINK_LIKE.test(read) || !shows ? "An agency that uses Levyrail" : cleanOrgName(name);
 };
 
 /**

@@ -1505,8 +1505,8 @@ never a client from the query) as one CSV file (ADR-027 §2.7, §2.8).
   ADR-027 §7.2 item 4: the `verification` column (`VERIFIED`, `FAILED`, `UNKNOWN` or
   `NOT_CHECKED`, never empty) follows `evidence_level`, and the `approval` cells may hold `invalidated` and `expired`.
 - **The file.** RFC 4180, every field quoted, `CRLF` between rows, a header row, UTF-8 with a byte
-  order mark. Control, bidirectional, separator and tag characters become `U+FFFD` first; then a
-  field whose first character that is not a space (`U+0020`, `U+00A0`, `U+3000`) or a tab is `=`,
+  order mark. Control, bidirectional, separator and tag characters, `U+200B`, `U+2060` and
+  `U+FEFF` become `U+FFFD` first; then a field whose first character that is not a space (`U+0020`, `U+00A0`, `U+3000`) or a tab is `=`,
   `+`, `-`, `@` (or their full-width forms), or that starts with a tab, gets a leading `'`, so no
   formula runs (ADR-027 §2.8). No amount, count or time is changed by this.
 - **Bounded.** More than 50 000 rows or 32 MiB is `422 export_too_large` with the member `rows`
